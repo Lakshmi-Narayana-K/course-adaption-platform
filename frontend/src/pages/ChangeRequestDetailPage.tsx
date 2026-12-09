@@ -2,13 +2,22 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { ChangeRequest, CourseVersion, Team, UserBrief } from "../api/types";
+import type { ChangeRequest, CourseVersion, SlaStatus, Team, UserBrief } from "../api/types";
 import { useAuth, useCurrentUser } from "../auth/AuthContext";
 import { ActivityPanel } from "../components/ActivityPanel";
+import { ProgressBar, type ProgressBarProps } from "../components/tremor/ProgressBar";
 import { TransitionActions, type TransitionPayload } from "../components/TransitionActions";
 import { Badge, Button, Card, ErrorBanner, Field, Input, Modal, PageHeader, Select, SlaPill, Spinner, StatusPill } from "../components/ui";
 import { formatDate, formatDateTime, formatDuration, isCsi, labelFor, timeSince } from "../lib/format";
 import { errorMessage, useApi } from "../lib/useApi";
+
+const SLA_PROGRESS: Record<SlaStatus, ProgressBarProps["variant"]> = {
+  on_track: "success",
+  at_risk: "warning",
+  breached: "error",
+  paused: "neutral",
+  met: "success",
+};
 
 export function ChangeRequestDetailPage() {
   const { requestId = "" } = useParams();
@@ -85,12 +94,12 @@ export function ChangeRequestDetailPage() {
         <div className="space-y-6">
           <Card title="SLA">
             <div className="space-y-2 text-sm">
-              <div className="h-2 overflow-hidden rounded-full bg-gray-100">
-                <div
-                  className={`h-full ${data.sla.status === "breached" ? "bg-rose-500" : data.sla.status === "at_risk" ? "bg-amber-500" : data.sla.status === "paused" ? "bg-gray-400" : "bg-emerald-500"}`}
-                  style={{ width: `${data.sla.status === "met" ? 100 : slaUsed}%` }}
-                />
-              </div>
+              <ProgressBar
+                aria-label="SLA time used"
+                value={data.sla.status === "met" ? 100 : slaUsed}
+                variant={SLA_PROGRESS[data.sla.status]}
+                label={data.sla.status === "met" ? "Met" : `${Math.round(slaUsed)}% used`}
+              />
               <Line label="Target" value={`${data.sla.working_days} working days`} />
               <Line label="Due" value={formatDateTime(data.sla.due_at)} />
               <Line label={data.sla.remaining_seconds >= 0 ? "Remaining" : "Overdue by"} value={formatDuration(Math.abs(data.sla.remaining_seconds))} />

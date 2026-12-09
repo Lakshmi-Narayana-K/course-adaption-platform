@@ -1,13 +1,18 @@
 import { AlertOctagon } from "lucide-react";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { ContentDashboard, CsiDashboard, LeadershipDashboard, RequestRow, SlaStatus, Term } from "../api/types";
+import type { ContentDashboard, CsiDashboard, LeadershipDashboard, Meta, RequestRow, SlaStatus, Term } from "../api/types";
 import { useAuth, useCurrentUser } from "../auth/AuthContext";
 import { Heatmap } from "../components/Heatmap";
+import { BarChart } from "../components/tremor/BarChart";
+import { BarList } from "../components/tremor/BarList";
+import { DonutChart } from "../components/tremor/DonutChart";
+import { ProgressCircle } from "../components/tremor/ProgressCircle";
 import { Card, EmptyState, ErrorBanner, Input, PageHeader, Select, SlaPill, Spinner, Stat, StatusPill, Table, Td } from "../components/ui";
 import { formatDateTime, labelFor } from "../lib/format";
+import type { AvailableChartColorsKeys } from "../lib/tremor/chartColors";
 import { useApi } from "../lib/useApi";
 
 type Tab = "csi" | "content" | "leadership";
@@ -19,7 +24,19 @@ const DEFAULT_TAB: Record<string, Tab> = {
   leadership: "leadership",
 };
 
-export function DashboardPage() {
+const SLA_SLICES: { status: SlaStatus; label: string; color: AvailableChartColorsKeys }[] = [
+  { status: "on_track", label: "On track", color: "emerald" },
+  { status: "at_risk", label: "At risk", color: "amber" },
+  { status: "breached", label: "Breached", color: "red" },
+  { status: "paused", label: "Paused (with university)", color: "gray" },
+  { status: "met", label: "Met", color: "blue" },
+];
+
+const STATUS_CHART_COLORS: AvailableChartColorsKeys[] = ["blue", "amber", "violet", "cyan", "emerald", "pink", "lime", "fuchsia", "gray"];
+
+const count = (value: number) => value.toLocaleString();
+
+export default function DashboardPage() {
   const user = useCurrentUser();
   const available: Tab[] = user.role === "csi_coordinator" || user.role === "leadership" ? ["csi", "content", "leadership"] : ["content", "leadership"];
   const [tab, setTab] = useState<Tab>(DEFAULT_TAB[user.role] ?? "content");
@@ -29,13 +46,13 @@ export function DashboardPage() {
       <PageHeader
         title="Dashboard"
         actions={
-          <div className="flex rounded-md border border-gray-200 bg-white p-0.5">
+          <div className="flex rounded-md border border-gray-200 bg-white p-0.5 shadow-xs">
             {available.map((key) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => setTab(key)}
-                className={`rounded-sm px-3 py-1 text-sm ${tab === key ? "bg-blue-600 text-white" : "text-gray-600 hover:bg-gray-50"}`}
+                className={`rounded-sm px-3 py-1 text-sm ${tab === key ? "bg-blue-500 text-white" : "text-gray-600 hover:bg-gray-50"}`}
               >
                 {key === "csi" ? "CSI Coordinator" : key === "content" ? "Content & Teams" : "Leadership"}
               </button>
@@ -50,17 +67,49 @@ export function DashboardPage() {
   );
 }
 
-function SlaSummary({ summary }: { summary: Record<SlaStatus, number> }) {
+export function SlaHealth({ summary }: { summary: Record<SlaStatus, number> }) {
+  const slices = SLA_SLICES.filter((slice) => summary[slice.status] > 0);
+  const total = SLA_SLICES.reduce((sum, slice) => sum + summary[slice.status], 0);
   return (
-    <div className="grid gap-3 md:grid-cols-5">
-      <Stat label="On track" value={summary.on_track} tone="emerald" />
-      <Stat label="At risk" value={summary.at_risk} tone="amber" />
-      <Stat label="Breached" value={summary.breached} tone="rose" />
-      <Stat label="Paused (with university)" value={summary.paused} />
-      <Stat label="Met" value={summary.met} tone="indigo" />
-    </div>
+    <Card title="SLA health">
+      {total ? (
+        <div className="flex flex-col items-center gap-6 sm:flex-row">
+          <DonutChart
+            className="h-40 w-40 shrink-0"
+            data={slices.map((slice) => ({ name: slice.label, value: summary[slice.status] }))}
+            category="name"
+            value="value"
+            colors={slices.map((slice) => slice.color)}
+            showLabel
+            label={count(total)}
+            valueFormatter={count}
+          />
+          <ul className="w-full space-y-2 text-sm" aria-label="SLA breakdown">
+            {SLA_SLICES.map((slice) => (
+              <li key={slice.status} className="flex items-center justify-between gap-3">
+                <span className="flex items-center gap-2 text-gray-600">
+                  <span className={`size-2.5 rounded-xs ${DOT[slice.color]}`} aria-hidden="true" />
+                  {slice.label}
+                </span>
+                <span className="font-medium text-gray-900">{summary[slice.status]}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <EmptyState>No requests to measure yet.</EmptyState>
+      )}
+    </Card>
   );
 }
+
+const DOT: Partial<Record<AvailableChartColorsKeys, string>> = {
+  emerald: "bg-emerald-500",
+  amber: "bg-amber-500",
+  red: "bg-red-500",
+  gray: "bg-gray-500",
+  blue: "bg-blue-500",
+};
 
 function RequestTable({ rows, empty }: { rows: RequestRow[]; empty: string }) {
   const { meta } = useAuth();
@@ -91,65 +140,68 @@ function RequestTable({ rows, empty }: { rows: RequestRow[]; empty: string }) {
   );
 }
 
+function statusBars(meta: Meta | null, enumName: string, counts: Record<string, number>) {
+  return Object.entries(counts).map(([status, value]) => ({ key: status, name: labelFor(meta, enumName, status), value }));
+}
+
 function CsiView() {
   const { meta } = useAuth();
+  const navigate = useNavigate();
   const { data, error, loading } = useApi(() => api.get<CsiDashboard>("/dashboards/csi/"), []);
   if (loading && !data) return <Spinner />;
   if (error || !data) return <ErrorBanner message={error} />;
+
+  const statuses = [...new Set(data.open_by_university.flatMap((row) => Object.keys(row.by_status)))];
+  const statusLabels = statuses.map((status) => labelFor(meta, "ChangeRequestStatus", status));
+  const byUniversity = data.open_by_university.map((row) =>
+    Object.fromEntries([["university", row.university_code], ...statuses.map((status, index) => [statusLabels[index], row.by_status[status] ?? 0])]),
+  );
+  const openTotal = data.open_by_university.reduce((sum, row) => sum + row.total, 0);
+
   return (
     <div className="space-y-6">
-      <SlaSummary summary={data.sla_summary} />
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid gap-3 md:grid-cols-4">
+        <Stat label="Open requests" value={openTotal} />
         <Stat label="Pending triage" value={data.pending_triage.length} tone="amber" />
         <Stat label="Awaiting instructor validation" value={data.awaiting_validation} tone="indigo" />
         <Stat label="In conflict review" value={data.in_conflict_review} tone={data.in_conflict_review ? "rose" : "slate"} />
       </div>
+      <Card title="Open requests by university">
+        {byUniversity.length ? (
+          <BarChart
+            className="h-56"
+            data={byUniversity}
+            index="university"
+            categories={statusLabels}
+            colors={STATUS_CHART_COLORS}
+            type="stacked"
+            allowDecimals={false}
+            valueFormatter={count}
+            yAxisWidth={32}
+          />
+        ) : (
+          <EmptyState>No open requests.</EmptyState>
+        )}
+      </Card>
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card title={`Overdue (${data.overdue.length})`}>
-          <RequestTable rows={data.overdue} empty="Nothing overdue." />
-        </Card>
-        <Card title={`At risk (${data.at_risk.length})`}>
-          <RequestTable rows={data.at_risk} empty="Nothing at risk." />
+        <SlaHealth summary={data.sla_summary} />
+        <Card title="Rollouts by status">
+          {Object.keys(data.rollouts_by_status).length ? (
+            <BarList data={statusBars(meta, "RolloutStatus", data.rollouts_by_status)} valueFormatter={count} onValueChange={() => navigate("/rollouts")} />
+          ) : (
+            <EmptyState>No rollouts yet.</EmptyState>
+          )}
         </Card>
       </div>
+      <Card title={`Needs attention · ${data.overdue.length} overdue · ${data.at_risk.length} at risk`}>
+        <RequestTable rows={[...data.overdue, ...data.at_risk]} empty="Nothing overdue or at risk." />
+      </Card>
       <Card title={`My open items (${data.my_open_items.length})`}>
         <RequestTable rows={data.my_open_items} empty="No open items assigned to you." />
       </Card>
       <Card title="Pending triage (logged, not yet routed)">
         <RequestTable rows={data.pending_triage} empty="Triage queue is empty." />
       </Card>
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card title="Open requests by university">
-          {data.open_by_university.length ? (
-            <Table headers={["University", "Open", "Breakdown"]}>
-              {data.open_by_university.map((row) => (
-                <tr key={row.university_code}>
-                  <Td className="font-medium">{row.university_code}</Td>
-                  <Td>{row.total}</Td>
-                  <Td>
-                    <div className="flex flex-wrap gap-1">
-                      {Object.entries(row.by_status).map(([status, count]) => (
-                        <StatusPill key={status} status={status} label={`${labelFor(meta, "ChangeRequestStatus", status)}: ${count}`} />
-                      ))}
-                    </div>
-                  </Td>
-                </tr>
-              ))}
-            </Table>
-          ) : (
-            <EmptyState>No open requests.</EmptyState>
-          )}
-        </Card>
-        <Card title="Rollouts by status">
-          <div className="flex flex-wrap gap-2">
-            {Object.entries(data.rollouts_by_status).map(([status, count]) => (
-              <Link key={status} to={`/rollouts`}>
-                <StatusPill status={status} label={`${labelFor(meta, "RolloutStatus", status)}: ${count}`} />
-              </Link>
-            ))}
-          </div>
-        </Card>
-      </div>
     </div>
   );
 }
@@ -166,20 +218,23 @@ function ContentView() {
         <Stat label="Assigned to me" value={data.assigned_to_me.length} tone="indigo" />
         <Stat label="Ready for CSI to send" value={data.ready_for_csi} tone="emerald" />
       </div>
-      <Card title="Assigned to me">
-        <RequestTable rows={data.assigned_to_me} empty="Nothing assigned to you." />
-      </Card>
-      {data.queue_by_course.length ? (
-        data.queue_by_course.map((group) => (
-          <Card key={group.course_code} title={`${group.course_code} · ${group.count} in queue`}>
-            <RequestTable rows={group.requests} empty="" />
-          </Card>
-        ))
-      ) : (
-        <Card>
-          <EmptyState>The content queue is empty.</EmptyState>
+      <div className="grid gap-6 lg:grid-cols-5">
+        <Card title="Queue by course" className="lg:col-span-2">
+          {data.queue_by_course.length ? (
+            <BarList data={data.queue_by_course.map((group) => ({ name: group.course_code, value: group.count }))} valueFormatter={count} />
+          ) : (
+            <EmptyState>The content queue is empty.</EmptyState>
+          )}
         </Card>
-      )}
+        <Card title="Assigned to me" className="lg:col-span-3">
+          <RequestTable rows={data.assigned_to_me} empty="Nothing assigned to you." />
+        </Card>
+      </div>
+      {data.queue_by_course.map((group) => (
+        <Card key={group.course_code} title={`${group.course_code} · ${group.count} in queue`}>
+          <RequestTable rows={group.requests} empty="" />
+        </Card>
+      ))}
     </div>
   );
 }
@@ -194,72 +249,78 @@ function LeadershipView() {
   if (loading && !data) return <Spinner />;
   if (error || !data) return <ErrorBanner message={error} />;
   const compliance = data.sla_compliance;
+  const openTotal = Object.values(data.pending_by_status).reduce((sum, value) => sum + value, 0);
 
   return (
     <div className="space-y-6">
       <div className="grid gap-3 md:grid-cols-4">
-        <Stat label="Open requests" value={Object.values(data.pending_by_status).reduce((sum, value) => sum + value, 0)} />
-        <Stat label="SLA compliance (resolved)" value={compliance.compliance_pct === null ? "—" : `${compliance.compliance_pct}%`} tone={compliance.compliance_pct !== null && compliance.compliance_pct < 80 ? "rose" : "emerald"} />
+        <Stat label="Open requests" value={openTotal} />
+        <Card>
+          <div className="flex items-center gap-4">
+            <ProgressCircle
+              aria-label="SLA compliance"
+              value={compliance.compliance_pct ?? 0}
+              variant={compliance.compliance_pct === null ? "neutral" : compliance.compliance_pct < 80 ? "error" : "success"}
+              radius={26}
+              strokeWidth={6}
+            >
+              <span className="text-xs font-medium text-gray-900">{compliance.compliance_pct === null ? "—" : `${Math.round(compliance.compliance_pct)}%`}</span>
+            </ProgressCircle>
+            <div>
+              <p className="text-sm text-gray-500">SLA compliance</p>
+              <p className="text-xs text-gray-500">
+                {compliance.met} met · {compliance.breached} breached of {compliance.resolved} resolved
+              </p>
+            </div>
+          </div>
+        </Card>
         <Stat label="Stuck requests" value={data.stuck_requests.length} tone={data.stuck_requests.length ? "rose" : "slate"} />
         <Stat label="Deviating versions" value={data.deviations.length} tone="amber" />
       </div>
-      <SlaSummary summary={data.sla_summary} />
+
+      <div className="grid gap-6 lg:grid-cols-5">
+        <div className="lg:col-span-2">
+          <SlaHealth summary={data.sla_summary} />
+        </div>
+        <Card title="Pending by status" className="lg:col-span-3">
+          {openTotal ? <BarList data={statusBars(meta, "ChangeRequestStatus", data.pending_by_status)} valueFormatter={count} /> : <EmptyState>No open requests.</EmptyState>}
+        </Card>
+      </div>
 
       <Card
         title={`University × Course heatmap${data.heatmap.term ? ` · ${data.heatmap.term.code}` : ""}`}
-        actions={<Select aria-label="Heatmap term" className="w-40" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="Latest term" options={(terms.data ?? []).map((item) => ({ value: item.id, label: item.code }))} />}
+        actions={<Select aria-label="Heatmap term" className="w-40" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="Current term" options={(terms.data ?? []).map((item) => ({ value: item.id, label: item.code }))} />}
       >
         <Heatmap heatmap={data.heatmap} />
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card title="Pending by status">
-          {Object.keys(data.pending_by_status).length ? (
-            <div className="space-y-2">
-              {Object.entries(data.pending_by_status).map(([status, count]) => {
-                const max = Math.max(...Object.values(data.pending_by_status));
-                return (
-                  <div key={status} className="flex items-center gap-3 text-sm">
-                    <span className="w-44 shrink-0 text-gray-600">{labelFor(meta, "ChangeRequestStatus", status)}</span>
-                    <div className="h-3 flex-1 rounded-sm bg-gray-100">
-                      <div className="h-3 rounded-sm bg-blue-500" style={{ width: `${(count / max) * 100}%` }} />
-                    </div>
-                    <span className="w-6 text-right font-medium">{count}</span>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <EmptyState>No open requests.</EmptyState>
-          )}
-        </Card>
-        <Card title="Average turnaround (resolved, excluding time with university)">
-          {data.avg_turnaround_by_university.length ? (
-            <Table headers={["University", "Resolved", "Avg hours"]}>
-              {data.avg_turnaround_by_university.map((row) => (
-                <tr key={row.university_code}>
-                  <Td className="font-medium">{row.university_code}</Td>
-                  <Td>{row.resolved_count}</Td>
-                  <Td>{row.avg_turnaround_hours}</Td>
-                </tr>
-              ))}
-            </Table>
-          ) : (
-            <EmptyState>No resolved requests yet.</EmptyState>
-          )}
-        </Card>
-      </div>
+      <Card title="Average turnaround by university (hours, excluding time with university)">
+        {data.avg_turnaround_by_university.length ? (
+          <BarChart
+            className="h-56"
+            data={data.avg_turnaround_by_university.map((row) => ({ university: row.university_code, "Avg hours": row.avg_turnaround_hours, Resolved: row.resolved_count }))}
+            index="university"
+            categories={["Avg hours"]}
+            colors={["violet"]}
+            valueFormatter={(value) => `${value} h`}
+            showLegend={false}
+            yAxisWidth={48}
+          />
+        ) : (
+          <EmptyState>No resolved requests yet.</EmptyState>
+        )}
+      </Card>
 
       <Card
         title={
           <span className="flex items-center gap-2">
-            <AlertOctagon className="h-4 w-4 text-rose-500" /> Stuck requests (no activity for {data.stuck_days}+ days)
+            <AlertOctagon className="size-4 text-rose-500" /> Stuck requests (no activity for {data.stuck_days}+ days)
           </span>
         }
         actions={
           <label className="flex items-center gap-2 text-xs text-gray-500">
             Days
-            <Input aria-label="Stuck days" className="w-16" type="number" min="1" value={stuckDays} onChange={(event) => setStuckDays(event.target.value)} />
+            <Input aria-label="Stuck days" className="w-20" type="number" min="1" value={stuckDays} onChange={(event) => setStuckDays(event.target.value)} />
           </label>
         }
       >

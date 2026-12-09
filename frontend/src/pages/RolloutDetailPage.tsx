@@ -7,6 +7,7 @@ import type { Approval, ChangeRequest, Contact, CourseLink, CourseVersion, Rollo
 import { useAuth, useCurrentUser } from "../auth/AuthContext";
 import { ActivityPanel } from "../components/ActivityPanel";
 import { ChangeRequestFormModal } from "../components/ChangeRequestFormModal";
+import { ProgressBar } from "../components/tremor/ProgressBar";
 import { TransitionActions, type TransitionPayload } from "../components/TransitionActions";
 import { VersionUploadModal } from "../components/VersionUploadModal";
 import {
@@ -281,10 +282,13 @@ function ChecklistCard({ rollout, editable, onSaved }: { rollout: RolloutDetail;
     }
   };
 
+  const done = CHECKLIST.filter(({ key }) => Boolean(rollout[key])).length;
+
   return (
     <Card title="Completion checklist">
       <div className="space-y-3">
         <ErrorBanner message={error} />
+        <ProgressBar aria-label="Checklist progress" value={done} max={CHECKLIST.length} variant={done === CHECKLIST.length ? "success" : "default"} label={`${done}/${CHECKLIST.length}`} />
         <ul className="space-y-2 text-sm">
           {CHECKLIST.map(({ key, label }) => {
             const checked = Boolean(rollout[key]);
