@@ -2,7 +2,7 @@ import { History, Lock, MessageSquare, Paperclip, Phone } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 
-import { api, toFormData } from "../api/client";
+import { api, downloadFile, toFormData } from "../api/client";
 import type { AuditLog, Communication, Contact } from "../api/types";
 import { useAuth, useCan } from "../auth/AuthContext";
 import { formatDateTime, formatDuration, labelFor } from "../lib/format";
@@ -148,9 +148,13 @@ function CommunicationItem({ entry }: { entry: Communication }) {
             </a>
           )}
           {entry.attachment_file_url && (
-            <a href={entry.attachment_file_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-blue-600 hover:underline">
+            <button
+              type="button"
+              onClick={() => void downloadFile(entry.attachment_file_url, entry.attachment_name || "attachment")}
+              className="inline-flex items-center gap-1 text-blue-600 hover:underline"
+            >
               <Paperclip className="h-3 w-3" /> {entry.attachment_name || "Attachment"}
-            </a>
+            </button>
           )}
         </div>
       )}

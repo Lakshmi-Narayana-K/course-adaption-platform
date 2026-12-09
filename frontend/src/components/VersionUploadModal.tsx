@@ -49,11 +49,15 @@ export function VersionUploadModal({
       <div className="space-y-3">
         <ErrorBanner message={error} />
         {hint && <p className="text-xs text-gray-500">{hint}</p>}
-        <Field label="Document link">
-          <Input type="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://docs.google.com/…" />
+        <Field label="Google Docs link">
+          <Input type="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://docs.google.com/document/d/…" />
         </Field>
-        <Field label="Or upload the document">
-          <input type="file" aria-label="Document file" onChange={(event) => setFile(event.target.files?.[0] ?? null)} className="text-sm" />
+        <Field label="Or upload a Word file (.docx)">
+          <input
+            type="file"
+            accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            aria-label="Document file"
+            onChange={(event) => setFile(event.target.files?.[0] ?? null)} className="text-sm" />
         </Field>
         <Field label="What changed">
           <TextArea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="e.g. Moved Graphs before Trees" />

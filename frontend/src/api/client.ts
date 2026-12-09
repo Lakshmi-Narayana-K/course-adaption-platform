@@ -82,6 +82,23 @@ export const api = {
   patch: <T>(path: string, body: unknown) => request<T>("PATCH", path, body),
 };
 
+/** Fetches a protected file (``/api/v1/...`` URL from the API) with the session token. */
+export async function fetchFile(url: string): Promise<Blob> {
+  const token = tokenStore.get();
+  const response = await fetch(url, { headers: token ? { Authorization: `Token ${token}` } : {} });
+  if (!response.ok) throw new ApiError(response.status, response.status === 404 ? "This file is not available to you." : `Could not load the file (${response.status}).`);
+  return response.blob();
+}
+
+export async function downloadFile(url: string, filename: string): Promise<void> {
+  const objectUrl = URL.createObjectURL(await fetchFile(url));
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(objectUrl);
+}
+
 export function toFormData(values: Record<string, unknown>): FormData {
   const form = new FormData();
   Object.entries(values).forEach(([key, value]) => {

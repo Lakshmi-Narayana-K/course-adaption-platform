@@ -280,21 +280,3 @@ export function Table({ headers, children }: { headers: ReactNode[]; children: R
 export function Td({ children, className }: { children: ReactNode; className?: string }) {
   return <TableCell className={cx("px-3 py-2 align-top text-gray-700", className)}>{children}</TableCell>;
 }
-
-export function ArtifactLink({ url, fileUrl, fileName }: { url?: string; fileUrl?: string; fileName?: string }) {
-  return (
-    <span className="inline-flex flex-wrap gap-2 text-sm">
-      {url && (
-        <a href={url} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">
-          Open link
-        </a>
-      )}
-      {fileUrl && (
-        <a href={fileUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">
-          {fileName || "Download file"}
-        </a>
-      )}
-      {!url && !fileUrl && <span className="text-gray-400">No artifact</span>}
-    </span>
-  );
-}

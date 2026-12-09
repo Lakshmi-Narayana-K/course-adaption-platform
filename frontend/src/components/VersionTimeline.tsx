@@ -1,12 +1,13 @@
-import { FileText } from "lucide-react";
+import { Eye, FileText } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 
 import type { CourseVersion, VersionBrief } from "../api/types";
+import { documentFilename, documentKind } from "../lib/documents";
 import { formatDate, formatDateTime } from "../lib/format";
 import { Collapse, DisclosureButton, EASE_OUT } from "../lib/motion";
 import { cx } from "../lib/tremor/cx";
-import { ArtifactLink, EmptyState } from "./ui";
+import { Button, EmptyState } from "./ui";
 
 export function versionName(version: Pick<VersionBrief, "label" | "is_base">): string {
   return version.is_base ? `Base ${version.label}` : version.label;
@@ -55,7 +56,7 @@ export function VersionBadge({ version }: { version: VersionBrief }) {
  * Newest-first version history: the current version is shown in full, older versions
  * stay folded away until asked for, and each older entry expands to its details.
  */
-export function VersionTimeline({ versions, emptyText = "No versions yet." }: { versions: CourseVersion[]; emptyText?: string }) {
+export function VersionTimeline({ versions, emptyText = "No versions yet.", onView }: { versions: CourseVersion[]; emptyText?: string; onView: (version: CourseVersion) => void }) {
   const [showOlder, setShowOlder] = useState(false);
   if (!versions.length) return <EmptyState>{emptyText}</EmptyState>;
   const [current, ...older] = versions;
@@ -76,13 +77,13 @@ export function VersionTimeline({ versions, emptyText = "No versions yet." }: { 
               <span className="absolute size-3 animate-ping rounded-full bg-blue-400 opacity-40 motion-reduce:animate-none" />
               <span className="relative size-2.5 rounded-full bg-blue-600 ring-2 ring-white" />
             </span>
-            <VersionDetails version={current} current />
+            <VersionDetails version={current} current onView={onView} />
           </motion.div>
         </AnimatePresence>
         <Collapse open={showOlder} className="-ml-8 pl-8">
           <ol aria-label="Older versions" className="space-y-2 pt-1">
             {older.map((version) => (
-              <OlderVersion key={version.id} version={version} />
+              <OlderVersion key={version.id} version={version} onView={onView} />
             ))}
           </ol>
         </Collapse>
@@ -96,7 +97,8 @@ export function VersionTimeline({ versions, emptyText = "No versions yet." }: { 
   );
 }
 
-function VersionDetails({ version, current = false }: { version: CourseVersion; current?: boolean }) {
+function VersionDetails({ version, current = false, onView }: { version: CourseVersion; current?: boolean; onView: (version: CourseVersion) => void }) {
+  const kind = documentKind(version);
   return (
     <div className={cx("rounded-lg border p-3", current ? "border-blue-200 bg-blue-50/40" : "border-gray-200")}>
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -107,14 +109,19 @@ function VersionDetails({ version, current = false }: { version: CourseVersion; 
         </span>
       </div>
       {version.notes && <p className="mt-1.5 whitespace-pre-wrap text-sm text-gray-700">{version.notes}</p>}
-      <div className="mt-2">
-        <ArtifactLink url={version.artifact_url} fileUrl={version.artifact_file_url} fileName={version.artifact_original_name} />
+      <div className="mt-2 flex items-center gap-3 text-xs text-gray-500">
+        {kind !== "none" && (
+          <Button variant={current ? "primary" : "secondary"} onClick={() => onView(version)}>
+            <Eye className="size-4" /> View document
+          </Button>
+        )}
+        <span>{kind === "word" ? documentFilename(version) : kind === "google" ? "Google document" : "No document"}</span>
       </div>
     </div>
   );
 }
 
-function OlderVersion({ version }: { version: CourseVersion }) {
+function OlderVersion({ version, onView }: { version: CourseVersion; onView: (version: CourseVersion) => void }) {
   const [open, setOpen] = useState(false);
   return (
     <li className="relative">
@@ -135,7 +142,7 @@ function OlderVersion({ version }: { version: CourseVersion }) {
       </button>
       <Collapse open={open}>
         <div className="pt-1">
-          <VersionDetails version={version} />
+          <VersionDetails version={version} onView={onView} />
         </div>
       </Collapse>
     </li>

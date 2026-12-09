@@ -1,4 +1,4 @@
-import { Info } from "lucide-react";
+import { Columns2, Eye, Info } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -7,10 +7,11 @@ import { api } from "../api/client";
 import type { AvailableAction, ChangeRequest, RolloutDetail, Sla } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { ActivityPanel } from "../components/ActivityPanel";
+import { DocumentViewer } from "../components/DocumentViewer";
 import { StatusStepper } from "../components/StatusStepper";
 import { TransitionActions, type TransitionPayload } from "../components/TransitionActions";
 import { VersionBadge, versionName } from "../components/VersionTimeline";
-import { ArtifactLink, Card, ErrorBanner, Field, PageHeader, Select, SlaPill, Spinner, StatusPill } from "../components/ui";
+import { Button, Card, ErrorBanner, Field, PageHeader, Select, SlaPill, Spinner, StatusPill } from "../components/ui";
 import { formatDateTime, formatDuration, labelFor } from "../lib/format";
 import { EASE_OUT } from "../lib/motion";
 import { cx } from "../lib/tremor/cx";
@@ -32,6 +33,7 @@ export function ChangeRequestDetailPage() {
   const rollout = useApi(() => (rolloutId ? api.get<RolloutDetail>(`/rollouts/${rolloutId}/`) : Promise.resolve(null)), [rolloutId]);
   const [versionId, setVersionId] = useState("");
   const [activityKey, setActivityKey] = useState(0);
+  const [viewing, setViewing] = useState<{ id: string; compareId: string } | null>(null);
 
   if (request.loading && !request.data) return <Spinner />;
   if (request.error || !request.data) return <ErrorBanner message={request.error ?? "Change request not found."} />;
@@ -40,7 +42,10 @@ export function ChangeRequestDetailPage() {
   const rolloutVersions = rollout.data?.versions.filter((version) => !version.is_base) ?? [];
   const defaultVersionId = rolloutVersions[0]?.id ?? "";
   const selectedVersionId = versionId || defaultVersionId;
-  const attached = rollout.data?.versions.find((version) => version.id === data.resolved_in_version?.id);
+  const allVersions = rollout.data?.versions ?? [];
+  const attachedIndex = allVersions.findIndex((version) => version.id === data.resolved_in_version?.id);
+  const attached = attachedIndex >= 0 ? allVersions[attachedIndex] : undefined;
+  const previousVersion = attachedIndex >= 0 ? allVersions[attachedIndex + 1] : undefined;
 
   const transition = async (payload: TransitionPayload) => {
     const body = payload.action === "send_for_review" ? { ...payload, resolved_in_version_id: selectedVersionId } : payload;
@@ -126,7 +131,18 @@ export function ChangeRequestDetailPage() {
                     <VersionBadge version={data.resolved_in_version} />
                     {attached?.notes && <span className="text-gray-600">{attached.notes}</span>}
                   </div>
-                  {attached && <ArtifactLink url={attached.artifact_url} fileUrl={attached.artifact_file_url} fileName={attached.artifact_original_name} />}
+                  {attached && (
+                    <div className="flex flex-wrap gap-2">
+                      <Button onClick={() => setViewing({ id: attached.id, compareId: "" })}>
+                        <Eye className="size-4" /> View document
+                      </Button>
+                      {previousVersion && (
+                        <Button variant="secondary" onClick={() => setViewing({ id: attached.id, compareId: previousVersion.id })}>
+                          <Columns2 className="size-4" /> Compare with {versionName(previousVersion)}
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </motion.div>
               ) : (
                 <motion.p key="none" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="text-sm text-gray-500">
@@ -154,6 +170,7 @@ export function ChangeRequestDetailPage() {
       </div>
 
       <ActivityPanel key={activityKey} scope={{ change_request: requestId }} universityId={data.university} rolloutId={data.rollout} />
+      <DocumentViewer versions={allVersions} openId={viewing?.id ?? null} initialCompareId={viewing?.compareId} onClose={() => setViewing(null)} />
     </div>
   );
 }

@@ -15,7 +15,7 @@ function version(label: string, overrides: Partial<CourseVersion> = {}): CourseV
     version_number: Number(label.slice(1)),
     label,
     is_base: false,
-    artifact_url: `https://docs.example.com/${label}`,
+    artifact_url: `https://docs.google.com/document/d/${label}/edit`,
     artifact_file_url: "",
     artifact_original_name: "",
     notes: `Notes for ${label}`,
@@ -29,7 +29,7 @@ describe("VersionTimeline", () => {
   const versions = [version("v3"), version("v2"), version("v1", { id: "base", rollout: null, is_base: true })];
 
   it("shows the current version and folds older ones away", () => {
-    render(<VersionTimeline versions={versions} />);
+    render(<VersionTimeline versions={versions} onView={vi.fn()} />);
     expect(screen.getByText("Current")).toBeInTheDocument();
     expect(screen.getByText("Notes for v3")).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Older versions" })).not.toBeInTheDocument();
@@ -42,15 +42,22 @@ describe("VersionTimeline", () => {
   });
 
   it("expands an older version to its details", () => {
-    render(<VersionTimeline versions={versions} />);
+    render(<VersionTimeline versions={versions} onView={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Show 2 older versions" }));
     expect(screen.queryByText("Notes for v2")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^v2/ }));
     expect(screen.getByText("Notes for v2")).toBeInTheDocument();
   });
 
+  it("opens the chosen version's document", () => {
+    const onView = vi.fn();
+    render(<VersionTimeline versions={versions} onView={onView} />);
+    fireEvent.click(screen.getByRole("button", { name: "View document" }));
+    expect(onView).toHaveBeenCalledWith(versions[0]);
+  });
+
   it("renders an empty state without versions", () => {
-    render(<VersionTimeline versions={[]} emptyText="No base version uploaded yet." />);
+    render(<VersionTimeline versions={[]} emptyText="No base version uploaded yet." onView={vi.fn()} />);
     expect(screen.getByText("No base version uploaded yet.")).toBeInTheDocument();
   });
 });

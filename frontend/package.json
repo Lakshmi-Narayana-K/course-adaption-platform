@@ -13,6 +13,7 @@
   "dependencies": {
     "@radix-ui/react-slot": "1.5.3",
     "clsx": "2.1.1",
+    "docx-preview": "0.4.1",
     "lucide-react": "0.468.0",
     "motion": "12.43.0",
     "react": "18.3.1",

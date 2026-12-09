@@ -6,6 +6,7 @@ import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { Course, CourseVersion, Rollout, Term, University, UserBrief } from "../api/types";
 import { useCan } from "../auth/AuthContext";
+import { DocumentViewer } from "../components/DocumentViewer";
 import { VersionBadge, VersionTimeline } from "../components/VersionTimeline";
 import { VersionUploadModal } from "../components/VersionUploadModal";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Field, Modal, PageHeader, Select, Spinner, StatusPill, Table, Td } from "../components/ui";
@@ -23,6 +24,7 @@ export function CourseDetailPage() {
   const [uploading, setUploading] = useState(false);
   const [editing, setEditing] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [viewingId, setViewingId] = useState<string | null>(null);
 
   if (course.loading && !course.data) return <Spinner />;
   if (course.error || !course.data) return <ErrorBanner message={course.error ?? "Course not found."} />;
@@ -56,7 +58,7 @@ export function CourseDetailPage() {
 
       <div className="grid gap-6 lg:grid-cols-5">
         <Card title="Base document versions" className="lg:col-span-2">
-          {baseVersions.loading && !baseVersions.data ? <Spinner /> : <VersionTimeline versions={baseVersions.data ?? []} emptyText="No base version uploaded yet." />}
+          {baseVersions.loading && !baseVersions.data ? <Spinner /> : <VersionTimeline versions={baseVersions.data ?? []} emptyText="No base version uploaded yet." onView={(version) => setViewingId(version.id)} />}
         </Card>
 
         <Card title={`Rollouts (${rollouts.data?.length ?? 0})`} className="lg:col-span-3">
@@ -86,6 +88,7 @@ export function CourseDetailPage() {
         </Card>
       </div>
 
+      <DocumentViewer versions={baseVersions.data ?? []} openId={viewingId} onClose={() => setViewingId(null)} />
       <VersionUploadModal
         open={uploading}
         title={`Upload base version for ${course.data.code}`}
@@ -120,7 +123,9 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const activeTerm = termId || terms.data?.[0]?.id || "";
+  const today = new Date().toISOString().slice(0, 10);
+  const currentTerm = terms.data?.find((term) => term.start_date <= today && today <= term.end_date) ?? terms.data?.[0];
+  const activeTerm = termId || currentTerm?.id || "";
   const alreadyShared = new Set(existing.filter((rollout) => rollout.term.id === activeTerm).map((rollout) => rollout.university.id));
   const toggle = (id: string) => setSelected((current) => (current.includes(id) ? current.filter((value) => value !== id) : [...current, id]));
 

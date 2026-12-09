@@ -28,3 +28,25 @@
 body {
   @apply text-gray-900 antialiased;
 }
+
+/* Word's default font is missing on most Linux/macOS machines; fall back to a metric-compatible sans. */
+@font-face {
+  font-family: "Calibri";
+  src: local("Calibri"), local("Carlito"), local("Arial"), local("Helvetica"), local("Liberation Sans"), local("Noto Sans"), local("DejaVu Sans");
+}
+
+/* docx-preview output inside the in-platform document viewer. */
+.docx-host .docx-wrapper {
+  background: var(--color-gray-100);
+  padding: 0;
+}
+
+.docx-host .docx-wrapper > section.docx {
+  width: 100%;
+  max-width: 816px;
+  min-height: auto;
+  margin-bottom: 0;
+  padding: 48px 56px;
+  border-radius: 6px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}

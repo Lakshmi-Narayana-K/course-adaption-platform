@@ -8,6 +8,7 @@ import type { ChangeRequest, RolloutDetail } from "../api/types";
 import { useAuth, useCan } from "../auth/AuthContext";
 import { ActivityPanel } from "../components/ActivityPanel";
 import { ChangeRequestFormModal } from "../components/ChangeRequestFormModal";
+import { DocumentViewer } from "../components/DocumentViewer";
 import { StatusStepper } from "../components/StatusStepper";
 import { TransitionActions, type TransitionPayload } from "../components/TransitionActions";
 import { VersionTimeline } from "../components/VersionTimeline";
@@ -29,6 +30,7 @@ export function RolloutDetailPage() {
   const [uploading, setUploading] = useState(false);
   const [raising, setRaising] = useState(false);
   const [activityKey, setActivityKey] = useState(0);
+  const [viewingId, setViewingId] = useState<string | null>(null);
 
   if (rollout.loading && !rollout.data) return <Spinner />;
   if (rollout.error || !rollout.data) return <ErrorBanner message={rollout.error ?? "Rollout not found."} />;
@@ -100,7 +102,7 @@ export function RolloutDetailPage() {
               )
             }
           >
-            <VersionTimeline versions={data.versions} />
+            <VersionTimeline versions={data.versions} onView={(version) => setViewingId(version.id)} />
           </Card>
 
           <Card title={`Change requests (${requests.data?.length ?? 0})`} collapsible>
@@ -161,6 +163,7 @@ export function RolloutDetailPage() {
 
       <ActivityPanel key={activityKey} scope={{ rollout: rolloutId, rollout_only: "true" }} universityId={data.university.id} rolloutId={rolloutId} />
 
+      <DocumentViewer versions={data.versions} openId={viewingId} onClose={() => setViewingId(null)} />
       <VersionUploadModal
         open={uploading}
         title={`Upload v${rolloutVersionCount + 1} for ${data.university.code}`}
