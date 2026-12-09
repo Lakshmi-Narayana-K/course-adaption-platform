@@ -40,6 +40,7 @@ def update_course(actor: Actor, course: Course, data: dict) -> Course:
 def _create_version(actor: Actor, *, course: Course, rollout: CourseRollout | None, siblings,
                     artifact_url: str, artifact_file, notes: str) -> CourseVersion:
     ArtifactStorageService.ensure_link_or_file(artifact_url, artifact_file, "version")
+    ArtifactStorageService.ensure_course_document(artifact_url, artifact_file)
     highest = siblings.aggregate(highest=Max("version_number"))["highest"]
     version = CourseVersion(
         course=course,

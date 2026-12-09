@@ -1,4 +1,5 @@
 from adaptation.models import AuditLog
+from adaptation.tests.conftest import docx_upload, gdoc
 
 
 def test_full_flow_through_the_api(world):
@@ -7,7 +8,7 @@ def test_full_flow_through_the_api(world):
 
     course = csi.post("/api/v1/courses/", {"code": "DSA", "title": "DSA"}, format="json").data
     csi.post(f"/api/v1/courses/{course['id']}/versions/",
-             {"artifact_url": "https://docs.example.com/dsa/v1"}, format="json")
+             {"artifact_url": gdoc("dsa-v1")}, format="json")
     shared = csi.post("/api/v1/rollouts/", {
         "course_id": course["id"], "term_id": str(world.term.pk),
         "university_ids": [str(world.uni_a.pk)],
@@ -25,8 +26,9 @@ def test_full_flow_through_the_api(world):
     assert univ.get(f"/api/v1/rollouts/{rollout_id}/").data["status"] == "in_review"
 
     version = csi.post(f"/api/v1/rollouts/{rollout_id}/versions/",
-                       {"artifact_url": "https://docs.example.com/dsa/ua/v1",
-                        "notes": "Reordered"}, format="json").data
+                       {"artifact_file": docx_upload("dsa-ua-v1.docx"),
+                        "notes": "Reordered"}, format="multipart").data
+    assert csi.get(version["artifact_file_url"]).status_code == 200
     sent = csi.post(f"/api/v1/change-requests/{request_id}/transition/", {
         "action": "send_for_review", "resolved_in_version_id": version["id"],
     }, format="json")

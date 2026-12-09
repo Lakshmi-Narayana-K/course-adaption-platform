@@ -1,6 +1,6 @@
 import pytest
 
-from adaptation.constants.enums import ChangeRequestStatus, RolloutStatus
+from adaptation.constants.enums import ChangeRequestStatus, RolloutStatus, Visibility
 from adaptation.exceptions import (
     DomainError,
     InvalidTransitionError,
@@ -10,7 +10,7 @@ from adaptation.exceptions import (
 from adaptation.interactors import change_requests as cr_ops
 from adaptation.interactors import courses as course_ops
 from adaptation.interactors import rollouts as rollout_ops
-from adaptation.models import AuditLog, Course
+from adaptation.models import AuditLog, CommunicationEntry, Course
 
 
 def _rollout_move(world, user, rollout, action, **extra):
@@ -130,6 +130,10 @@ def test_request_changes_reopens_and_needs_a_fresh_version(world):
                               reason="Add examples")
     assert change_request.status == ChangeRequestStatus.OPEN
     assert change_request.resolved_in_version is None
+    feedback = CommunicationEntry.objects.get(change_request=change_request)
+    assert feedback.body == "Requested more changes: Add examples"
+    assert feedback.visibility == Visibility.EXTERNAL
+    assert feedback.author == world.univ_a
 
 
 def test_reject_needs_a_reason_and_is_csi_only(world):

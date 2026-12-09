@@ -1,15 +1,18 @@
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 
 from adaptation.exceptions import DomainError, ImmutableRecordError
 from adaptation.interactors import courses as course_ops
 from adaptation.models import AuditLog
+from adaptation.storages.artifact_storage import DOCX_CONTENT_TYPE
+from adaptation.tests.conftest import docx_upload, gdoc
 
 
 def test_base_and_rollout_versions_number_independently(world):
     csi = world.actor(world.csi)
     rollout = world.share()
     assert [world.version(rollout).label for _ in range(2)] == ["v1", "v2"]
-    base_v2 = course_ops.upload_base_version(csi, world.course, artifact_url="https://e.com/2")
+    base_v2 = course_ops.upload_base_version(csi, world.course, artifact_url=gdoc("2"))
     assert base_v2.label == "v2"
 
     rollout.refresh_from_db()
@@ -52,7 +55,7 @@ def test_university_sees_its_shared_base_and_own_versions_only(world):
     own_version = world.version(own)
     world.version(other)
     course_ops.upload_base_version(world.actor(world.csi), world.course,
-                                   artifact_url="https://e.com/unshared")
+                                   artifact_url=gdoc("unshared"))
     data = world.client(world.univ_a).get(f"/api/v1/courses/{world.course.pk}/versions/").data
     assert {v["id"] for v in data} == {str(world.base.pk), str(own_version.pk)}
 
@@ -60,12 +63,59 @@ def test_university_sees_its_shared_base_and_own_versions_only(world):
 def test_upload_versions_through_the_api(world):
     client = world.client(world.csi)
     response = client.post(f"/api/v1/courses/{world.course.pk}/versions/",
-                           {"artifact_url": "https://e.com/v2", "notes": "Second"},
+                           {"artifact_url": gdoc("v2"), "notes": "Second"},
                            format="json")
     assert response.status_code == 201
     assert response.data["label"] == "v2"
     rollout = world.share()
     response = client.post(f"/api/v1/rollouts/{rollout.pk}/versions/",
-                           {"artifact_url": "https://e.com/ua1"}, format="json")
+                           {"artifact_file": docx_upload("ua.docx")}, format="multipart")
     assert response.status_code == 201
     assert response.data["university_code"] == "UA"
+    assert response.data["artifact_file_url"] == f"/api/v1/versions/{response.data['id']}/document/"
+    assert response.data["artifact_original_name"] == "ua.docx"
+
+
+@pytest.mark.parametrize("link", ["https://example.com/outline", "https://evil.docs.google.com.x/y"])
+def test_links_must_be_google_docs(world, link):
+    with pytest.raises(DomainError, match="Google Doc"):
+        course_ops.upload_base_version(world.actor(world.csi), world.course, artifact_url=link)
+
+
+@pytest.mark.parametrize(("name", "content"), [
+    ("outline.pdf", b"%PDF-1.4"),
+    ("outline.docx", b"not a zip at all"),
+])
+def test_uploads_must_be_word_documents(world, name, content):
+    with pytest.raises(DomainError, match="Word"):
+        course_ops.upload_base_version(world.actor(world.csi), world.course,
+                                       artifact_file=SimpleUploadedFile(name, content))
+
+
+def test_document_is_served_inline_only_within_scope(world):
+    own = world.share(world.uni_a)
+    version = world.version(own, artifact_file=docx_upload("ua-v1.docx"))
+    url = f"/api/v1/versions/{version.pk}/document/"
+
+    response = world.client(world.univ_a).get(url)
+    assert response.status_code == 200
+    assert response["Content-Type"] == DOCX_CONTENT_TYPE
+    assert response["Content-Disposition"].startswith("inline")
+    assert b"".join(response.streaming_content).startswith(b"PK")
+
+    assert world.client(world.leader).get(url).status_code == 200
+    assert world.client(world.univ_b).get(url).status_code == 404
+    assert world.client(world.univ_a).get(
+        f"/api/v1/versions/{world.base.pk}/document/").status_code == 404
+
+
+def test_communication_attachments_respect_visibility(world):
+    rollout = world.share(world.uni_a)
+    client = world.client(world.csi)
+    internal = client.post("/api/v1/communications/", {
+        "rollout_id": str(rollout.pk), "body": "Minutes", "visibility": "internal",
+        "attachment_file": SimpleUploadedFile("minutes.txt", b"notes"),
+    }, format="multipart").data
+    assert internal["attachment_file_url"] == f"/api/v1/communications/{internal['id']}/attachment/"
+    assert client.get(internal["attachment_file_url"]).status_code == 200
+    assert world.client(world.univ_a).get(internal["attachment_file_url"]).status_code == 404

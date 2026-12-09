@@ -1,4 +1,5 @@
 from django.db.models import Q
+from django.http import Http404
 from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
@@ -10,6 +11,7 @@ from adaptation.models import Program
 from adaptation.presenters.inputs import CourseInput, VersionInput
 from adaptation.presenters.serializers import CourseSerializer, CourseVersionSerializer
 from adaptation.storages import scoped_queries
+from adaptation.storages.artifact_storage import ArtifactStorageService
 
 
 def _resolve_program(actor, program_id):
@@ -81,3 +83,14 @@ class VersionDetailView(ActorAPIView):
     def get(self, request, pk):
         version = get_scoped_or_404(scoped_queries.course_versions(self.actor), pk)
         return Response(CourseVersionSerializer(version, context=self.context()).data)
+
+
+class VersionDocumentView(ActorAPIView):
+    def get(self, request, pk):
+        version = get_scoped_or_404(scoped_queries.course_versions(self.actor), pk)
+        if not version.artifact_file:
+            raise Http404
+        return ArtifactStorageService.stream(
+            version.artifact_file,
+            version.artifact_original_name or f"{version.course.code}-{version.label}.docx",
+        )

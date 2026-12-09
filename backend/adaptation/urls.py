@@ -25,6 +25,8 @@ urlpatterns = [
     path("courses/<uuid:pk>/", courses.CourseDetailView.as_view()),
     path("courses/<uuid:pk>/versions/", courses.CourseVersionListView.as_view()),
     path("versions/<uuid:pk>/", courses.VersionDetailView.as_view()),
+    path("versions/<uuid:pk>/document/", courses.VersionDocumentView.as_view(),
+         name="version-document"),
     path("rollouts/", rollouts.RolloutListView.as_view()),
     path("rollouts/<uuid:pk>/", rollouts.RolloutDetailView.as_view()),
     path("rollouts/<uuid:pk>/transition/", rollouts.RolloutTransitionView.as_view()),
@@ -34,6 +36,8 @@ urlpatterns = [
     path("change-requests/<uuid:pk>/transition/",
          change_requests.ChangeRequestTransitionView.as_view()),
     path("communications/", communications.CommunicationListView.as_view()),
+    path("communications/<uuid:pk>/attachment/",
+         communications.CommunicationAttachmentView.as_view(), name="communication-attachment"),
     path("audit-logs/", communications.AuditLogListView.as_view()),
     path("dashboard/", dashboards.DashboardView.as_view()),
 ]

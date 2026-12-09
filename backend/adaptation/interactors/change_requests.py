@@ -9,6 +9,7 @@ from adaptation.constants.enums import (
     AuditEntityType,
     ChangeRequestStatus,
     Priority,
+    Visibility,
 )
 from adaptation.constants.permissions import Permission
 from adaptation.domain import access_policy as policy
@@ -18,10 +19,12 @@ from adaptation.domain.sla import add_working_days, apply_pause_bookkeeping
 from adaptation.domain.state_machine import change_request_state_machine
 from adaptation.exceptions import DomainError, TransitionGuardError
 from adaptation.interactors.common import holidays, seconds_since
+from adaptation.interactors.communications import post_communication
 from adaptation.interactors.rollouts import reopen_for_review
 from adaptation.models import ChangeRequest, CourseRollout, CourseVersion
 
 REFERENCE_PREFIX = "CR-"
+CHANGES_REQUESTED_PREFIX = "Requested more changes: "
 ASSIGNMENT_FIELDS = ("owner", "priority", "target_module_or_topic")
 
 
@@ -182,4 +185,7 @@ def transition_change_request(
         after=after,
         duration_in_previous_status_sec=duration,
     )
+    if action == "request_changes":
+        post_communication(actor, change_request=change_request, visibility=Visibility.EXTERNAL,
+                           body=f"{CHANGES_REQUESTED_PREFIX}{reason}", on_behalf_of=on_behalf_of)
     return change_request

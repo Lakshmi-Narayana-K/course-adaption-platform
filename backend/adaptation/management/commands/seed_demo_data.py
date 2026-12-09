@@ -7,6 +7,7 @@ a few timestamps are then shifted with queryset updates to simulate elapsed time
 from datetime import date, timedelta
 
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
 from django.utils import timezone
@@ -25,6 +26,7 @@ from adaptation.interactors import change_requests as crs
 from adaptation.interactors import courses as course_ops
 from adaptation.interactors import rollouts as rollout_ops
 from adaptation.interactors.communications import post_communication
+from adaptation.management.demo_documents import build_course_document
 from adaptation.models import (
     ChangeRequest,
     Program,
@@ -34,9 +36,9 @@ from adaptation.models import (
     UserProfile,
     WorkingDayHoliday,
 )
+from adaptation.storages.artifact_storage import DOCX_CONTENT_TYPE
 
 DEMO_PASSWORD = "demo1234"
-DOCS = "https://docs.example.com/niat"
 COURSES = [
     ("PY101", "Python Programming"),
     ("DSA201", "Data Structures & Algorithms"),
@@ -145,21 +147,39 @@ class Command(BaseCommand):
         self.csi_actor = build_actor(self.csi)
         self.csi2_actor = build_actor(self.csi2)
 
+    def _document(self, course, version_name, audience, changes, extra_modules):
+        content = build_course_document(
+            course_code=course.code, course_title=course.title, version_name=version_name,
+            audience=audience, changes=changes, extra_modules=extra_modules,
+        )
+        owner = "NIAT" if version_name.startswith("Base") else audience.split()[-1]
+        filename = f"{course.code}-{owner}-{version_name.replace(' ', '-')}.docx"
+        return SimpleUploadedFile(filename, content, content_type=DOCX_CONTENT_TYPE)
+
     def _seed_courses(self):
         self.courses = {}
+        self.base_modules = {}
+        self.rollout_changes = {}
         for code, title in COURSES:
             course = course_ops.create_course(self.csi_actor, program=self.program, data={
                 "code": code, "title": title,
                 "description": f"Base NIAT curriculum for {title}.",
             })
+            self.base_modules[code] = []
             course_ops.upload_base_version(
-                self.csi_actor, course, artifact_url=f"{DOCS}/{code.lower()}/v1",
-                notes="Initial NIAT base curriculum.",
+                self.csi_actor, course, notes="Initial NIAT base curriculum.",
+                artifact_file=self._document(course, "Base v1", "NIAT base curriculum", [], []),
             )
             self.courses[code] = course
+        self.base_modules["WEB301"] = [
+            ("Deployment & CI", ["Docker basics", "CI pipelines", "Deploying to the cloud"]),
+        ]
         course_ops.upload_base_version(
-            self.csi_actor, self.courses["WEB301"], artifact_url=f"{DOCS}/web301/v2",
-            notes="Adds a deployment and CI module.",
+            self.csi_actor, self.courses["WEB301"], notes="Adds a deployment and CI module.",
+            artifact_file=self._document(self.courses["WEB301"], "Base v2",
+                                         "NIAT base curriculum",
+                                         ["Adds a deployment and CI module."],
+                                         self.base_modules["WEB301"]),
         )
 
     # ------------------------------------------------------------------ #
@@ -179,11 +199,16 @@ class Command(BaseCommand):
     def _version(self, rollout, notes):
         rollout.refresh_from_db()
         number = rollout.versions.count() + 1
-        return course_ops.upload_rollout_version(
-            self.csi_actor, rollout, notes=notes,
-            artifact_url=f"{DOCS}/{rollout.course.code.lower()}/"
-                         f"{rollout.university.code.lower()}/v{number}",
+        changes = self.rollout_changes.setdefault(rollout.pk, [])
+        changes.append(notes)
+        university = rollout.university
+        document = self._document(
+            rollout.course, f"v{number}", f"Adapted for {university.code}", list(changes),
+            [*self.base_modules[rollout.course.code],
+             (f"{university.name} additions", list(changes))],
         )
+        return course_ops.upload_rollout_version(self.csi_actor, rollout, notes=notes,
+                                                 artifact_file=document)
 
     def _send(self, change_request, version):
         return crs.transition_change_request(self.csi_actor, change_request,

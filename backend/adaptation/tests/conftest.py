@@ -2,6 +2,7 @@ from datetime import date
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.test import APIClient
 
 from adaptation.constants.enums import ContactDesignation, RequestType, Role
@@ -9,7 +10,9 @@ from adaptation.domain.access_policy import build_actor
 from adaptation.interactors import change_requests as cr_ops
 from adaptation.interactors import courses as course_ops
 from adaptation.interactors import rollouts as rollout_ops
+from adaptation.management.demo_documents import build_course_document
 from adaptation.models import Program, Term, University, UniversityContact, UserProfile
+from adaptation.storages.artifact_storage import DOCX_CONTENT_TYPE
 
 
 class World:
@@ -39,7 +42,7 @@ class World:
         self.course = course_ops.create_course(self.actor(self.csi), program=self.program,
                                                data={"code": "PY101", "title": "Python"})
         self.base = course_ops.upload_base_version(self.actor(self.csi), self.course,
-                                                   artifact_url="https://example.com/v1")
+                                                   artifact_url=gdoc("base-v1"))
 
     def _university(self, code, *, portal):
         return University.objects.create(program=self.program, code=code, name=f"Uni {code}",
@@ -75,9 +78,11 @@ class World:
             description="Please change something.", **extra,
         )
 
-    def version(self, rollout, url="https://example.com/adapted"):
-        return course_ops.upload_rollout_version(self.actor(self.csi), rollout,
-                                                 artifact_url=url)
+    def version(self, rollout, url=None, artifact_file=None):
+        return course_ops.upload_rollout_version(
+            self.actor(self.csi), rollout, artifact_file=artifact_file,
+            artifact_url="" if artifact_file else url or gdoc("adapted"),
+        )
 
     def send_for_review(self, change_request, version=None):
         version = version or self.version(change_request.rollout)
@@ -86,9 +91,24 @@ class World:
                                                 resolved_in_version=version)
 
 
+def gdoc(name: str) -> str:
+    return f"https://docs.google.com/document/d/{name}/edit"
+
+
+def docx_upload(name: str = "outline.docx", text: str = "Course outline"):
+    content = build_course_document(course_code="PY101", course_title="Python",
+                                    version_name=text, audience="Test", changes=[])
+    return SimpleUploadedFile(name, content, content_type=DOCX_CONTENT_TYPE)
+
+
 @pytest.fixture(autouse=True)
 def fast_password_hasher(settings):
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
+
+@pytest.fixture(autouse=True)
+def isolated_media(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path / "media"
 
 
 @pytest.fixture

@@ -1,3 +1,4 @@
+from django.http import Http404
 from rest_framework import status
 from rest_framework.response import Response
 
@@ -12,6 +13,7 @@ from adaptation.interactors.communications import post_communication
 from adaptation.presenters.inputs import CommunicationInput
 from adaptation.presenters.serializers import AuditLogSerializer, CommunicationSerializer
 from adaptation.storages import scoped_queries
+from adaptation.storages.artifact_storage import ArtifactStorageService
 
 
 class CommunicationListView(ActorAPIView):
@@ -49,6 +51,15 @@ class CommunicationListView(ActorAPIView):
         )
         return Response(CommunicationSerializer(entry, context=self.context()).data,
                         status=status.HTTP_201_CREATED)
+
+
+class CommunicationAttachmentView(ActorAPIView):
+    def get(self, request, pk):
+        entry = get_scoped_or_404(scoped_queries.communications(self.actor), pk)
+        if not entry.attachment_file:
+            raise Http404
+        return ArtifactStorageService.stream(entry.attachment_file,
+                                             entry.attachment_name or "attachment")
 
 
 class AuditLogListView(ActorAPIView):

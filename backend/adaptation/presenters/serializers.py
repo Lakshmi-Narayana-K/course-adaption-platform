@@ -1,5 +1,6 @@
 """Response shapes. Views pass ``actor`` and ``request`` in the serializer context."""
 
+from django.urls import reverse
 from rest_framework import serializers
 
 from adaptation.domain.access_policy import can_view_internal
@@ -17,7 +18,6 @@ from adaptation.models import (
     University,
     UniversityContact,
 )
-from adaptation.storages.artifact_storage import ArtifactStorageService
 
 
 def user_brief(user) -> dict | None:
@@ -128,7 +128,7 @@ class CourseVersionSerializer(serializers.ModelSerializer):
         ]
 
     def get_artifact_file_url(self, obj) -> str:
-        return ArtifactStorageService.url(obj.artifact_file, self.context.get("request"))
+        return reverse("version-document", args=[obj.pk]) if obj.artifact_file else ""
 
     def get_created_by(self, obj):
         return user_brief(obj.created_by)
@@ -274,7 +274,7 @@ class CommunicationSerializer(serializers.ModelSerializer):
         return user_brief(obj.author)
 
     def get_attachment_file_url(self, obj) -> str:
-        return ArtifactStorageService.url(obj.attachment_file, self.context.get("request"))
+        return reverse("communication-attachment", args=[obj.pk]) if obj.attachment_file else ""
 
 
 class AuditLogSerializer(serializers.Serializer):
