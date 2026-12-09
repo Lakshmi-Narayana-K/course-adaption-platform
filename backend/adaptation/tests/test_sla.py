@@ -28,25 +28,23 @@ def test_add_working_days_skips_holidays():
     assert add_working_days(FRIDAY, 2, holidays) == datetime(2026, 7, 15, 10, 0, tzinfo=IST)
 
 
-def _sla(status, *, due_in_hours, now=FRIDAY, paused_total_sec=0, paused_at=None,
-         status_changed_at=None):
+def _sla(status, *, due_in_hours, now=FRIDAY, paused_total_sec=0, paused_at=None):
     return compute_sla(
         status=status, sla_due_at=now + timedelta(hours=due_in_hours),
         paused_total_sec=paused_total_sec, paused_at=paused_at,
-        status_changed_at=status_changed_at or now, now=now, at_risk_hours=8,
+        status_changed_at=now, now=now, at_risk_hours=8,
     )
 
 
 @pytest.mark.parametrize(
     ("status", "due_in_hours", "expected"),
     [
-        (ChangeRequestStatus.LOGGED, 24, SlaStatus.ON_TRACK),
-        (ChangeRequestStatus.WITH_CONTENT, 6, SlaStatus.AT_RISK),
-        (ChangeRequestStatus.LOGGED, -1, SlaStatus.BREACHED),
-        (ChangeRequestStatus.SENT_TO_UNIVERSITY, 24, SlaStatus.PAUSED),
-        (ChangeRequestStatus.ON_HOLD, 24, SlaStatus.PAUSED),
+        (ChangeRequestStatus.OPEN, 24, SlaStatus.ON_TRACK),
+        (ChangeRequestStatus.OPEN, 6, SlaStatus.AT_RISK),
+        (ChangeRequestStatus.OPEN, -1, SlaStatus.BREACHED),
+        (ChangeRequestStatus.SENT_FOR_REVIEW, 24, SlaStatus.PAUSED),
         (ChangeRequestStatus.RESOLVED, 1, SlaStatus.MET),
-        (ChangeRequestStatus.DECLINED, -1, SlaStatus.BREACHED),
+        (ChangeRequestStatus.REJECTED, -1, SlaStatus.BREACHED),
     ],
 )
 def test_compute_sla_statuses(status, due_in_hours, expected):
@@ -54,23 +52,20 @@ def test_compute_sla_statuses(status, due_in_hours, expected):
 
 
 def test_paused_time_extends_the_due_time():
-    paused_since = FRIDAY - timedelta(hours=10)
-    snapshot = _sla(ChangeRequestStatus.SENT_TO_UNIVERSITY, due_in_hours=-5,
-                    paused_at=paused_since)
+    snapshot = _sla(ChangeRequestStatus.SENT_FOR_REVIEW, due_in_hours=-5,
+                    paused_at=FRIDAY - timedelta(hours=10))
     assert snapshot.status == SlaStatus.PAUSED
     assert snapshot.paused_seconds == 10 * 3600
 
 
 def test_pause_bookkeeping_accumulates_and_clears():
     total, paused_at = apply_pause_bookkeeping(
-        old_status=ChangeRequestStatus.UPDATED_VERSION_READY,
-        new_status=ChangeRequestStatus.SENT_TO_UNIVERSITY,
+        old_status=ChangeRequestStatus.OPEN, new_status=ChangeRequestStatus.SENT_FOR_REVIEW,
         paused_total_sec=0, paused_at=None, now=FRIDAY,
     )
     assert (total, paused_at) == (0, FRIDAY)
     total, paused_at = apply_pause_bookkeeping(
-        old_status=ChangeRequestStatus.SENT_TO_UNIVERSITY,
-        new_status=ChangeRequestStatus.WITH_CONTENT,
+        old_status=ChangeRequestStatus.SENT_FOR_REVIEW, new_status=ChangeRequestStatus.OPEN,
         paused_total_sec=total, paused_at=paused_at, now=FRIDAY + timedelta(hours=3),
     )
     assert (total, paused_at) == (3 * 3600, None)
@@ -88,18 +83,12 @@ def test_request_sla_is_two_working_days_and_pauses_while_with_university(world)
         cr = world.change_request(rollout)
     assert cr.sla_due_at == datetime(2026, 7, 15, 10, 0, tzinfo=IST)
 
-    csi = world.actor(world.csi)
     with freeze_time(FRIDAY + timedelta(hours=1)):
-        cr = cr_ops.transition_change_request(csi, cr, action="route_to_content")
-        cr.resolved_in_version = world.base
-        cr.save()
-        cr = cr_ops.transition_change_request(world.actor(world.content), cr,
-                                              action="mark_version_ready")
-        cr = cr_ops.transition_change_request(csi, cr, action="send_to_university")
+        cr = world.send_for_review(cr)
     assert cr.sla_paused_at is not None
     with freeze_time(FRIDAY + timedelta(days=10)):
         assert sla_snapshot(cr).status == SlaStatus.PAUSED
-        cr = cr_ops.transition_change_request(csi, cr, action="request_more_changes",
-                                              reason="Need more")
+        cr = cr_ops.transition_change_request(world.actor(world.univ_a), cr,
+                                              action="request_changes", reason="Need more")
         assert cr.sla_paused_total_sec == int(timedelta(days=10, hours=-1).total_seconds())
         assert sla_snapshot(cr).status == SlaStatus.ON_TRACK

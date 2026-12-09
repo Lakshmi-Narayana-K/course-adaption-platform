@@ -7,7 +7,7 @@ from adaptation.api_support.base import (
     get_scoped_or_404,
     query_list,
 )
-from adaptation.constants.enums import Role, Visibility
+from adaptation.constants.enums import Visibility
 from adaptation.interactors.communications import post_communication
 from adaptation.presenters.inputs import CommunicationInput
 from adaptation.presenters.serializers import AuditLogSerializer, CommunicationSerializer
@@ -41,8 +41,7 @@ class CommunicationListView(ActorAPIView):
         contacts = get_scoped_list_or_404(scoped_queries.contacts(self.actor),
                                           data.pop("contact_ids"))
         default_visibility = (
-            Visibility.EXTERNAL if self.actor.role == Role.UNIVERSITY_USER
-            else Visibility.INTERNAL
+            Visibility.EXTERNAL if self.actor.is_university_scoped else Visibility.INTERNAL
         )
         data["visibility"] = data.get("visibility") or default_visibility
         entry = post_communication(

@@ -6,22 +6,18 @@ return 404 and never reveal that the record exists.
 
 from django.db.models import Q, QuerySet
 
-from adaptation.constants.enums import PublishStatus, Role, Visibility
-from adaptation.domain.access_policy import Actor
+from adaptation.constants.enums import Visibility
+from adaptation.domain.access_policy import Actor, can_view_internal
 from adaptation.models import (
-    Approval,
     AuditLog,
-    Campus,
     ChangeRequest,
     CommunicationEntry,
     Course,
     CourseRollout,
     CourseVersion,
-    SlotInfo,
     Term,
     University,
     UniversityContact,
-    ValidationFeedback,
 )
 
 
@@ -38,14 +34,10 @@ def universities(actor: Actor) -> QuerySet:
     return _program_filter(actor, queryset)
 
 
-def campuses(actor: Actor) -> QuerySet:
-    return Campus.objects.filter(university__in=universities(actor)).select_related("university")
-
-
 def contacts(actor: Actor) -> QuerySet:
-    return UniversityContact.objects.filter(university__in=universities(actor)).select_related(
-        "university", "campus"
-    )
+    return UniversityContact.objects.filter(
+        university__in=universities(actor)
+    ).select_related("university")
 
 
 def terms(actor: Actor) -> QuerySet:
@@ -57,13 +49,8 @@ def terms(actor: Actor) -> QuerySet:
 
 def rollouts(actor: Actor) -> QuerySet:
     queryset = CourseRollout.objects.select_related(
-        "university",
-        "course",
-        "term",
-        "coordinator",
-        "base_version",
-        "active_version",
-        "shared_by",
+        "university", "course", "term", "coordinator", "base_version", "current_version",
+        "shared_by", "approved_by",
     )
     if actor.is_university_scoped:
         return queryset.filter(university_id=actor.university_id)
@@ -79,29 +66,22 @@ def courses(actor: Actor) -> QuerySet:
 
 def course_versions(actor: Actor) -> QuerySet:
     queryset = CourseVersion.objects.select_related(
-        "course", "university", "term", "created_by", "parent_version"
+        "course", "rollout__university", "created_by"
     )
     if actor.is_university_scoped:
-        pinned_ids = CourseRollout.objects.filter(university_id=actor.university_id).values(
+        shared_ids = CourseRollout.objects.filter(university_id=actor.university_id).values(
             "base_version_id"
         )
-        return queryset.filter(publish_status=PublishStatus.PUBLISHED).filter(
-            Q(university_id=actor.university_id) | Q(id__in=pinned_ids)
+        return queryset.filter(
+            Q(rollout__university_id=actor.university_id) | Q(id__in=shared_ids)
         )
     return _program_filter(actor, queryset, "course__program_id")
 
 
 def change_requests(actor: Actor) -> QuerySet:
     queryset = ChangeRequest.objects.select_related(
-        "rollout",
-        "university",
-        "course",
-        "term",
-        "owner",
-        "assigned_content",
-        "created_by",
-        "resolved_in_version",
-    ).prefetch_related("involved_teams")
+        "rollout", "university", "course", "term", "owner", "created_by", "resolved_in_version",
+    )
     if actor.is_university_scoped:
         return queryset.filter(university_id=actor.university_id)
     return _program_filter(actor, queryset, "course__program_id")
@@ -113,28 +93,9 @@ def communications(actor: Actor) -> QuerySet:
         .select_related("author", "change_request")
         .prefetch_related("contacts")
     )
-    if actor.role == Role.UNIVERSITY_USER:
+    if not can_view_internal(actor):
         return queryset.filter(visibility=Visibility.EXTERNAL)
     return queryset
-
-
-def approvals(actor: Actor) -> QuerySet:
-    return Approval.objects.filter(rollout__in=rollouts(actor)).select_related(
-        "course_version", "approver_contact", "recorded_by"
-    )
-
-
-def validation_feedbacks(actor: Actor) -> QuerySet:
-    return ValidationFeedback.objects.filter(rollout__in=rollouts(actor)).select_related(
-        "validator", "campus", "course_version"
-    )
-
-
-def slot_infos(actor: Actor) -> QuerySet:
-    queryset = SlotInfo.objects.select_related("university", "course", "term")
-    if actor.is_university_scoped:
-        return queryset.filter(university_id=actor.university_id)
-    return _program_filter(actor, queryset, "course__program_id")
 
 
 def audit_logs(actor: Actor) -> QuerySet:

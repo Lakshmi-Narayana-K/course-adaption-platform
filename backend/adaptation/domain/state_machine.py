@@ -1,9 +1,9 @@
 from collections.abc import Callable, Iterable
 
+from adaptation.constants.permissions import has_permission
 from adaptation.constants.workflows import (
     CHANGE_REQUEST_TRANSITIONS,
     ROLLOUT_TRANSITIONS,
-    SYSTEM_ROLE,
     Transition,
 )
 from adaptation.exceptions import (
@@ -13,7 +13,7 @@ from adaptation.exceptions import (
     TransitionGuardError,
 )
 
-GuardFn = Callable[[object, dict], None]
+GuardFn = Callable[[object], None]
 
 
 class StateMachine:
@@ -21,10 +21,6 @@ class StateMachine:
 
     def __init__(self, transitions: Iterable[Transition]) -> None:
         self._transitions = {transition.action: transition for transition in transitions}
-
-    @property
-    def transitions(self) -> tuple[Transition, ...]:
-        return tuple(self._transitions.values())
 
     def get(self, action: str) -> Transition:
         transition = self._transitions.get(action)
@@ -36,7 +32,8 @@ class StateMachine:
         return [
             transition
             for transition in self._transitions.values()
-            if current_state in transition.from_states and role in transition.allowed_roles
+            if current_state in transition.from_states
+            and has_permission(role, transition.permission)
         ]
 
     def validate(
@@ -47,16 +44,14 @@ class StateMachine:
         role: str,
         reason: str = "",
         guards: dict[str, GuardFn] | None = None,
-        context: dict | None = None,
     ) -> Transition:
         transition = self.get(action)
         if entity.status not in transition.from_states:
             raise InvalidTransitionError(
-                f"Action '{action}' is not allowed from status '{entity.status}'."
+                f"'{transition.label}' is not allowed while the status is "
+                f"'{entity.get_status_display()}'."
             )
-        if role not in transition.allowed_roles:
-            if role == SYSTEM_ROLE:
-                raise InvalidTransitionError(f"Action '{action}' cannot be triggered by system.")
+        if not has_permission(role, transition.permission):
             raise PermissionDeniedError(f"Your role cannot perform '{transition.label}'.")
         if transition.requires_reason and not (reason or "").strip():
             raise DomainError(
@@ -66,7 +61,7 @@ class StateMachine:
             guard = (guards or {}).get(transition.guard)
             if guard is None:
                 raise TransitionGuardError(f"Guard '{transition.guard}' is not registered.")
-            guard(entity, context or {})
+            guard(entity)
         return transition
 
 

@@ -108,23 +108,8 @@ REST_FRAMEWORK = {
 
 # ---------------- Feature flags ----------------
 COURSE_ADAPTATION_ENABLED = _env_bool("COURSE_ADAPTATION_ENABLED", True)
-EMAIL_NOTIFICATIONS_ENABLED = _env_bool("EMAIL_NOTIFICATIONS_ENABLED", True)
 DEMO_LOGIN_ENABLED = _env_bool("DEMO_LOGIN_ENABLED", DEBUG)
 
 # ---------------- SLA ----------------
 SLA_DEFAULT_WORKING_DAYS = int(os.environ.get("SLA_DEFAULT_WORKING_DAYS", "2"))
 SLA_AT_RISK_HOURS = float(os.environ.get("SLA_AT_RISK_HOURS", "8"))
-STUCK_REQUEST_DEFAULT_DAYS = int(os.environ.get("STUCK_REQUEST_DEFAULT_DAYS", "5"))
-
-# ---------------- Email ----------------
-if os.environ.get("EMAIL_HOST"):
-    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
-    EMAIL_HOST = os.environ["EMAIL_HOST"]
-    EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "465"))
-    EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
-    EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
-    EMAIL_USE_SSL = _env_bool("EMAIL_USE_SSL", True)
-    EMAIL_TIMEOUT = 10
-else:
-    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
-DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "course-adaptation@localhost")

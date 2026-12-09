@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.http import Http404
 from rest_framework.views import APIView
 
-from adaptation.constants.enums import INTERNAL_ROLES
+from adaptation.constants.enums import Role
 from adaptation.domain.access_policy import Actor, build_actor
 
 
@@ -36,13 +36,13 @@ def get_scoped_list_or_404(queryset, pks) -> list:
     return found
 
 
-def get_internal_user_or_404(user_id):
-    """Assignment pickers: only active users with an internal platform role."""
+def get_coordinator_or_404(user_id):
+    """Owner and coordinator pickers: only active CSI coordinators."""
     if user_id is None:
         return None
     User = get_user_model()
     try:
-        return User.objects.get(pk=user_id, is_active=True, profile__role__in=INTERNAL_ROLES)
+        return User.objects.get(pk=user_id, is_active=True, profile__role=Role.CSI_COORDINATOR)
     except User.DoesNotExist as error:
         raise Http404 from error
 

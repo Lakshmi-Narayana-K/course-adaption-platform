@@ -6,9 +6,8 @@ from rest_framework.response import Response
 from adaptation.api_support.base import ActorAPIView, get_scoped_or_404
 from adaptation.exceptions import DomainError
 from adaptation.interactors import courses as course_interactors
-from adaptation.interactors.slots import course_slot_fit
 from adaptation.models import Program
-from adaptation.presenters.inputs import BaseVersionInput, CourseInput
+from adaptation.presenters.inputs import CourseInput, VersionInput
 from adaptation.presenters.serializers import CourseSerializer, CourseVersionSerializer
 from adaptation.storages import scoped_queries
 
@@ -60,54 +59,25 @@ class CourseVersionListView(ActorAPIView):
 
     def get(self, request, pk):
         course = get_scoped_or_404(scoped_queries.courses(self.actor), pk)
-        versions = scoped_queries.course_versions(self.actor).filter(course=course)
-        scope = request.query_params.get("scope")
-        if scope == "base":
-            versions = versions.filter(university__isnull=True)
-        elif scope == "adapted":
-            versions = versions.filter(university__isnull=False)
+        versions = scoped_queries.course_versions(self.actor).filter(course=course).order_by(
+            "rollout__university__code", "-version_number"
+        )
+        if request.query_params.get("scope") == "base":
+            versions = versions.filter(rollout__isnull=True)
         return Response(CourseVersionSerializer(versions, many=True, context=self.context()).data)
 
     def post(self, request, pk):
         course = get_scoped_or_404(scoped_queries.courses(self.actor), pk)
-        payload = BaseVersionInput(data=request.data)
+        payload = VersionInput(data=request.data)
         payload.is_valid(raise_exception=True)
-        data = dict(payload.validated_data)
-        parent = get_scoped_or_404(scoped_queries.course_versions(self.actor),
-                                   data.pop("parent_version_id", None))
-        version = course_interactors.create_base_version(
-            self.actor, course, parent_version=parent, **data
+        version = course_interactors.upload_base_version(
+            self.actor, course, **payload.validated_data
         )
         return Response(CourseVersionSerializer(version, context=self.context()).data,
                         status=status.HTTP_201_CREATED)
 
 
-class CourseSlotFitView(ActorAPIView):
-    def get(self, request, pk):
-        course = get_scoped_or_404(scoped_queries.courses(self.actor), pk)
-        terms = scoped_queries.terms(self.actor).filter(program_id=course.program_id)
-        term_id = request.query_params.get("term")
-        term = get_scoped_or_404(terms, term_id) if term_id else terms.first()
-        if term is None:
-            return Response({"term": None, "rows": []})
-        universities = scoped_queries.universities(self.actor).filter(
-            program_id=course.program_id, is_active=True
-        )
-        return Response({
-            "term": {"id": term.pk, "code": term.code, "name": term.name},
-            "base_content_hours": course.base_content_hours,
-            "rows": course_slot_fit(course, term, universities),
-        })
-
-
 class VersionDetailView(ActorAPIView):
     def get(self, request, pk):
         version = get_scoped_or_404(scoped_queries.course_versions(self.actor), pk)
-        return Response(CourseVersionSerializer(version, context=self.context()).data)
-
-
-class VersionPublishView(ActorAPIView):
-    def post(self, request, pk):
-        version = get_scoped_or_404(scoped_queries.course_versions(self.actor), pk)
-        version = course_interactors.publish_version(self.actor, version)
         return Response(CourseVersionSerializer(version, context=self.context()).data)

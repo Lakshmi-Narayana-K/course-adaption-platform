@@ -12,8 +12,6 @@ from adaptation.domain.access_policy import Actor
 from adaptation.domain.audit import record_audit
 from adaptation.exceptions import DomainError
 from adaptation.models import ChangeRequest, CommunicationEntry, CourseRollout, UniversityContact
-from adaptation.notifications import recipients
-from adaptation.notifications.dispatcher import notify
 from adaptation.storages.artifact_storage import ArtifactStorageService
 
 
@@ -32,7 +30,6 @@ def post_communication(
     contacts: list[UniversityContact] | None = None,
     attachment_file=None,
     attachment_url: str = "",
-    external_id: str | None = None,
     on_behalf_of: str = "",
 ) -> CommunicationEntry:
     if change_request is not None:
@@ -65,7 +62,6 @@ def post_communication(
         participants_text=participants_text,
         occurred_at=occurred_at or timezone.now(),
         body=body,
-        external_id=external_id or None,
         attachment_url=attachment_url,
     )
     ArtifactStorageService.attach(entry, file_field="attachment_file",
@@ -83,23 +79,5 @@ def post_communication(
         change_request=change_request,
         on_behalf_of=on_behalf_of,
         after={"entry_id": str(entry.pk), "channel": channel, "visibility": visibility},
-    )
-
-    notify_users = (
-        recipients.change_request_internal_recipients(change_request)
-        if change_request is not None
-        else recipients.rollout_internal_recipients(rollout)
-    )
-    if visibility == Visibility.EXTERNAL:
-        notify_users += recipients.university_portal_users(rollout.university)
-    subject_target = change_request.reference_code if change_request else str(rollout)
-    notify(
-        event_type="communication_posted",
-        recipients=notify_users,
-        subject=f"New {entry.get_entry_type_display().lower()} on {subject_target}",
-        body=f"{actor.display_name} wrote:\n\n{body}",
-        rollout=rollout,
-        change_request=change_request,
-        exclude_user=actor.user,
     )
     return entry

@@ -5,15 +5,13 @@ from rest_framework.response import Response
 
 from adaptation.api_support.base import (
     ActorAPIView,
-    get_internal_user_or_404,
-    get_scoped_list_or_404,
+    get_coordinator_or_404,
     get_scoped_or_404,
     query_list,
 )
 from adaptation.constants.enums import TERMINAL_REQUEST_STATUSES
 from adaptation.interactors import change_requests as cr_interactors
 from adaptation.interactors.common import sla_snapshot
-from adaptation.models import Team
 from adaptation.presenters.inputs import (
     ChangeRequestInput,
     ChangeRequestUpdateInput,
@@ -28,21 +26,14 @@ LIST_FILTERS = {
     "course": "course_id__in",
     "term": "term_id__in",
     "request_type": "request_type__in",
-    "source": "source__in",
     "priority": "priority__in",
-    "team": "involved_teams__code__in",
     "rollout": "rollout_id__in",
 }
 
 
-def _resolve_people_and_teams(data: dict) -> dict:
+def _resolve_owner(data: dict) -> dict:
     if "owner_id" in data:
-        data["owner"] = get_internal_user_or_404(data.pop("owner_id"))
-    if "assigned_content_id" in data:
-        data["assigned_content"] = get_internal_user_or_404(data.pop("assigned_content_id"))
-    if "involved_team_ids" in data:
-        data["involved_teams"] = get_scoped_list_or_404(Team.objects.filter(is_active=True),
-                                                        data.pop("involved_team_ids"))
+        data["owner"] = get_coordinator_or_404(data.pop("owner_id"))
     return data
 
 
@@ -56,10 +47,6 @@ class ChangeRequestListView(ActorAPIView):
                 queryset = queryset.filter(**{lookup: values})
         if params.get("owner") == "me":
             queryset = queryset.filter(owner=request.user)
-        elif params.get("owner"):
-            queryset = queryset.filter(owner_id=params["owner"])
-        if params.get("assigned_content") == "me":
-            queryset = queryset.filter(assigned_content=request.user)
         if params.get("open") == "true":
             queryset = queryset.exclude(status__in=TERMINAL_REQUEST_STATUSES)
         if params.get("search"):
@@ -69,7 +56,7 @@ class ChangeRequestListView(ActorAPIView):
                 | Q(description__icontains=term)
                 | Q(target_module_or_topic__icontains=term)
             )
-        requests = list(queryset.distinct())
+        requests = list(queryset)
 
         sla_filter = query_list(request, "sla_status")
         if sla_filter:
@@ -80,7 +67,7 @@ class ChangeRequestListView(ActorAPIView):
     def post(self, request):
         payload = ChangeRequestInput(data=request.data)
         payload.is_valid(raise_exception=True)
-        data = _resolve_people_and_teams(dict(payload.validated_data))
+        data = _resolve_owner(dict(payload.validated_data))
         rollout = get_scoped_or_404(scoped_queries.rollouts(self.actor), data.pop("rollout_id"))
         change_request = cr_interactors.create_change_request(self.actor, rollout=rollout, **data)
         return Response(ChangeRequestSerializer(change_request, context=self.context()).data,
@@ -96,7 +83,7 @@ class ChangeRequestDetailView(ActorAPIView):
         change_request = get_scoped_or_404(scoped_queries.change_requests(self.actor), pk)
         payload = ChangeRequestUpdateInput(data=request.data, partial=True)
         payload.is_valid(raise_exception=True)
-        data = _resolve_people_and_teams(dict(payload.validated_data))
+        data = _resolve_owner(dict(payload.validated_data))
         change_request = cr_interactors.update_change_request(self.actor, change_request, data)
         return Response(ChangeRequestSerializer(change_request, context=self.context()).data)
 
