@@ -2,16 +2,15 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { vi } from "vitest";
 
-import type { AuthUser } from "../api/types";
+import type { Permission } from "../api/types";
 import { TransitionActions } from "./TransitionActions";
 import { SlaPill, StatusPill } from "./ui";
 
-const csiUser = { id: 1, username: "csi", full_name: "Priya", email: "", role: "csi_coordinator", role_display: "CSI", team: null, program: null, university: null, campus: null, is_read_only: false } as AuthUser;
-let currentUser: AuthUser = csiUser;
+let permissions: Permission[] = ["act_on_behalf", "work_request"];
 
 vi.mock("../auth/AuthContext", () => ({
-  useCurrentUser: () => currentUser,
-  useAuth: () => ({ user: currentUser, meta: null }),
+  useCan: () => (permission: Permission) => permissions.includes(permission),
+  useAuth: () => ({ meta: null }),
   AuthProvider: ({ children }: { children: ReactNode }) => children,
 }));
 
@@ -22,43 +21,50 @@ describe("pills", () => {
   });
 
   it("renders a status with a humanized fallback label", () => {
-    render(<StatusPill status="conflict_review" />);
-    expect(screen.getByText("Conflict Review")).toBeInTheDocument();
+    render(<StatusPill status="sent_for_review" />);
+    expect(screen.getByText("Sent For Review")).toBeInTheDocument();
   });
 });
 
 describe("TransitionActions", () => {
   const actions = [
-    { action: "decline", label: "Decline", to_state: "declined", requires_reason: true },
-    { action: "route_to_content", label: "Route to Content", to_state: "with_content", requires_reason: false },
+    { action: "reject", label: "Reject", to_state: "rejected", requires_reason: true },
+    { action: "send_for_review", label: "Send For Review", to_state: "sent_for_review", requires_reason: false },
   ];
 
   it("requires a reason before confirming a reason-gated action", async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(<TransitionActions actions={actions} onSubmit={onSubmit} />);
-    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
     const confirm = screen.getByRole("button", { name: "Confirm" });
     expect(confirm).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Reason (required)"), { target: { value: "Out of scope" } });
     fireEvent.change(screen.getByPlaceholderText("e.g. Dean (CDU)"), { target: { value: "Dean A" } });
     fireEvent.click(confirm);
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ action: "decline", reason: "Out of scope", on_behalf_of: "Dean A" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ action: "reject", reason: "Out of scope", on_behalf_of: "Dean A" }));
+  });
+
+  it("blocks confirmation until extra fields are ready", () => {
+    render(<TransitionActions actions={actions} onSubmit={vi.fn()} extraFields={() => <p>Pick a version</p>} canConfirm={() => false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Send For Review" }));
+    expect(screen.getByText("Pick a version")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
   });
 
   it("shows backend errors inside the dialog", async () => {
-    const onSubmit = vi.fn().mockRejectedValue(new Error("Cannot close: Add at least one course link."));
+    const onSubmit = vi.fn().mockRejectedValue(new Error("Resolve or reject the open change requests before approving."));
     render(<TransitionActions actions={actions} onSubmit={onSubmit} />);
-    fireEvent.click(screen.getByRole("button", { name: "Route to Content" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send For Review" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Add at least one course link");
+    expect(await screen.findByRole("alert")).toHaveTextContent("open change requests");
   });
 
-  it("hides on-behalf-of for non-CSI roles", () => {
-    currentUser = { ...csiUser, role: "university_user" };
+  it("hides on-behalf-of without the act_on_behalf permission", () => {
+    permissions = ["review_request"];
     render(<TransitionActions actions={actions} onSubmit={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
     expect(screen.queryByPlaceholderText("e.g. Dean (CDU)")).not.toBeInTheDocument();
-    currentUser = csiUser;
+    permissions = ["act_on_behalf", "work_request"];
   });
 
   it("renders nothing when no actions are available", () => {

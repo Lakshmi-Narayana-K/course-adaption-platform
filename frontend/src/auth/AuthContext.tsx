@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { api, tokenStore } from "../api/client";
-import type { AuthUser, Meta } from "../api/types";
+import type { AuthUser, Meta, Permission } from "../api/types";
 
 interface AuthState {
   user: AuthUser | null;
@@ -69,4 +69,10 @@ export function useCurrentUser(): AuthUser {
   const { user } = useAuth();
   if (!user) throw new Error("No authenticated user");
   return user;
+}
+
+/** Permission check mirroring the backend's role → permission table (served on ``/auth/me``). */
+export function useCan(): (permission: Permission) => boolean {
+  const { user } = useAuth();
+  return useCallback((permission: Permission) => Boolean(user?.permissions.includes(permission)), [user]);
 }

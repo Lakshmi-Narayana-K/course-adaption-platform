@@ -14,8 +14,8 @@ const heatmap = {
     { code: "DSA201", title: "DSA" },
   ],
   cells: [
-    { rollout_id: "r1", university_code: "AUR", course_code: "PY101", status: "conflict_review", open_requests: 2, is_deviation: true },
-    { rollout_id: "r2", university_code: "MRU", course_code: "DSA201", status: "closed", open_requests: 0, is_deviation: false },
+    { rollout_id: "r1", university_code: "AUR", course_code: "PY101", status: "in_review" as const, open_requests: 2, version_label: "v3" },
+    { rollout_id: "r2", university_code: "MRU", course_code: "DSA201", status: "live" as const, open_requests: 0, version_label: "v1" },
   ],
 };
 
@@ -29,8 +29,9 @@ describe("Heatmap", () => {
     expect(screen.getByRole("grid", { name: "Rollout heatmap for 2026-ODD" })).toBeInTheDocument();
     const links = screen.getAllByRole("link");
     expect(links.map((link) => link.getAttribute("href"))).toEqual(["/rollouts/r1", "/rollouts/r2"]);
-    expect(links[0]).toHaveTextContent("2 open · Δ");
-    expect(links[0].className).toContain("bg-rose-300");
+    expect(links[0]).toHaveTextContent("v3 · 2 open");
+    expect(links[0].className).toContain("bg-amber-200");
+    expect(links[1].className).toContain("bg-emerald-300");
     expect(screen.getAllByText("—")).toHaveLength(2);
   });
 

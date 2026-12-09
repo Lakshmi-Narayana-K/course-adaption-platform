@@ -1,8 +1,10 @@
-import { AlertTriangle, Loader2, X } from "lucide-react";
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import { AlertTriangle, ChevronDown, Loader2, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 
 import type { SlaStatus } from "../api/types";
 import { humanize } from "../lib/format";
+import { Collapse, EASE_OUT } from "../lib/motion";
 import { cx } from "../lib/tremor/cx";
 import { Badge as TremorBadge, type BadgeProps } from "./tremor/Badge";
 import { Button as TremorButton, type ButtonProps } from "./tremor/Button";
@@ -36,17 +38,42 @@ export function Button({
   );
 }
 
-export function Card({ title, actions, children, className }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
+export function Card({
+  title,
+  actions,
+  children,
+  className,
+  collapsible = false,
+  defaultOpen = true,
+}: {
+  title?: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
+  className?: string;
+  collapsible?: boolean;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const body = <div className="p-4">{children}</div>;
   return (
     <TremorCard asChild className={cx("p-0", className)}>
       <section>
         {(title || actions) && (
-          <header className="flex items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
-            <h2 className="text-sm font-semibold text-gray-900">{title}</h2>
+          <header className={cx("flex items-center justify-between gap-2 px-4 py-3", open && "border-b border-gray-100")}>
+            {collapsible ? (
+              <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="flex items-center gap-1.5 text-sm font-semibold text-gray-900">
+                <motion.span animate={{ rotate: open ? 0 : -90 }} transition={{ duration: 0.2 }} className="inline-flex text-gray-400">
+                  <ChevronDown className="size-4" />
+                </motion.span>
+                {title}
+              </button>
+            ) : (
+              <h2 className="text-sm font-semibold text-gray-900">{title}</h2>
+            )}
             <div className="flex items-center gap-2">{actions}</div>
           </header>
         )}
-        <div className="p-4">{children}</div>
+        {collapsible ? <Collapse open={open}>{body}</Collapse> : body}
       </section>
     </TremorCard>
   );
@@ -65,23 +92,14 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
 }
 
 const STATUS_TONES: Record<string, string> = {
-  base_shared: "bg-gray-50 text-gray-700 ring-gray-500/30",
+  shared: "bg-gray-50 text-gray-700 ring-gray-500/30",
   in_review: "bg-amber-50 text-amber-800 ring-amber-600/30",
-  adopted_as_is: "bg-sky-50 text-sky-800 ring-sky-600/30",
-  university_approved: "bg-blue-50 text-blue-800 ring-blue-600/30",
-  instructor_validation: "bg-violet-50 text-violet-800 ring-violet-600/30",
-  changes_needed: "bg-orange-50 text-orange-800 ring-orange-600/30",
-  conflict_review: "bg-rose-50 text-rose-800 ring-rose-600/30",
-  validated: "bg-teal-50 text-teal-800 ring-teal-600/30",
-  closed: "bg-emerald-50 text-emerald-800 ring-emerald-600/30",
-  logged: "bg-gray-50 text-gray-700 ring-gray-500/30",
-  with_content: "bg-amber-50 text-amber-800 ring-amber-600/30",
-  updated_version_ready: "bg-blue-50 text-blue-800 ring-blue-600/30",
-  sent_to_university: "bg-sky-50 text-sky-800 ring-sky-600/30",
+  approved: "bg-blue-50 text-blue-800 ring-blue-600/30",
+  live: "bg-emerald-50 text-emerald-800 ring-emerald-600/30",
+  open: "bg-amber-50 text-amber-800 ring-amber-600/30",
+  sent_for_review: "bg-sky-50 text-sky-800 ring-sky-600/30",
   resolved: "bg-emerald-50 text-emerald-800 ring-emerald-600/30",
-  declined: "bg-rose-50 text-rose-800 ring-rose-600/30",
-  withdrawn: "bg-zinc-100 text-zinc-700 ring-zinc-500/30",
-  on_hold: "bg-yellow-50 text-yellow-800 ring-yellow-600/30",
+  rejected: "bg-rose-50 text-rose-800 ring-rose-600/30",
 };
 
 export function StatusPill({ status, label }: { status: string; label?: string }) {
@@ -155,24 +173,39 @@ export function EmptyState({ children }: { children: ReactNode }) {
 }
 
 export function Modal({ open, title, onClose, children, wide = false }: { open: boolean; title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
-  if (!open) return null;
   return (
-    <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-gray-950/30 p-4 pt-16" onMouseDown={onClose}>
-      <div
-        role="dialog"
-        aria-label={title}
-        className={cx("w-full rounded-lg border border-gray-200 bg-white shadow-lg", wide ? "max-w-2xl" : "max-w-lg")}
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <header className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
-          <h2 className="text-base font-semibold text-gray-900">{title}</h2>
-          <button type="button" aria-label="Close" onClick={onClose} className="rounded-md p-1 text-gray-500 hover:bg-gray-100">
-            <X className="size-4" />
-          </button>
-        </header>
-        <div className="p-4">{children}</div>
-      </div>
-    </div>
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.15 }}
+          className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-gray-950/30 p-4 pt-16"
+          onMouseDown={onClose}
+        >
+          <motion.div
+            role="dialog"
+            aria-label={title}
+            initial={{ opacity: 0, y: 12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.98 }}
+            transition={{ duration: 0.2, ease: EASE_OUT }}
+            className={cx("w-full rounded-lg border border-gray-200 bg-white shadow-lg", wide ? "max-w-2xl" : "max-w-lg")}
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <header className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
+              <h2 className="text-base font-semibold text-gray-900">{title}</h2>
+              <button type="button" aria-label="Close" onClick={onClose} className="rounded-md p-1 text-gray-500 hover:bg-gray-100">
+                <X className="size-4" />
+              </button>
+            </header>
+            <div className="p-4">{children}</div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -215,11 +248,12 @@ const STAT_TONES = {
   indigo: "text-blue-600",
 };
 
-export function Stat({ label, value, tone = "slate" }: { label: string; value: ReactNode; tone?: keyof typeof STAT_TONES }) {
+export function Stat({ label, value, tone = "slate", hint }: { label: string; value: ReactNode; tone?: keyof typeof STAT_TONES; hint?: string }) {
   return (
     <TremorCard className="p-4">
       <p className="text-sm text-gray-500">{label}</p>
       <p className={cx("mt-1 text-2xl font-semibold", STAT_TONES[tone])}>{value}</p>
+      {hint && <p className="mt-1 text-xs text-gray-400">{hint}</p>}
     </TremorCard>
   );
 }

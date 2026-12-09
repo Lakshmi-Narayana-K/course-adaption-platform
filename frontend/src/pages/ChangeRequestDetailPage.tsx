@@ -1,52 +1,80 @@
-import { useState } from "react";
+import { Info } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { ChangeRequest, CourseVersion, SlaStatus, Team, UserBrief } from "../api/types";
-import { useAuth, useCurrentUser } from "../auth/AuthContext";
+import type { AvailableAction, ChangeRequest, RolloutDetail, Sla } from "../api/types";
+import { useAuth } from "../auth/AuthContext";
 import { ActivityPanel } from "../components/ActivityPanel";
-import { ProgressBar, type ProgressBarProps } from "../components/tremor/ProgressBar";
+import { StatusStepper } from "../components/StatusStepper";
 import { TransitionActions, type TransitionPayload } from "../components/TransitionActions";
-import { Badge, Button, Card, ErrorBanner, Field, Input, Modal, PageHeader, Select, SlaPill, Spinner, StatusPill } from "../components/ui";
-import { formatDate, formatDateTime, formatDuration, isCsi, labelFor, timeSince } from "../lib/format";
-import { errorMessage, useApi } from "../lib/useApi";
+import { VersionBadge, versionName } from "../components/VersionTimeline";
+import { ArtifactLink, Card, ErrorBanner, Field, PageHeader, Select, SlaPill, Spinner, StatusPill } from "../components/ui";
+import { formatDateTime, formatDuration, labelFor } from "../lib/format";
+import { EASE_OUT } from "../lib/motion";
+import { cx } from "../lib/tremor/cx";
+import { useApi } from "../lib/useApi";
 
-const SLA_PROGRESS: Record<SlaStatus, ProgressBarProps["variant"]> = {
-  on_track: "success",
-  at_risk: "warning",
-  breached: "error",
-  paused: "neutral",
-  met: "success",
+const SLA_BAR: Record<Sla["status"], string> = {
+  on_track: "bg-emerald-500",
+  at_risk: "bg-amber-500",
+  breached: "bg-red-500",
+  paused: "bg-gray-400",
+  met: "bg-blue-500",
 };
 
 export function ChangeRequestDetailPage() {
   const { requestId = "" } = useParams();
-  const user = useCurrentUser();
   const { meta } = useAuth();
   const request = useApi(() => api.get<ChangeRequest>(`/change-requests/${requestId}/`), [requestId]);
-  const [assigning, setAssigning] = useState(false);
+  const rolloutId = request.data?.rollout;
+  const rollout = useApi(() => (rolloutId ? api.get<RolloutDetail>(`/rollouts/${rolloutId}/`) : Promise.resolve(null)), [rolloutId]);
+  const [versionId, setVersionId] = useState("");
   const [activityKey, setActivityKey] = useState(0);
 
   if (request.loading && !request.data) return <Spinner />;
-  if (request.error || !request.data) return <ErrorBanner message={request.error ?? "Request not found."} />;
+  if (request.error || !request.data) return <ErrorBanner message={request.error ?? "Change request not found."} />;
   const data = request.data;
 
+  const rolloutVersions = rollout.data?.versions.filter((version) => !version.is_base) ?? [];
+  const defaultVersionId = rolloutVersions[0]?.id ?? "";
+  const selectedVersionId = versionId || defaultVersionId;
+  const attached = rollout.data?.versions.find((version) => version.id === data.resolved_in_version?.id);
+
   const transition = async (payload: TransitionPayload) => {
-    await api.post(`/change-requests/${requestId}/transition/`, payload);
-    await request.reload();
+    const body = payload.action === "send_for_review" ? { ...payload, resolved_in_version_id: selectedVersionId } : payload;
+    await api.post(`/change-requests/${requestId}/transition/`, body);
+    await Promise.all([request.reload(), rollout.reload()]);
     setActivityKey((key) => key + 1);
   };
 
-  const slaTotal = data.sla.working_days * 86400;
-  const slaUsed = Math.min(100, Math.max(0, ((slaTotal - data.sla.remaining_seconds) / slaTotal) * 100));
-  const isSlot = data.request_type === "slot_feasibility";
+  const versionPicker = (action: AvailableAction) =>
+    action.action === "send_for_review" ? (
+      rolloutVersions.length ? (
+        <Field label="Version that addresses this request" hint="The university reviews this version and accepts or asks for more changes.">
+          <Select value={selectedVersionId} onChange={(event) => setVersionId(event.target.value)} options={rolloutVersions.map((version) => ({ value: version.id, label: `${versionName(version)} · ${version.notes || "no notes"}` }))} />
+        </Field>
+      ) : (
+        <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          Upload a version on the{" "}
+          <Link to={`/rollouts/${data.rollout}`} className="font-medium underline">
+            rollout
+          </Link>{" "}
+          first, then send it for review.
+        </p>
+      )
+    ) : null;
+
+  const rejected = data.status === "rejected";
+  const steps = rejected ? ["open", "rejected"] : ["open", "sent_for_review", "resolved"];
 
   return (
     <div className="space-y-6">
       <PageHeader
         title={
-          <span className="flex items-center gap-2">
-            {data.reference_code}
+          <span className="flex flex-wrap items-center gap-3">
+            {data.reference_code} · {data.request_type_display}
             <StatusPill status={data.status} label={data.status_display} />
             <SlaPill status={data.sla.status} />
           </span>
@@ -56,198 +84,119 @@ export function ChangeRequestDetailPage() {
             {data.university_code} · {data.course_code} {data.course_title} · {data.term_code}
           </Link>
         }
+        actions={<TransitionActions actions={data.available_actions} onSubmit={transition} extraFields={versionPicker} canConfirm={(action) => action.action !== "send_for_review" || Boolean(selectedVersionId)} />}
       />
+
+      <Card>
+        <StatusStepper
+          steps={steps.map((value) => ({ value, label: labelFor(meta, "ChangeRequestStatus", value) }))}
+          current={data.status}
+          complete={data.status === "resolved"}
+          failed={rejected}
+        />
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={data.status}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.2, ease: EASE_OUT }}
+            className="mt-5 flex items-start gap-2 rounded-md bg-gray-50 px-3 py-2 text-sm text-gray-700"
+          >
+            <Info className="mt-0.5 size-4 shrink-0 text-blue-500" />
+            <span>
+              {nextStepText(data)}
+              {data.resolution_reason && <span className="mt-1 block text-gray-600">Reason: {data.resolution_reason}</span>}
+            </span>
+          </motion.div>
+        </AnimatePresence>
+      </Card>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          <Card title={data.request_type_display}>
-            {data.target_module_or_topic && <div className="mb-2 text-xs font-medium uppercase text-gray-500">{data.target_module_or_topic}</div>}
-            <p className="whitespace-pre-wrap text-sm text-gray-700">{data.description}</p>
-            {isSlot && (
-              <div className="mt-4 grid grid-cols-2 gap-3 rounded-md bg-amber-50 p-3 text-sm md:grid-cols-4">
-                <Metric label="Current hours" value={data.current_hours} />
-                <Metric label="Proposed hours" value={data.proposed_hours} />
-                <Metric label="Classroom" value={data.proposed_classroom_hours} />
-                <Metric label="Self-learning" value={data.proposed_self_learning_hours} />
-              </div>
-            )}
-            {data.resolution_reason && (
-              <p className="mt-3 rounded-md bg-gray-50 p-2 text-sm text-gray-600">
-                <span className="font-medium">Resolution note:</span> {data.resolution_reason}
-              </p>
-            )}
+          <Card title="Request">
+            {data.target_module_or_topic && <div className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">{data.target_module_or_topic}</div>}
+            <p className="whitespace-pre-wrap text-sm text-gray-800">{data.description}</p>
           </Card>
-
-          {data.available_actions.length > 0 && (
-            <Card title="Move this request">
-              <TransitionActions
-                actions={data.available_actions}
-                onSubmit={transition}
-                extraFields={(action) => (action.action === "mark_version_ready" && !data.resolved_in_version ? <ResolvingVersionHint rolloutId={data.rollout} /> : null)}
-              />
-            </Card>
-          )}
-
-          <ActivityPanel key={activityKey} scope={{ change_request: requestId }} universityId={data.university} rolloutId={data.rollout} />
+          <Card title="Version under review">
+            <AnimatePresence mode="wait">
+              {data.resolved_in_version ? (
+                <motion.div key={data.resolved_in_version.id} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 8 }} transition={{ duration: 0.25, ease: EASE_OUT }} className="space-y-2 text-sm">
+                  <div className="flex items-center gap-2">
+                    <VersionBadge version={data.resolved_in_version} />
+                    {attached?.notes && <span className="text-gray-600">{attached.notes}</span>}
+                  </div>
+                  {attached && <ArtifactLink url={attached.artifact_url} fileUrl={attached.artifact_file_url} fileName={attached.artifact_original_name} />}
+                </motion.div>
+              ) : (
+                <motion.p key="none" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="text-sm text-gray-500">
+                  No version attached yet. CSI attaches one when sending the request for review.
+                </motion.p>
+              )}
+            </AnimatePresence>
+          </Card>
         </div>
-
         <div className="space-y-6">
-          <Card title="SLA">
-            <div className="space-y-2 text-sm">
-              <ProgressBar
-                aria-label="SLA time used"
-                value={data.sla.status === "met" ? 100 : slaUsed}
-                variant={SLA_PROGRESS[data.sla.status]}
-                label={data.sla.status === "met" ? "Met" : `${Math.round(slaUsed)}% used`}
-              />
-              <Line label="Target" value={`${data.sla.working_days} working days`} />
-              <Line label="Due" value={formatDateTime(data.sla.due_at)} />
-              <Line label={data.sla.remaining_seconds >= 0 ? "Remaining" : "Overdue by"} value={formatDuration(Math.abs(data.sla.remaining_seconds))} />
-              {data.sla.paused_seconds > 0 && <Line label="Paused (with university)" value={formatDuration(data.sla.paused_seconds)} />}
-              <Line label="In current status" value={timeSince(data.status_changed_at)} />
-            </div>
-          </Card>
-
-          <Card title="Ownership" actions={isCsi(user.role) && !meta?.terminal_request_statuses.includes(data.status) && <Button variant="ghost" onClick={() => setAssigning(true)}>Edit</Button>}>
-            <div className="space-y-2 text-sm">
-              <Line label="CSI owner" value={data.owner?.full_name ?? "—"} />
-              <Line label="Content" value={data.assigned_content?.full_name ?? "Unassigned"} />
-              <Line label="Priority" value={labelFor(meta, "Priority", data.priority)} />
-              <Line label="Due date" value={formatDate(data.due_date)} />
-              <div>
-                <div className="mb-1 text-gray-500">Involved teams</div>
-                <div className="flex flex-wrap gap-1">
-                  {data.involved_teams.map((team) => (
-                    <Badge key={team.id} tone="indigo">
-                      {team.name}
-                    </Badge>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </Card>
-
+          <SlaCard sla={data.sla} createdAt={data.created_at} />
           <Card title="Details">
-            <div className="space-y-2 text-sm">
-              <Line label="Source" value={labelFor(meta, "RequestSource", data.source)} />
-              <Line label="Logged by" value={`${data.created_by.full_name}${data.on_behalf_of ? ` for ${data.on_behalf_of}` : ""}`} />
-              <Line label="Logged" value={formatDateTime(data.created_at)} />
-              <Line label="Rollout status" value={labelFor(meta, "RolloutStatus", data.rollout_status)} />
-              <Line
-                label="Resolved in"
-                value={data.resolved_in_version ? `${data.resolved_in_version.version_label}${data.resolved_in_version.is_deviation_from_base ? " (deviation)" : ""}` : "—"}
-              />
-            </div>
+            <dl className="space-y-3 text-sm">
+              <Detail label="Priority">{labelFor(meta, "Priority", data.priority)}</Detail>
+              <Detail label="Owner">{data.owner?.full_name ?? "—"}</Detail>
+              <Detail label="Raised by">
+                {data.created_by.full_name}
+                {data.on_behalf_of && <span className="text-gray-500"> on behalf of {data.on_behalf_of}</span>}
+              </Detail>
+              <Detail label="Raised">{formatDateTime(data.created_at)}</Detail>
+              <Detail label="Rollout status">{labelFor(meta, "RolloutStatus", data.rollout_status)}</Detail>
+            </dl>
           </Card>
         </div>
       </div>
-      {assigning && <AssignModal request={data} onClose={() => setAssigning(false)} onSaved={() => void request.reload()} />}
+
+      <ActivityPanel key={activityKey} scope={{ change_request: requestId }} universityId={data.university} rolloutId={data.rollout} />
     </div>
   );
 }
 
-function Metric({ label, value }: { label: string; value: string | null }) {
+function SlaCard({ sla, createdAt }: { sla: Sla; createdAt: string }) {
+  const start = new Date(createdAt).getTime();
+  const due = new Date(sla.due_at).getTime();
+  const elapsed = sla.status === "met" ? 1 : Math.min(Math.max((Date.now() - start) / Math.max(due - start, 1), 0), 1);
+  const overdue = sla.remaining_seconds < 0;
+  return (
+    <Card title={`SLA · ${sla.working_days} working days`}>
+      <div className="h-2 overflow-hidden rounded-full bg-gray-100">
+        <motion.div className={cx("h-full rounded-full", SLA_BAR[sla.status])} initial={{ width: 0 }} animate={{ width: `${Math.round(elapsed * 100)}%` }} transition={{ duration: 0.7, ease: EASE_OUT }} />
+      </div>
+      <div className="mt-2 flex justify-between text-xs text-gray-500">
+        <span>Due {formatDateTime(sla.due_at)}</span>
+        <span className={overdue ? "font-medium text-red-600" : undefined}>
+          {sla.status === "met" ? "Closed in time" : sla.status === "paused" ? "Paused" : overdue ? `${formatDuration(-sla.remaining_seconds)} overdue` : `${formatDuration(sla.remaining_seconds)} left`}
+        </span>
+      </div>
+      {sla.paused_seconds > 0 && <p className="mt-1 text-xs text-gray-400">{formatDuration(sla.paused_seconds)} spent with the university (not counted)</p>}
+    </Card>
+  );
+}
+
+function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
-      <div className="text-xs text-amber-800">{label}</div>
-      <div className="font-semibold text-gray-800">{value ?? "—"}</div>
+      <dt className="text-xs uppercase tracking-wide text-gray-400">{label}</dt>
+      <dd className="mt-0.5 text-gray-800">{children}</dd>
     </div>
   );
 }
 
-function Line({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between gap-3">
-      <span className="text-gray-500">{label}</span>
-      <span className="text-right text-gray-800">{value}</span>
-    </div>
-  );
-}
-
-function ResolvingVersionHint({ rolloutId }: { rolloutId: string }) {
-  const versions = useApi(() => api.get<CourseVersion[]>(`/rollouts/${rolloutId}/versions/`), [rolloutId]);
-  const adapted = (versions.data ?? []).filter((version) => !version.is_base);
-  return (
-    <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-800">
-      Attach the updated version from the rollout page ("Attach adapted version") and tick this request.
-      {adapted.length > 0 && ` Existing versions: ${adapted.map((version) => version.version_label).join(", ")}.`}
-    </p>
-  );
-}
-
-function AssignModal({ request, onClose, onSaved }: { request: ChangeRequest; onClose: () => void; onSaved: () => void }) {
-  const { meta } = useAuth();
-  const people = useApi(() => api.get<UserBrief[]>("/users/"), []);
-  const teams = useApi(() => api.get<Team[]>("/teams/"), []);
-  const [ownerId, setOwnerId] = useState(request.owner ? String(request.owner.id) : "");
-  const [contentId, setContentId] = useState(request.assigned_content ? String(request.assigned_content.id) : "");
-  const [teamIds, setTeamIds] = useState(request.involved_teams.map((team) => team.id));
-  const [priority, setPriority] = useState(request.priority);
-  const [dueDate, setDueDate] = useState(request.due_date ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const toggle = (id: string) => setTeamIds((current) => (current.includes(id) ? current.filter((value) => value !== id) : [...current, id]));
-
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.patch(`/change-requests/${request.id}/`, {
-        owner_id: ownerId ? Number(ownerId) : null,
-        assigned_content_id: contentId ? Number(contentId) : null,
-        involved_team_ids: teamIds,
-        priority,
-        due_date: dueDate || null,
-      });
-      onSaved();
-      onClose();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const options = (role: string) => (people.data ?? []).filter((person) => person.role === role).map((person) => ({ value: String(person.id), label: person.full_name }));
-
-  return (
-    <Modal open title="Ownership & routing" onClose={onClose}>
-      <div className="space-y-3">
-        <ErrorBanner message={error} />
-        <Field label="CSI owner">
-          <Select value={ownerId} onChange={(event) => setOwnerId(event.target.value)} placeholder="Unassigned" options={options("csi_coordinator")} />
-        </Field>
-        <Field label="Content assignee">
-          <Select value={contentId} onChange={(event) => setContentId(event.target.value)} placeholder="Unassigned" options={options("content")} />
-        </Field>
-        <Field label="Involved teams">
-          <div className="flex flex-wrap gap-3">
-            {(teams.data ?? []).map((team) => (
-              <label key={team.id} className="flex items-center gap-1.5 text-sm">
-                <input type="checkbox" checked={teamIds.includes(team.id)} onChange={() => toggle(team.id)} />
-                {team.name}
-              </label>
-            ))}
-          </div>
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Priority">
-            <Select value={priority} onChange={(event) => setPriority(event.target.value)} options={meta?.enums.Priority ?? []} />
-          </Field>
-          <Field label="Due date">
-            <Input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
-          </Field>
-        </div>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button busy={busy} onClick={save}>
-            Save
-          </Button>
-        </div>
-      </div>
-    </Modal>
-  );
+function nextStepText(request: ChangeRequest): string {
+  switch (request.status) {
+    case "open":
+      return "CSI is working on this. They upload a new version on the rollout and send it to the university for review.";
+    case "sent_for_review":
+      return "Waiting on the university to accept the attached version or ask for more changes. The SLA is paused meanwhile.";
+    case "resolved":
+      return "The university accepted the change.";
+    case "rejected":
+      return "CSI rejected this request.";
+  }
 }

@@ -5,7 +5,7 @@ import { afterEach, vi } from "vitest";
 import { AuthProvider } from "../auth/AuthContext";
 import { LoginPage } from "./LoginPage";
 
-const me = { id: 1, username: "demo_csi", full_name: "Priya Sharma", email: "", role: "csi_coordinator", role_display: "CSI & Infra Coordinator", team: null, program: null, university: null, campus: null, is_read_only: false };
+const me = { id: 1, username: "demo_csi", full_name: "Priya Sharma", email: "", role: "csi_coordinator", role_display: "CSI Coordinator", program: null, university: null, permissions: ["manage_courses"] };
 
 function respond(body: unknown, status = 200) {
   return Promise.resolve({ status, ok: status < 400, json: () => Promise.resolve(body) });

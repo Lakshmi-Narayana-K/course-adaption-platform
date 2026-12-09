@@ -1,19 +1,25 @@
+import { motion } from "motion/react";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { api } from "../api/client";
 import type { Rollout, Term, University } from "../api/types";
-import { useAuth, useCurrentUser } from "../auth/AuthContext";
-import { Badge, Card, EmptyState, ErrorBanner, PageHeader, Select, Spinner, StatusPill, Table, Td } from "../components/ui";
-import { formatDateTime, isCsi, labelFor } from "../lib/format";
+import { useAuth, useCan } from "../auth/AuthContext";
+import { VersionBadge } from "../components/VersionTimeline";
+import { Card, EmptyState, ErrorBanner, PageHeader, Select, Spinner, StatusPill, Table, Td } from "../components/ui";
+import { formatDateTime, labelFor } from "../lib/format";
+import { EASE_OUT, staggerIn } from "../lib/motion";
 import { useApi } from "../lib/useApi";
 
+const STATUS_TABS = ["", "shared", "in_review", "approved", "live"];
+
 export function RolloutsPage() {
-  const user = useCurrentUser();
   const { meta } = useAuth();
+  const can = useCan();
+  const [params, setParams] = useSearchParams();
+  const status = params.get("status") ?? "";
   const [university, setUniversity] = useState("");
   const [term, setTerm] = useState("");
-  const [status, setStatus] = useState("");
   const [mine, setMine] = useState(false);
   const universities = useApi(() => api.get<University[]>("/universities/"), []);
   const terms = useApi(() => api.get<Term[]>("/terms/"), []);
@@ -22,36 +28,54 @@ export function RolloutsPage() {
     [university, term, status, mine],
   );
 
+  const setStatus = (value: string) => setParams(value ? { status: value } : {}, { replace: true });
+
   return (
     <div>
-      <PageHeader title="Rollouts" subtitle="Each course shared with a university for a term, and where it stands." />
+      <PageHeader title="Rollouts" subtitle="Each course shared with a university for a term: Shared → In Review → Approved → Live." />
       <Card>
-        <div className="mb-4 flex flex-wrap items-center gap-3">
-          {(universities.data?.length ?? 0) > 1 && (
-            <Select
-              aria-label="University"
-              className="w-48"
-              value={university}
-              onChange={(event) => setUniversity(event.target.value)}
-              placeholder="All universities"
-              options={(universities.data ?? []).map((item) => ({ value: item.id, label: item.code }))}
-            />
-          )}
-          <Select aria-label="Term" className="w-40" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="All terms" options={(terms.data ?? []).map((item) => ({ value: item.id, label: item.code }))} />
-          <Select aria-label="Status" className="w-52" value={status} onChange={(event) => setStatus(event.target.value)} placeholder="All statuses" options={meta?.enums.RolloutStatus ?? []} />
-          {isCsi(user.role) && (
-            <label className="flex items-center gap-1.5 text-sm text-gray-600">
-              <input type="checkbox" checked={mine} onChange={(event) => setMine(event.target.checked)} /> Coordinated by me
-            </label>
-          )}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex rounded-md border border-gray-200 bg-white p-0.5" role="tablist" aria-label="Rollout status">
+            {STATUS_TABS.map((value) => (
+              <button
+                key={value || "all"}
+                type="button"
+                role="tab"
+                aria-selected={status === value}
+                onClick={() => setStatus(value)}
+                className={`relative rounded-sm px-3 py-1 text-sm ${status === value ? "text-white" : "text-gray-600 hover:bg-gray-50"}`}
+              >
+                {status === value && <motion.span layoutId="rollout-status-tab" className="absolute inset-0 rounded-sm bg-blue-500" transition={{ duration: 0.25, ease: EASE_OUT }} />}
+                <span className="relative">{value ? labelFor(meta, "RolloutStatus", value) : "All"}</span>
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            {(universities.data?.length ?? 0) > 1 && (
+              <Select
+                aria-label="University"
+                className="w-44"
+                value={university}
+                onChange={(event) => setUniversity(event.target.value)}
+                placeholder="All universities"
+                options={(universities.data ?? []).map((item) => ({ value: item.id, label: item.code }))}
+              />
+            )}
+            <Select aria-label="Term" className="w-36" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="All terms" options={(terms.data ?? []).map((item) => ({ value: item.id, label: item.code }))} />
+            {can("manage_rollouts") && (
+              <label className="flex items-center gap-1.5 text-sm text-gray-600">
+                <input type="checkbox" checked={mine} onChange={(event) => setMine(event.target.checked)} /> Coordinated by me
+              </label>
+            )}
+          </div>
         </div>
         <ErrorBanner message={rollouts.error} />
         {rollouts.loading && !rollouts.data ? (
           <Spinner />
         ) : rollouts.data?.length ? (
-          <Table headers={["University", "Course", "Term", "Status", "Active version", "Open requests", "Coordinator", "Updated"]}>
-            {rollouts.data.map((rollout) => (
-              <tr key={rollout.id} className="hover:bg-gray-50">
+          <Table headers={["University", "Course", "Term", "Status", "Current version", "Open requests", "Coordinator", "Updated"]}>
+            {rollouts.data.map((rollout, index) => (
+              <motion.tr key={rollout.id} {...staggerIn(index)} className="hover:bg-gray-50">
                 <Td className="font-medium">{rollout.university.code}</Td>
                 <Td>
                   <Link to={`/rollouts/${rollout.id}`} className="text-blue-600 hover:underline">
@@ -60,20 +84,15 @@ export function RolloutsPage() {
                 </Td>
                 <Td>{rollout.term.code}</Td>
                 <Td>
-                  <StatusPill status={rollout.status} label={labelFor(meta, "RolloutStatus", rollout.status)} />
+                  <StatusPill status={rollout.status} label={rollout.status_display} />
                 </Td>
                 <Td>
-                  {rollout.active_version.version_label}
-                  {rollout.active_version.is_deviation_from_base && (
-                    <span className="ml-1">
-                      <Badge tone="rose">Deviation</Badge>
-                    </span>
-                  )}
+                  <VersionBadge version={rollout.current_version} />
                 </Td>
-                <Td>{rollout.open_request_count}</Td>
+                <Td>{rollout.open_request_count || "—"}</Td>
                 <Td>{rollout.coordinator?.full_name ?? "—"}</Td>
                 <Td className="text-xs text-gray-500">{formatDateTime(rollout.updated_at)}</Td>
-              </tr>
+              </motion.tr>
             ))}
           </Table>
         ) : (

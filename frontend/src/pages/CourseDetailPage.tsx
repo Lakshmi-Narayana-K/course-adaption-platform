@@ -1,66 +1,32 @@
 import { Pencil, Send, Upload } from "lucide-react";
+import { motion } from "motion/react";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { Course, CourseVersion, SlotFitRow, Term, University, UserBrief } from "../api/types";
-import { useAuth, useCurrentUser } from "../auth/AuthContext";
+import type { Course, CourseVersion, Rollout, Term, University, UserBrief } from "../api/types";
+import { useCan } from "../auth/AuthContext";
+import { VersionBadge, VersionTimeline } from "../components/VersionTimeline";
 import { VersionUploadModal } from "../components/VersionUploadModal";
-import {
-  ArtifactLink,
-  Badge,
-  Button,
-  Card,
-  EmptyState,
-  ErrorBanner,
-  Field,
-  Modal,
-  PageHeader,
-  Select,
-  Spinner,
-  StatusPill,
-  Table,
-  Td,
-} from "../components/ui";
-import { canManageCourses, formatDateTime, isCsi, labelFor } from "../lib/format";
+import { Badge, Button, Card, EmptyState, ErrorBanner, Field, Modal, PageHeader, Select, Spinner, StatusPill, Table, Td } from "../components/ui";
+import { formatDateTime } from "../lib/format";
+import { staggerIn } from "../lib/motion";
 import { errorMessage, useApi } from "../lib/useApi";
 import { CourseFormModal } from "./CoursesPage";
 
-const FIT_TONE = { fits: "emerald", over: "rose", unknown: "slate" } as const;
-
 export function CourseDetailPage() {
   const { courseId = "" } = useParams();
-  const user = useCurrentUser();
-  const { meta } = useAuth();
+  const can = useCan();
   const course = useApi(() => api.get<Course>(`/courses/${courseId}/`), [courseId]);
-  const versions = useApi(() => api.get<CourseVersion[]>(`/courses/${courseId}/versions/`), [courseId]);
-  const terms = useApi(() => api.get<Term[]>("/terms/"), []);
-  const [termId, setTermId] = useState("");
-  const internal = user.role !== "university_user" && user.role !== "instructor_validator";
-  const slotFit = useApi(
-    () => (internal ? api.get<{ rows: SlotFitRow[]; base_content_hours: string; term: Term | null }>(`/courses/${courseId}/slot-fit/`, { term: termId }) : Promise.resolve(null)),
-    [courseId, termId, internal],
-  );
+  const baseVersions = useApi(() => api.get<CourseVersion[]>(`/courses/${courseId}/versions/`, { scope: "base" }), [courseId]);
+  const rollouts = useApi(() => api.get<Rollout[]>("/rollouts/", { course: courseId }), [courseId]);
   const [uploading, setUploading] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [sharing, setSharing] = useState<CourseVersion | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
 
   if (course.loading && !course.data) return <Spinner />;
   if (course.error || !course.data) return <ErrorBanner message={course.error ?? "Course not found."} />;
-
-  const publish = async (version: CourseVersion) => {
-    setActionError(null);
-    try {
-      await api.post(`/versions/${version.id}/publish/`);
-      await versions.reload();
-    } catch (err) {
-      setActionError(errorMessage(err));
-    }
-  };
-
-  const baseVersions = versions.data?.filter((version) => version.is_base) ?? [];
-  const adaptedVersions = versions.data?.filter((version) => !version.is_base) ?? [];
+  const latestBase = course.data.latest_base_version;
 
   return (
     <div className="space-y-6">
@@ -68,143 +34,75 @@ export function CourseDetailPage() {
         title={`${course.data.code} · ${course.data.title}`}
         subtitle={course.data.description}
         actions={
-          canManageCourses(user.role) && (
-            <>
-              <Button variant="secondary" onClick={() => setEditing(true)}>
-                <Pencil className="h-4 w-4" /> Edit
+          <>
+            {can("manage_courses") && (
+              <>
+                <Button variant="secondary" onClick={() => setEditing(true)}>
+                  <Pencil className="h-4 w-4" /> Edit
+                </Button>
+                <Button variant="secondary" onClick={() => setUploading(true)}>
+                  <Upload className="h-4 w-4" /> Upload base version
+                </Button>
+              </>
+            )}
+            {can("manage_rollouts") && (
+              <Button disabled={!latestBase} onClick={() => setSharing(true)} title={latestBase ? undefined : "Upload a base version first"}>
+                <Send className="h-4 w-4" /> Share with universities
               </Button>
-              <Button onClick={() => setUploading(true)}>
-                <Upload className="h-4 w-4" /> Upload base version
-              </Button>
-            </>
-          )
+            )}
+          </>
         }
       />
-      <ErrorBanner message={actionError} />
 
-      <Card title="Base versions">
-        {versions.loading && !versions.data ? (
-          <Spinner />
-        ) : baseVersions.length ? (
-          <Table headers={["Version", "Status", "Hours", "Artifact", "Changelog", "Created", ""]}>
-            {baseVersions.map((version) => (
-              <tr key={version.id}>
-                <Td className="font-medium">{version.version_label}</Td>
-                <Td>
-                  <Badge tone={version.publish_status === "published" ? "emerald" : "amber"}>{version.publish_status}</Badge>
-                </Td>
-                <Td>
-                  {version.content_hours} + {version.self_learning_hours} SL
-                </Td>
-                <Td>
-                  <ArtifactLink url={version.artifact_url} fileUrl={version.artifact_file_url} fileName={version.artifact_original_name} />
-                </Td>
-                <Td className="max-w-xs text-xs text-gray-500">{version.changelog || "—"}</Td>
-                <Td className="text-xs text-gray-500">
-                  {formatDateTime(version.created_at)} · {version.created_by.full_name}
-                </Td>
-                <Td>
-                  {version.publish_status === "draft" && canManageCourses(user.role) && (
-                    <Button variant="secondary" onClick={() => void publish(version)}>
-                      Publish
-                    </Button>
-                  )}
-                  {version.publish_status === "published" && isCsi(user.role) && (
-                    <Button onClick={() => setSharing(version)}>
-                      <Send className="h-4 w-4" /> Share
-                    </Button>
-                  )}
-                </Td>
-              </tr>
-            ))}
-          </Table>
-        ) : (
-          <EmptyState>No base versions yet.</EmptyState>
-        )}
-      </Card>
+      <div className="grid gap-6 lg:grid-cols-5">
+        <Card title="Base document versions" className="lg:col-span-2">
+          {baseVersions.loading && !baseVersions.data ? <Spinner /> : <VersionTimeline versions={baseVersions.data ?? []} emptyText="No base version uploaded yet." />}
+        </Card>
 
-      {internal && (
-        <Card
-          title="Slot fit by university"
-          actions={
-            <Select
-              aria-label="Term"
-              value={termId}
-              onChange={(event) => setTermId(event.target.value)}
-              options={(terms.data ?? []).map((term) => ({ value: term.id, label: term.code }))}
-              placeholder="Latest term"
-              className="w-40"
-            />
-          }
-        >
-          {slotFit.data?.rows.length ? (
-            <Table headers={["University", "Allotted", "Content", "Fit", "Rollout"]}>
-              {slotFit.data.rows.map((row) => (
-                <tr key={row.university_id}>
-                  <Td className="font-medium">{row.university_code}</Td>
-                  <Td>{row.allotted_hours ?? "—"}</Td>
-                  <Td>{row.content_hours}</Td>
+        <Card title={`Rollouts (${rollouts.data?.length ?? 0})`} className="lg:col-span-3">
+          {rollouts.data?.length ? (
+            <Table headers={["University", "Term", "Status", "Current version", "Open requests"]}>
+              {rollouts.data.map((rollout, index) => (
+                <motion.tr key={rollout.id} {...staggerIn(index)} className="hover:bg-gray-50">
                   <Td>
-                    <Badge tone={FIT_TONE[row.fit_status]}>{row.fit_status === "over" ? "Over slot" : row.fit_status === "fits" ? "Fits" : "No slot info"}</Badge>
+                    <Link to={`/rollouts/${rollout.id}`} className="font-medium text-blue-600 hover:underline">
+                      {rollout.university.code}
+                    </Link>
+                  </Td>
+                  <Td>{rollout.term.code}</Td>
+                  <Td>
+                    <StatusPill status={rollout.status} label={rollout.status_display} />
                   </Td>
                   <Td>
-                    {row.rollout_id && row.rollout_status ? (
-                      <Link to={`/rollouts/${row.rollout_id}`}>
-                        <StatusPill status={row.rollout_status} label={labelFor(meta, "RolloutStatus", row.rollout_status)} />
-                      </Link>
-                    ) : (
-                      <span className="text-xs text-gray-400">Not shared</span>
-                    )}
+                    <VersionBadge version={rollout.current_version} />
                   </Td>
-                </tr>
+                  <Td>{rollout.open_request_count || "—"}</Td>
+                </motion.tr>
               ))}
             </Table>
           ) : (
-            <EmptyState>No universities for this term.</EmptyState>
+            <EmptyState>Not shared with any university yet.</EmptyState>
           )}
         </Card>
-      )}
-
-      <Card title="University versions">
-        {adaptedVersions.length ? (
-          <Table headers={["University", "Term", "Version", "Deviation", "Artifact", "Created"]}>
-            {adaptedVersions.map((version) => (
-              <tr key={version.id}>
-                <Td className="font-medium">{version.university_code}</Td>
-                <Td>{version.term_code}</Td>
-                <Td>
-                  {version.version_label}
-                  {version.parent_version_label && <span className="text-xs text-gray-400"> (from {version.parent_version_label})</span>}
-                </Td>
-                <Td>{version.is_deviation_from_base ? <Badge tone="rose">Deviation</Badge> : "—"}</Td>
-                <Td>
-                  <ArtifactLink url={version.artifact_url} fileUrl={version.artifact_file_url} fileName={version.artifact_original_name} />
-                </Td>
-                <Td className="text-xs text-gray-500">{formatDateTime(version.created_at)}</Td>
-              </tr>
-            ))}
-          </Table>
-        ) : (
-          <EmptyState>No university-specific versions yet.</EmptyState>
-        )}
-      </Card>
+      </div>
 
       <VersionUploadModal
         open={uploading}
-        mode="base"
+        title={`Upload base version for ${course.data.code}`}
+        hint="Base versions are the NIAT curriculum. Rollouts already shared keep their own versions; new shares start from the latest base."
         endpoint={`/courses/${courseId}/versions/`}
         onClose={() => setUploading(false)}
-        onSaved={() => void versions.reload()}
+        onSaved={() => void Promise.all([baseVersions.reload(), course.reload()])}
       />
       {editing && <CourseFormModal open course={course.data} onClose={() => setEditing(false)} onSaved={() => void course.reload()} />}
-      {sharing && (
+      {sharing && latestBase && (
         <ShareModal
-          version={sharing}
-          terms={terms.data ?? []}
-          onClose={() => setSharing(null)}
+          course={course.data}
+          existing={rollouts.data ?? []}
+          onClose={() => setSharing(false)}
           onShared={() => {
-            setSharing(null);
-            void slotFit.reload();
+            setSharing(false);
+            void rollouts.reload();
           }}
         />
       )}
@@ -212,15 +110,18 @@ export function CourseDetailPage() {
   );
 }
 
-function ShareModal({ version, terms, onClose, onShared }: { version: CourseVersion; terms: Term[]; onClose: () => void; onShared: () => void }) {
+function ShareModal({ course, existing, onClose, onShared }: { course: Course; existing: Rollout[]; onClose: () => void; onShared: () => void }) {
   const universities = useApi(() => api.get<University[]>("/universities/"), []);
-  const coordinators = useApi(() => api.get<UserBrief[]>("/users/", { role: "csi_coordinator" }), []);
-  const [termId, setTermId] = useState(terms[0]?.id ?? "");
+  const terms = useApi(() => api.get<Term[]>("/terms/"), []);
+  const coordinators = useApi(() => api.get<UserBrief[]>("/users/"), []);
+  const [termId, setTermId] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [coordinatorId, setCoordinatorId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const activeTerm = termId || terms.data?.[0]?.id || "";
+  const alreadyShared = new Set(existing.filter((rollout) => rollout.term.id === activeTerm).map((rollout) => rollout.university.id));
   const toggle = (id: string) => setSelected((current) => (current.includes(id) ? current.filter((value) => value !== id) : [...current, id]));
 
   const share = async () => {
@@ -228,8 +129,8 @@ function ShareModal({ version, terms, onClose, onShared }: { version: CourseVers
     setError(null);
     try {
       await api.post("/rollouts/", {
-        base_version_id: version.id,
-        term_id: termId,
+        course_id: course.id,
+        term_id: activeTerm,
         university_ids: selected,
         coordinator_id: coordinatorId ? Number(coordinatorId) : null,
       });
@@ -242,21 +143,33 @@ function ShareModal({ version, terms, onClose, onShared }: { version: CourseVers
   };
 
   return (
-    <Modal open title={`Share ${version.course_code} ${version.version_label}`} onClose={onClose}>
+    <Modal open title={`Share ${course.code} ${course.latest_base_version?.label ?? ""}`} onClose={onClose}>
       <div className="space-y-3">
         <ErrorBanner message={error} />
+        <p className="text-xs text-gray-500">Each university gets its own rollout, starting from the latest base version ({formatDateTime(course.latest_base_version?.created_at)}).</p>
         <Field label="Term">
-          <Select value={termId} onChange={(event) => setTermId(event.target.value)} options={terms.map((term) => ({ value: term.id, label: `${term.code} · ${term.name}` }))} />
+          <Select
+            value={activeTerm}
+            onChange={(event) => {
+              setTermId(event.target.value);
+              setSelected([]);
+            }}
+            options={(terms.data ?? []).map((term) => ({ value: term.id, label: `${term.code} · ${term.name}` }))}
+          />
         </Field>
         <Field label="Universities">
           <div className="space-y-1 rounded-md border border-gray-200 p-2">
-            {(universities.data ?? []).map((university) => (
-              <label key={university.id} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={selected.includes(university.id)} onChange={() => toggle(university.id)} />
-                {university.code} · {university.name}
-                {!university.portal_login_enabled && <Badge>No portal</Badge>}
-              </label>
-            ))}
+            {(universities.data ?? []).map((university) => {
+              const shared = alreadyShared.has(university.id);
+              return (
+                <label key={university.id} className={`flex items-center gap-2 text-sm ${shared ? "text-gray-400" : ""}`}>
+                  <input type="checkbox" disabled={shared} checked={shared || selected.includes(university.id)} onChange={() => toggle(university.id)} />
+                  {university.code} · {university.name}
+                  {shared && <Badge>Already shared</Badge>}
+                  {!university.portal_login_enabled && <Badge tone="amber">No portal: CSI acts on behalf</Badge>}
+                </label>
+              );
+            })}
           </div>
         </Field>
         <Field label="CSI coordinator" hint="Defaults to each university's default coordinator.">
@@ -271,7 +184,7 @@ function ShareModal({ version, terms, onClose, onShared }: { version: CourseVers
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button busy={busy} disabled={!termId || !selected.length} onClick={share}>
+          <Button busy={busy} disabled={!activeTerm || !selected.length} onClick={share}>
             Share
           </Button>
         </div>

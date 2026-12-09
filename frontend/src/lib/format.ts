@@ -1,4 +1,4 @@
-import type { Meta, Role } from "../api/types";
+import type { Meta } from "../api/types";
 
 export function labelFor(meta: Meta | null, enumName: string, value: string | null | undefined): string {
   if (!value) return "—";
@@ -35,9 +35,3 @@ export function formatDuration(totalSeconds: number | null | undefined): string 
 export function timeSince(value: string, now: Date = new Date()): string {
   return formatDuration(Math.floor((now.getTime() - new Date(value).getTime()) / 1000));
 }
-
-export const INTERNAL_ROLES: Role[] = ["csi_coordinator", "content", "team_member", "leadership"];
-
-export const isCsi = (role: Role) => role === "csi_coordinator";
-export const isInternal = (role: Role) => INTERNAL_ROLES.includes(role);
-export const canManageCourses = (role: Role) => role === "csi_coordinator" || role === "content";

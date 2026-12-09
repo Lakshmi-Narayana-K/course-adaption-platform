@@ -1,9 +1,11 @@
 import type { Meta } from "../api/types";
-import { formatDuration, humanize, isInternal, labelFor, timeSince } from "./format";
+import { formatDuration, humanize, labelFor, timeSince } from "./format";
 
 const meta = {
   enums: { RolloutStatus: [{ value: "in_review", label: "In Review" }] },
   terminal_request_statuses: [],
+  permissions: [],
+  role_permissions: { csi_coordinator: [], university_user: [], leadership: [] },
   workflows: { rollout: [], change_request: [] },
 } as Meta;
 
@@ -25,12 +27,6 @@ describe("format helpers", () => {
     expect(labelFor(meta, "RolloutStatus", "in_review")).toBe("In Review");
     expect(labelFor(meta, "RolloutStatus", "conflict_review")).toBe("Conflict Review");
     expect(labelFor(meta, "RolloutStatus", null)).toBe("—");
-    expect(humanize("sent_to_university")).toBe("Sent To University");
-  });
-
-  it("knows which roles are internal", () => {
-    expect(isInternal("leadership")).toBe(true);
-    expect(isInternal("university_user")).toBe(false);
-    expect(isInternal("instructor_validator")).toBe(false);
+    expect(humanize("sent_for_review")).toBe("Sent For Review");
   });
 });

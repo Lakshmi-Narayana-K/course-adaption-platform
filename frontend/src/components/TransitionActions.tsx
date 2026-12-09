@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 
 import type { AvailableAction } from "../api/types";
-import { useCurrentUser } from "../auth/AuthContext";
+import { useCan } from "../auth/AuthContext";
 import { errorMessage } from "../lib/useApi";
 import { Button, ErrorBanner, Field, Input, Modal, TextArea } from "./ui";
 
@@ -11,19 +11,21 @@ export interface TransitionPayload {
   on_behalf_of: string;
 }
 
-const DANGER_ACTIONS = new Set(["decline", "withdraw", "request_more_changes", "return_to_content", "conflict_requires_change"]);
+const SECONDARY_ACTIONS = new Set(["reject", "request_changes"]);
 
 /** Renders one button per allowed transition; asks for a reason when the workflow requires it. */
 export function TransitionActions({
   actions,
   onSubmit,
   extraFields,
+  canConfirm,
 }: {
   actions: AvailableAction[];
   onSubmit: (payload: TransitionPayload) => Promise<void>;
   extraFields?: (action: AvailableAction) => ReactNode;
+  canConfirm?: (action: AvailableAction) => boolean;
 }) {
-  const user = useCurrentUser();
+  const can = useCan();
   const [pending, setPending] = useState<AvailableAction | null>(null);
   const [reason, setReason] = useState("");
   const [onBehalfOf, setOnBehalfOf] = useState("");
@@ -53,11 +55,13 @@ export function TransitionActions({
     }
   };
 
+  const blocked = pending !== null && ((pending.requires_reason && !reason.trim()) || (canConfirm ? !canConfirm(pending) : false));
+
   return (
     <>
       <div className="flex flex-wrap gap-2">
         {actions.map((action) => (
-          <Button key={action.action} variant={DANGER_ACTIONS.has(action.action) ? "secondary" : "primary"} onClick={() => open(action)}>
+          <Button key={action.action} variant={SECONDARY_ACTIONS.has(action.action) ? "secondary" : "primary"} onClick={() => open(action)}>
             {action.label}
           </Button>
         ))}
@@ -65,20 +69,20 @@ export function TransitionActions({
       <Modal open={pending !== null} title={pending?.label ?? ""} onClose={() => setPending(null)}>
         <div className="space-y-3">
           <ErrorBanner message={error} />
+          {pending && extraFields?.(pending)}
           <Field label={pending?.requires_reason ? "Reason (required)" : "Note (optional)"}>
             <TextArea value={reason} onChange={(event) => setReason(event.target.value)} />
           </Field>
-          {user.role === "csi_coordinator" && (
-            <Field label="On behalf of (optional)" hint="Record the university or team member this action represents.">
+          {can("act_on_behalf") && (
+            <Field label="On behalf of (optional)" hint="When you are recording this for a university contact.">
               <Input value={onBehalfOf} onChange={(event) => setOnBehalfOf(event.target.value)} placeholder="e.g. Dean (CDU)" />
             </Field>
           )}
-          {pending && extraFields?.(pending)}
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setPending(null)}>
               Cancel
             </Button>
-            <Button busy={busy} disabled={pending?.requires_reason && !reason.trim()} onClick={submit}>
+            <Button busy={busy} disabled={blocked} onClick={submit}>
               Confirm
             </Button>
           </div>

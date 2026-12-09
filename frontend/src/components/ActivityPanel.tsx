@@ -1,10 +1,12 @@
 import { History, Lock, MessageSquare, Paperclip, Phone } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 
 import { api, toFormData } from "../api/client";
 import type { AuditLog, Communication, Contact } from "../api/types";
-import { useAuth, useCurrentUser } from "../auth/AuthContext";
-import { formatDateTime, formatDuration, isCsi, labelFor } from "../lib/format";
+import { useAuth, useCan } from "../auth/AuthContext";
+import { formatDateTime, formatDuration, labelFor } from "../lib/format";
+import { EASE_OUT, staggerIn } from "../lib/motion";
 import { errorMessage, useApi } from "../lib/useApi";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Field, Input, Modal, Select, Spinner, TextArea } from "./ui";
 
@@ -12,16 +14,16 @@ type Scope = { change_request: string } | { rollout: string; rollout_only: "true
 
 /** Unified timeline: platform comments, logged offline interactions, and the audit trail. */
 export function ActivityPanel({ scope, universityId, rolloutId }: { scope: Scope; universityId: string; rolloutId: string }) {
-  const user = useCurrentUser();
   const { meta } = useAuth();
+  const can = useCan();
   const [tab, setTab] = useState<"messages" | "audit">("messages");
   const scopeKey = JSON.stringify(scope);
   const communications = useApi(() => api.get<Communication[]>("/communications/", scope), [scopeKey]);
   const audit = useApi(() => api.get<AuditLog[]>("/audit-logs/", scope), [scopeKey]);
   const [logging, setLogging] = useState(false);
 
-  const canComment = !user.is_read_only;
-  const canLogInteraction = ["csi_coordinator", "content", "team_member"].includes(user.role);
+  const canComment = can("comment_external") || can("comment_internal");
+  const canLogInteraction = can("comment_internal");
   const target: Record<string, string> = "change_request" in scope ? { change_request_id: scope.change_request } : { rollout_id: scope.rollout };
 
   const refresh = () => {
@@ -38,9 +40,10 @@ export function ActivityPanel({ scope, universityId, rolloutId }: { scope: Scope
               key={key}
               type="button"
               onClick={() => setTab(key)}
-              className={`rounded-sm px-2 py-1 text-sm ${tab === key ? "bg-blue-50 text-blue-700" : "text-gray-500 hover:bg-gray-50"}`}
+              className={`relative rounded-sm px-2 py-1 text-sm ${tab === key ? "text-blue-700" : "text-gray-500 hover:bg-gray-50"}`}
             >
-              {key === "messages" ? "Communication" : "Audit trail"}
+              {tab === key && <motion.span layoutId={`activity-tab-${scopeKey}`} className="absolute inset-0 rounded-sm bg-blue-50" transition={{ duration: 0.2, ease: EASE_OUT }} />}
+              <span className="relative">{key === "messages" ? "Communication" : "Audit trail"}</span>
             </button>
           ))}
         </div>
@@ -60,9 +63,11 @@ export function ActivityPanel({ scope, universityId, rolloutId }: { scope: Scope
             <Spinner />
           ) : communications.data?.length ? (
             <ol className="space-y-3">
-              {communications.data.map((entry) => (
-                <CommunicationItem key={entry.id} entry={entry} />
-              ))}
+              <AnimatePresence initial={false}>
+                {communications.data.map((entry) => (
+                  <CommunicationItem key={entry.id} entry={entry} />
+                ))}
+              </AnimatePresence>
             </ol>
           ) : (
             <EmptyState>No messages yet.</EmptyState>
@@ -73,8 +78,8 @@ export function ActivityPanel({ scope, universityId, rolloutId }: { scope: Scope
         <Spinner />
       ) : audit.data?.length ? (
         <ol className="space-y-2">
-          {audit.data.map((log) => (
-            <li key={log.id} className="flex gap-3 border-l-2 border-gray-200 pl-3 text-sm">
+          {audit.data.map((log, index) => (
+            <motion.li key={log.id} {...staggerIn(index)} className="flex gap-3 border-l-2 border-gray-200 pl-3 text-sm">
               <History className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />
               <div className="min-w-0">
                 <div className="text-gray-800">
@@ -92,13 +97,13 @@ export function ActivityPanel({ scope, universityId, rolloutId }: { scope: Scope
                 {typeof log.after_data.reason === "string" && <div className="text-xs text-gray-600">Reason: {log.after_data.reason}</div>}
                 <div className="text-xs text-gray-400">{formatDateTime(log.created_at)}</div>
               </div>
-            </li>
+            </motion.li>
           ))}
         </ol>
       ) : (
         <EmptyState>No audit entries.</EmptyState>
       )}
-      {logging && <InteractionModal target={target} universityId={universityId} rolloutId={rolloutId} onClose={() => setLogging(false)} onSaved={refresh} canPostExternal={isCsi(user.role)} />}
+      {logging && <InteractionModal target={target} universityId={universityId} rolloutId={rolloutId} onClose={() => setLogging(false)} onSaved={refresh} canPostExternal={can("comment_external")} />}
     </Card>
   );
 }
@@ -106,7 +111,14 @@ export function ActivityPanel({ scope, universityId, rolloutId }: { scope: Scope
 function CommunicationItem({ entry }: { entry: Communication }) {
   const isLog = entry.entry_type === "interaction_log";
   return (
-    <li className={`rounded-md border p-3 text-sm ${entry.visibility === "external" ? "border-sky-200 bg-sky-50/40" : "border-gray-200"}`}>
+    <motion.li
+      layout
+      initial={{ opacity: 0, y: -8 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.25, ease: EASE_OUT }}
+      className={`rounded-md border p-3 text-sm ${entry.visibility === "external" ? "border-sky-200 bg-sky-50/40" : "border-gray-200"}`}
+    >
       <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
         {isLog ? <Phone className="h-3.5 w-3.5" /> : <MessageSquare className="h-3.5 w-3.5" />}
         <span className="font-medium text-gray-800">{entry.author.full_name}</span>
@@ -142,15 +154,15 @@ function CommunicationItem({ entry }: { entry: Communication }) {
           )}
         </div>
       )}
-    </li>
+    </motion.li>
   );
 }
 
 function Composer({ target, onPosted }: { target: Record<string, string>; onPosted: () => void }) {
-  const user = useCurrentUser();
-  const isUniversity = user.role === "university_user";
+  const can = useCan();
+  const chooseVisibility = can("comment_internal") && can("comment_external");
   const [body, setBody] = useState("");
-  const [visibility, setVisibility] = useState(isUniversity ? "external" : "internal");
+  const [visibility, setVisibility] = useState(can("comment_internal") ? "internal" : "external");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -173,7 +185,7 @@ function Composer({ target, onPosted }: { target: Record<string, string>; onPost
       <ErrorBanner message={error} />
       <TextArea aria-label="Message" placeholder="Write a comment…" value={body} onChange={(event) => setBody(event.target.value)} />
       <div className="flex items-center justify-between">
-        {isCsi(user.role) ? (
+        {chooseVisibility ? (
           <Select
             aria-label="Visibility"
             value={visibility}
@@ -185,7 +197,7 @@ function Composer({ target, onPosted }: { target: Record<string, string>; onPost
             ]}
           />
         ) : (
-          <span className="text-xs text-gray-500">{isUniversity ? "Visible to the CSI team" : "Internal only"}</span>
+          <span className="text-xs text-gray-500">{visibility === "external" ? "Visible to the CSI team" : "Internal only"}</span>
         )}
         <Button busy={busy} disabled={!body.trim()} onClick={post}>
           Post
