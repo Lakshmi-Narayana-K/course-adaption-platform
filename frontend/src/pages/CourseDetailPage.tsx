@@ -99,8 +99,8 @@ export function CourseDetailPage() {
                 <Td>
                   <ArtifactLink url={version.artifact_url} fileUrl={version.artifact_file_url} fileName={version.artifact_original_name} />
                 </Td>
-                <Td className="max-w-xs text-xs text-slate-500">{version.changelog || "—"}</Td>
-                <Td className="text-xs text-slate-500">
+                <Td className="max-w-xs text-xs text-gray-500">{version.changelog || "—"}</Td>
+                <Td className="text-xs text-gray-500">
                   {formatDateTime(version.created_at)} · {version.created_by.full_name}
                 </Td>
                 <Td>
@@ -153,7 +153,7 @@ export function CourseDetailPage() {
                         <StatusPill status={row.rollout_status} label={labelFor(meta, "RolloutStatus", row.rollout_status)} />
                       </Link>
                     ) : (
-                      <span className="text-xs text-slate-400">Not shared</span>
+                      <span className="text-xs text-gray-400">Not shared</span>
                     )}
                   </Td>
                 </tr>
@@ -174,13 +174,13 @@ export function CourseDetailPage() {
                 <Td>{version.term_code}</Td>
                 <Td>
                   {version.version_label}
-                  {version.parent_version_label && <span className="text-xs text-slate-400"> (from {version.parent_version_label})</span>}
+                  {version.parent_version_label && <span className="text-xs text-gray-400"> (from {version.parent_version_label})</span>}
                 </Td>
                 <Td>{version.is_deviation_from_base ? <Badge tone="rose">Deviation</Badge> : "—"}</Td>
                 <Td>
                   <ArtifactLink url={version.artifact_url} fileUrl={version.artifact_file_url} fileName={version.artifact_original_name} />
                 </Td>
-                <Td className="text-xs text-slate-500">{formatDateTime(version.created_at)}</Td>
+                <Td className="text-xs text-gray-500">{formatDateTime(version.created_at)}</Td>
               </tr>
             ))}
           </Table>
@@ -249,7 +249,7 @@ function ShareModal({ version, terms, onClose, onShared }: { version: CourseVers
           <Select value={termId} onChange={(event) => setTermId(event.target.value)} options={terms.map((term) => ({ value: term.id, label: `${term.code} · ${term.name}` }))} />
         </Field>
         <Field label="Universities">
-          <div className="space-y-1 rounded-md border border-slate-200 p-2">
+          <div className="space-y-1 rounded-md border border-gray-200 p-2">
             {(universities.data ?? []).map((university) => (
               <label key={university.id} className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={selected.includes(university.id)} onChange={() => toggle(university.id)} />

@@ -50,10 +50,10 @@ export function LoginPage() {
   return (
     <div className="flex min-h-screen items-center justify-center p-6">
       <div className="grid w-full max-w-4xl gap-6 md:grid-cols-2">
-        <form onSubmit={onSubmit} className="space-y-4 rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
+        <form onSubmit={onSubmit} className="space-y-4 rounded-lg border border-gray-200 bg-white p-6 shadow-xs">
           <div>
-            <h1 className="text-lg font-semibold text-slate-900">Course Adaptation Platform</h1>
-            <p className="text-sm text-slate-500">Sign in to track university course adaptations.</p>
+            <h1 className="text-lg font-semibold text-gray-900">Course Adaptation Platform</h1>
+            <p className="text-sm text-gray-500">Sign in to track university course adaptations.</p>
           </div>
           <ErrorBanner message={error} />
           <Field label="Username">
@@ -67,9 +67,9 @@ export function LoginPage() {
           </Button>
         </form>
         {demo && demo.users.length > 0 && (
-          <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 className="text-sm font-semibold text-slate-800">Demo accounts</h2>
-            <p className="mb-3 text-xs text-slate-500">Switch roles instantly. Password: {demo.password}</p>
+          <div className="rounded-lg border border-gray-200 bg-white p-6 shadow-xs">
+            <h2 className="text-sm font-semibold text-gray-800">Demo accounts</h2>
+            <p className="mb-3 text-xs text-gray-500">Switch roles instantly. Password: {demo.password}</p>
             <div className="space-y-1">
               {demo.users.map((demoUser) => (
                 <button
@@ -77,13 +77,13 @@ export function LoginPage() {
                   type="button"
                   disabled={busy}
                   onClick={() => void signIn(demoUser.username, demo.password)}
-                  className="flex w-full items-center justify-between rounded-md border border-slate-100 px-3 py-2 text-left text-sm hover:border-indigo-200 hover:bg-indigo-50"
+                  className="flex w-full items-center justify-between rounded-md border border-gray-100 px-3 py-2 text-left text-sm hover:border-blue-200 hover:bg-blue-50"
                 >
                   <span>
-                    <span className="font-medium text-slate-800">{demoUser.full_name}</span>
-                    <span className="ml-2 text-xs text-slate-500">{demoUser.username}</span>
+                    <span className="font-medium text-gray-800">{demoUser.full_name}</span>
+                    <span className="ml-2 text-xs text-gray-500">{demoUser.username}</span>
                   </span>
-                  <span className="text-xs text-slate-600">
+                  <span className="text-xs text-gray-600">
                     {demoUser.role_display}
                     {demoUser.university_code ? ` · ${demoUser.university_code}` : ""}
                   </span>

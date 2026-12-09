@@ -31,15 +31,15 @@ export function ContactsPage() {
       <div className="mb-6 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
         {(universities.data ?? []).map((item) => (
           <Card key={item.id}>
-            <div className="text-sm font-semibold text-slate-800">
+            <div className="text-sm font-semibold text-gray-800">
               {item.code} · {item.name}
             </div>
-            <div className="mt-1 text-xs text-slate-500">{item.location}</div>
+            <div className="mt-1 text-xs text-gray-500">{item.location}</div>
             <div className="mt-2 flex flex-wrap gap-1">
               <Badge tone={item.portal_login_enabled ? "emerald" : "slate"}>{item.portal_login_enabled ? "Portal enabled" : "No portal (CSI acts on behalf)"}</Badge>
               {item.requires_bos_approval && <Badge tone="amber">BOS required</Badge>}
             </div>
-            <div className="mt-2 text-xs text-slate-500">Default coordinator: {item.default_coordinator?.full_name ?? "—"}</div>
+            <div className="mt-2 text-xs text-gray-500">Default coordinator: {item.default_coordinator?.full_name ?? "—"}</div>
           </Card>
         ))}
       </div>

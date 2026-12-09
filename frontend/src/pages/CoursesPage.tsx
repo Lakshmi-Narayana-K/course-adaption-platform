@@ -38,15 +38,15 @@ export function CoursesPage() {
         ) : data?.length ? (
           <Table headers={["Code", "Title", "Base hours", "Modules"]}>
             {data.map((course) => (
-              <tr key={course.id} className="hover:bg-slate-50">
+              <tr key={course.id} className="hover:bg-gray-50">
                 <Td>
-                  <Link to={`/courses/${course.id}`} className="font-medium text-indigo-600 hover:underline">
+                  <Link to={`/courses/${course.id}`} className="font-medium text-blue-600 hover:underline">
                     {course.code}
                   </Link>
                 </Td>
                 <Td>{course.title}</Td>
                 <Td>{course.base_content_hours}</Td>
-                <Td className="text-xs text-slate-500">{course.modules_json.map((module) => module.name).join(", ") || "—"}</Td>
+                <Td className="text-xs text-gray-500">{course.modules_json.map((module) => module.name).join(", ") || "—"}</Td>
               </tr>
             ))}
           </Table>

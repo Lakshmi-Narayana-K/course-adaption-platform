@@ -60,7 +60,7 @@ export function ChangeRequestsPage() {
           )}
           <Select aria-label="Priority" value={filters.priority} onChange={(event) => setFilter("priority", event.target.value)} placeholder="Any priority" options={meta?.enums.Priority ?? []} />
         </div>
-        <div className="mb-3 flex gap-4 text-sm text-slate-600">
+        <div className="mb-3 flex gap-4 text-sm text-gray-600">
           <label className="flex items-center gap-1.5">
             <input type="checkbox" checked={filters.open === "true"} onChange={(event) => setFilter("open", event.target.checked ? "true" : "")} /> Open only
           </label>
@@ -76,9 +76,9 @@ export function ChangeRequestsPage() {
         ) : requests.data?.length ? (
           <Table headers={["Ref", "University · Course · Term", "Type", "Status", "SLA", "Teams", "Owner", "Updated"]}>
             {requests.data.map((request) => (
-              <tr key={request.id} className="cursor-pointer hover:bg-slate-50" onClick={() => navigate(`/requests/${request.id}`)}>
+              <tr key={request.id} className="cursor-pointer hover:bg-gray-50" onClick={() => navigate(`/requests/${request.id}`)}>
                 <Td>
-                  <Link to={`/requests/${request.id}`} className="font-medium text-indigo-600 hover:underline" onClick={(event) => event.stopPropagation()}>
+                  <Link to={`/requests/${request.id}`} className="font-medium text-blue-600 hover:underline" onClick={(event) => event.stopPropagation()}>
                     {request.reference_code}
                   </Link>
                   {request.priority === "urgent" || request.priority === "high" ? (
@@ -89,7 +89,7 @@ export function ChangeRequestsPage() {
                 </Td>
                 <Td>
                   {request.university_code} · {request.course_code} · {request.term_code}
-                  {request.target_module_or_topic && <div className="text-xs text-slate-500">{request.target_module_or_topic}</div>}
+                  {request.target_module_or_topic && <div className="text-xs text-gray-500">{request.target_module_or_topic}</div>}
                 </Td>
                 <Td>{request.request_type_display}</Td>
                 <Td>
@@ -100,7 +100,7 @@ export function ChangeRequestsPage() {
                 </Td>
                 <Td className="text-xs">{request.involved_teams.map((team) => team.name).join(", ") || "—"}</Td>
                 <Td>{request.owner?.full_name ?? "—"}</Td>
-                <Td className="text-xs text-slate-500">{formatDateTime(request.updated_at)}</Td>
+                <Td className="text-xs text-gray-500">{formatDateTime(request.updated_at)}</Td>
               </tr>
             ))}
           </Table>

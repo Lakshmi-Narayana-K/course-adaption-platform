@@ -40,7 +40,7 @@ export function RolloutsPage() {
           <Select aria-label="Term" className="w-40" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="All terms" options={(terms.data ?? []).map((item) => ({ value: item.id, label: item.code }))} />
           <Select aria-label="Status" className="w-52" value={status} onChange={(event) => setStatus(event.target.value)} placeholder="All statuses" options={meta?.enums.RolloutStatus ?? []} />
           {isCsi(user.role) && (
-            <label className="flex items-center gap-1.5 text-sm text-slate-600">
+            <label className="flex items-center gap-1.5 text-sm text-gray-600">
               <input type="checkbox" checked={mine} onChange={(event) => setMine(event.target.checked)} /> Coordinated by me
             </label>
           )}
@@ -51,10 +51,10 @@ export function RolloutsPage() {
         ) : rollouts.data?.length ? (
           <Table headers={["University", "Course", "Term", "Status", "Active version", "Open requests", "Coordinator", "Updated"]}>
             {rollouts.data.map((rollout) => (
-              <tr key={rollout.id} className="hover:bg-slate-50">
+              <tr key={rollout.id} className="hover:bg-gray-50">
                 <Td className="font-medium">{rollout.university.code}</Td>
                 <Td>
-                  <Link to={`/rollouts/${rollout.id}`} className="text-indigo-600 hover:underline">
+                  <Link to={`/rollouts/${rollout.id}`} className="text-blue-600 hover:underline">
                     {rollout.course.code} · {rollout.course.title}
                   </Link>
                 </Td>
@@ -72,7 +72,7 @@ export function RolloutsPage() {
                 </Td>
                 <Td>{rollout.open_request_count}</Td>
                 <Td>{rollout.coordinator?.full_name ?? "—"}</Td>
-                <Td className="text-xs text-slate-500">{formatDateTime(rollout.updated_at)}</Td>
+                <Td className="text-xs text-gray-500">{formatDateTime(rollout.updated_at)}</Td>
               </tr>
             ))}
           </Table>

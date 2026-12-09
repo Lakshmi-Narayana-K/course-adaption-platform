@@ -43,7 +43,7 @@ export function ChangeRequestDetailPage() {
           </span>
         }
         subtitle={
-          <Link to={`/rollouts/${data.rollout}`} className="text-indigo-600 hover:underline">
+          <Link to={`/rollouts/${data.rollout}`} className="text-blue-600 hover:underline">
             {data.university_code} · {data.course_code} {data.course_title} · {data.term_code}
           </Link>
         }
@@ -52,8 +52,8 @@ export function ChangeRequestDetailPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <Card title={data.request_type_display}>
-            {data.target_module_or_topic && <div className="mb-2 text-xs font-medium uppercase text-slate-500">{data.target_module_or_topic}</div>}
-            <p className="whitespace-pre-wrap text-sm text-slate-700">{data.description}</p>
+            {data.target_module_or_topic && <div className="mb-2 text-xs font-medium uppercase text-gray-500">{data.target_module_or_topic}</div>}
+            <p className="whitespace-pre-wrap text-sm text-gray-700">{data.description}</p>
             {isSlot && (
               <div className="mt-4 grid grid-cols-2 gap-3 rounded-md bg-amber-50 p-3 text-sm md:grid-cols-4">
                 <Metric label="Current hours" value={data.current_hours} />
@@ -63,7 +63,7 @@ export function ChangeRequestDetailPage() {
               </div>
             )}
             {data.resolution_reason && (
-              <p className="mt-3 rounded-md bg-slate-50 p-2 text-sm text-slate-600">
+              <p className="mt-3 rounded-md bg-gray-50 p-2 text-sm text-gray-600">
                 <span className="font-medium">Resolution note:</span> {data.resolution_reason}
               </p>
             )}
@@ -85,9 +85,9 @@ export function ChangeRequestDetailPage() {
         <div className="space-y-6">
           <Card title="SLA">
             <div className="space-y-2 text-sm">
-              <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+              <div className="h-2 overflow-hidden rounded-full bg-gray-100">
                 <div
-                  className={`h-full ${data.sla.status === "breached" ? "bg-rose-500" : data.sla.status === "at_risk" ? "bg-amber-500" : data.sla.status === "paused" ? "bg-slate-400" : "bg-emerald-500"}`}
+                  className={`h-full ${data.sla.status === "breached" ? "bg-rose-500" : data.sla.status === "at_risk" ? "bg-amber-500" : data.sla.status === "paused" ? "bg-gray-400" : "bg-emerald-500"}`}
                   style={{ width: `${data.sla.status === "met" ? 100 : slaUsed}%` }}
                 />
               </div>
@@ -106,7 +106,7 @@ export function ChangeRequestDetailPage() {
               <Line label="Priority" value={labelFor(meta, "Priority", data.priority)} />
               <Line label="Due date" value={formatDate(data.due_date)} />
               <div>
-                <div className="mb-1 text-slate-500">Involved teams</div>
+                <div className="mb-1 text-gray-500">Involved teams</div>
                 <div className="flex flex-wrap gap-1">
                   {data.involved_teams.map((team) => (
                     <Badge key={team.id} tone="indigo">
@@ -141,7 +141,7 @@ function Metric({ label, value }: { label: string; value: string | null }) {
   return (
     <div>
       <div className="text-xs text-amber-800">{label}</div>
-      <div className="font-semibold text-slate-800">{value ?? "—"}</div>
+      <div className="font-semibold text-gray-800">{value ?? "—"}</div>
     </div>
   );
 }
@@ -149,8 +149,8 @@ function Metric({ label, value }: { label: string; value: string | null }) {
 function Line({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex justify-between gap-3">
-      <span className="text-slate-500">{label}</span>
-      <span className="text-right text-slate-800">{value}</span>
+      <span className="text-gray-500">{label}</span>
+      <span className="text-right text-gray-800">{value}</span>
     </div>
   );
 }

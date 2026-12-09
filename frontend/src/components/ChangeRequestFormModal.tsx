@@ -139,7 +139,7 @@ export function ChangeRequestFormModal({
           </div>
         )}
         {csi && (
-          <div className="space-y-3 rounded-md border border-slate-200 p-3">
+          <div className="space-y-3 rounded-md border border-gray-200 p-3">
             <div className="grid grid-cols-2 gap-3">
               <Field label="Source">
                 <Select value={source} onChange={(event) => setSource(event.target.value)} options={choices("RequestSource")} />

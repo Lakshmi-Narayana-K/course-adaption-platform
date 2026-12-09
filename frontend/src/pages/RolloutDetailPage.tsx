@@ -81,7 +81,7 @@ export function RolloutDetailPage() {
         actions={
           <>
             <StatusPill status={data.status} label={labelFor(meta, "RolloutStatus", data.status)} />
-            <span className="text-xs text-slate-500">for {timeSince(data.status_changed_at)}</span>
+            <span className="text-xs text-gray-500">for {timeSince(data.status_changed_at)}</span>
           </>
         }
       />
@@ -114,9 +114,9 @@ export function RolloutDetailPage() {
                   Instructor feedback conflicts with the university-approved version. Resolve with stakeholders: keep the approval (back to validation) or require a syllabus change (re-approval needed).
                 </p>
               )}
-              {data.conflict_resolution_notes && <p className="text-xs text-slate-500">Last conflict resolution: {data.conflict_resolution_notes}</p>}
-              {data.skip_instructor_validation && <p className="text-xs text-slate-500">Instructor validation skipped: {data.skip_validation_reason}</p>}
-              {!data.available_actions.length && !canLogRequest && !canAttachVersion && !canValidate && <p className="text-sm text-slate-500">No actions available for your role right now.</p>}
+              {data.conflict_resolution_notes && <p className="text-xs text-gray-500">Last conflict resolution: {data.conflict_resolution_notes}</p>}
+              {data.skip_instructor_validation && <p className="text-xs text-gray-500">Instructor validation skipped: {data.skip_validation_reason}</p>}
+              {!data.available_actions.length && !canLogRequest && !canAttachVersion && !canValidate && <p className="text-sm text-gray-500">No actions available for your role right now.</p>}
             </div>
           </Card>
 
@@ -124,9 +124,9 @@ export function RolloutDetailPage() {
             {requests.data?.length ? (
               <Table headers={["Ref", "Type", "Status", "SLA", "Owner", "Updated"]}>
                 {requests.data.map((request) => (
-                  <tr key={request.id} className="hover:bg-slate-50">
+                  <tr key={request.id} className="hover:bg-gray-50">
                     <Td>
-                      <Link to={`/requests/${request.id}`} className="font-medium text-indigo-600 hover:underline">
+                      <Link to={`/requests/${request.id}`} className="font-medium text-blue-600 hover:underline">
                         {request.reference_code}
                       </Link>
                     </Td>
@@ -138,7 +138,7 @@ export function RolloutDetailPage() {
                       <SlaPill status={request.sla.status} />
                     </Td>
                     <Td>{request.owner?.full_name ?? "—"}</Td>
-                    <Td className="text-xs text-slate-500">{formatDateTime(request.updated_at)}</Td>
+                    <Td className="text-xs text-gray-500">{formatDateTime(request.updated_at)}</Td>
                   </tr>
                 ))}
               </Table>
@@ -165,7 +165,7 @@ export function RolloutDetailPage() {
                     <Td>
                       <ArtifactLink url={version.artifact_url} fileUrl={version.artifact_file_url} fileName={version.artifact_original_name} />
                     </Td>
-                    <Td className="text-xs text-slate-500">
+                    <Td className="text-xs text-gray-500">
                       {formatDateTime(version.created_at)} · {version.created_by.full_name}
                     </Td>
                   </tr>
@@ -180,16 +180,16 @@ export function RolloutDetailPage() {
             {validations.data?.length ? (
               <ul className="space-y-2 text-sm">
                 {validations.data.map((feedback) => (
-                  <li key={feedback.id} className="rounded-md border border-slate-200 p-3">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                  <li key={feedback.id} className="rounded-md border border-gray-200 p-3">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
                       <StatusPill status={feedback.outcome === "approved" ? "validated" : feedback.outcome === "changes_needed" ? "changes_needed" : "conflict_review"} label={labelFor(meta, "ValidationOutcome", feedback.outcome)} />
-                      <span className="font-medium text-slate-800">{feedback.validator.full_name}</span>
+                      <span className="font-medium text-gray-800">{feedback.validator.full_name}</span>
                       {feedback.campus_name && <span>{feedback.campus_name}</span>}
                       <span>on {feedback.version_label}</span>
                       {feedback.is_non_syllabus_fix && <Badge>Non-syllabus fix</Badge>}
                       <span>{formatDateTime(feedback.created_at)}</span>
                     </div>
-                    {feedback.notes && <p className="mt-1 text-slate-700">{feedback.notes}</p>}
+                    {feedback.notes && <p className="mt-1 text-gray-700">{feedback.notes}</p>}
                   </li>
                 ))}
               </ul>
@@ -223,15 +223,15 @@ export function RolloutDetailPage() {
             {approvals.data?.length ? (
               <ul className="space-y-2 text-sm">
                 {approvals.data.map((approval) => (
-                  <li key={approval.id} className="rounded-md border border-slate-200 p-2">
+                  <li key={approval.id} className="rounded-md border border-gray-200 p-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-medium">{approval.approval_type_display}</span>
                       <Badge tone={approval.decision === "approved" ? "emerald" : approval.decision === "pending" ? "amber" : "rose"}>{approval.decision.replace("_", " ")}</Badge>
                     </div>
-                    <div className="text-xs text-slate-500">
+                    <div className="text-xs text-gray-500">
                       {approval.approver_name} · {approval.version_label} · {formatDateTime(approval.decided_at)}
                     </div>
-                    <div className="text-xs text-slate-500">
+                    <div className="text-xs text-gray-500">
                       Recorded by {approval.recorded_by.full_name}
                       {approval.on_behalf_of && ` on behalf of ${approval.on_behalf_of}`}
                     </div>
@@ -257,8 +257,8 @@ export function RolloutDetailPage() {
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex justify-between gap-3">
-      <dt className="text-slate-500">{label}</dt>
-      <dd className="text-right text-slate-800">{value}</dd>
+      <dt className="text-gray-500">{label}</dt>
+      <dd className="text-right text-gray-800">{value}</dd>
     </div>
   );
 }
@@ -296,15 +296,15 @@ function ChecklistCard({ rollout, editable, onSaved }: { rollout: RolloutDetail;
                   onClick={() => void save({ [key]: !checked })}
                   className="flex items-center gap-2 text-left disabled:cursor-default"
                 >
-                  {checked ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <Circle className="h-4 w-4 text-slate-300" />}
-                  <span className={checked ? "text-slate-800" : "text-slate-500"}>{label}</span>
+                  {checked ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <Circle className="h-4 w-4 text-gray-300" />}
+                  <span className={checked ? "text-gray-800" : "text-gray-500"}>{label}</span>
                 </button>
               </li>
             );
           })}
         </ul>
         <div>
-          <div className="mb-1 text-xs font-semibold text-slate-600">Course links</div>
+          <div className="mb-1 text-xs font-semibold text-gray-600">Course links</div>
           {editable ? (
             <div className="space-y-2">
               {links.map((link, index) => (
@@ -326,14 +326,14 @@ function ChecklistCard({ rollout, editable, onSaved }: { rollout: RolloutDetail;
             <ul className="space-y-1 text-sm">
               {rollout.course_links_json.map((link) => (
                 <li key={link.url}>
-                  <a href={link.url} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">
+                  <a href={link.url} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">
                     {link.label || link.url}
                   </a>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-xs text-slate-400">No links yet.</p>
+            <p className="text-xs text-gray-400">No links yet.</p>
           )}
         </div>
         {rollout.status === "validated" && rollout.completion_blockers.length > 0 && (

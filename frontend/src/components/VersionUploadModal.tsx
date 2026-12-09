@@ -72,7 +72,7 @@ export function VersionUploadModal({
     <Modal open={open} title={mode === "base" ? "Upload base version" : "Attach adapted version"} onClose={onClose} wide>
       <div className="space-y-3">
         <ErrorBanner message={error} />
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-gray-500">
           Provide a link (Drive, Docs, LMS) or upload a file in any format. Published versions are immutable; changes need a new version.
         </p>
         <div className="grid grid-cols-3 gap-3">
@@ -114,12 +114,12 @@ export function VersionUploadModal({
             )}
             {openRequests.length > 0 && (
               <Field label="Resolves change requests">
-                <div className="space-y-1 rounded-md border border-slate-200 p-2">
+                <div className="space-y-1 rounded-md border border-gray-200 p-2">
                   {openRequests.map((request) => (
                     <label key={request.id} className="flex items-center gap-2 text-sm">
                       <input type="checkbox" checked={resolves.includes(request.id)} onChange={() => toggleResolve(request.id)} />
                       <span className="font-medium">{request.reference_code}</span>
-                      <span className="truncate text-slate-500">{request.description}</span>
+                      <span className="truncate text-gray-500">{request.description}</span>
                     </label>
                   ))}
                 </div>

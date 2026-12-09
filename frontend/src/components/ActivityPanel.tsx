@@ -38,7 +38,7 @@ export function ActivityPanel({ scope, universityId, rolloutId }: { scope: Scope
               key={key}
               type="button"
               onClick={() => setTab(key)}
-              className={`rounded px-2 py-1 text-sm ${tab === key ? "bg-indigo-50 text-indigo-700" : "text-slate-500 hover:bg-slate-50"}`}
+              className={`rounded-sm px-2 py-1 text-sm ${tab === key ? "bg-blue-50 text-blue-700" : "text-gray-500 hover:bg-gray-50"}`}
             >
               {key === "messages" ? "Communication" : "Audit trail"}
             </button>
@@ -74,23 +74,23 @@ export function ActivityPanel({ scope, universityId, rolloutId }: { scope: Scope
       ) : audit.data?.length ? (
         <ol className="space-y-2">
           {audit.data.map((log) => (
-            <li key={log.id} className="flex gap-3 border-l-2 border-slate-200 pl-3 text-sm">
-              <History className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+            <li key={log.id} className="flex gap-3 border-l-2 border-gray-200 pl-3 text-sm">
+              <History className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />
               <div className="min-w-0">
-                <div className="text-slate-800">
+                <div className="text-gray-800">
                   <span className="font-medium">{log.actor.full_name}</span>
-                  {log.on_behalf_of && <span className="text-slate-500"> on behalf of {log.on_behalf_of}</span>}
-                  <span className="text-slate-500"> · {log.event_type.replace("status_changed:", "").replace(/_/g, " ")}</span>
+                  {log.on_behalf_of && <span className="text-gray-500"> on behalf of {log.on_behalf_of}</span>}
+                  <span className="text-gray-500"> · {log.event_type.replace("status_changed:", "").replace(/_/g, " ")}</span>
                 </div>
                 {log.to_status && (
-                  <div className="text-xs text-slate-500">
+                  <div className="text-xs text-gray-500">
                     {log.from_status ? `${labelFor(meta, log.entity_type === "change_request" ? "ChangeRequestStatus" : "RolloutStatus", log.from_status)} → ` : ""}
                     {labelFor(meta, log.entity_type === "change_request" ? "ChangeRequestStatus" : "RolloutStatus", log.to_status)}
                     {log.duration_in_previous_status_sec !== null && ` · ${formatDuration(log.duration_in_previous_status_sec)} in previous status`}
                   </div>
                 )}
-                {typeof log.after_data.reason === "string" && <div className="text-xs text-slate-600">Reason: {log.after_data.reason}</div>}
-                <div className="text-xs text-slate-400">{formatDateTime(log.created_at)}</div>
+                {typeof log.after_data.reason === "string" && <div className="text-xs text-gray-600">Reason: {log.after_data.reason}</div>}
+                <div className="text-xs text-gray-400">{formatDateTime(log.created_at)}</div>
               </div>
             </li>
           ))}
@@ -106,10 +106,10 @@ export function ActivityPanel({ scope, universityId, rolloutId }: { scope: Scope
 function CommunicationItem({ entry }: { entry: Communication }) {
   const isLog = entry.entry_type === "interaction_log";
   return (
-    <li className={`rounded-md border p-3 text-sm ${entry.visibility === "external" ? "border-sky-200 bg-sky-50/40" : "border-slate-200"}`}>
-      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+    <li className={`rounded-md border p-3 text-sm ${entry.visibility === "external" ? "border-sky-200 bg-sky-50/40" : "border-gray-200"}`}>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
         {isLog ? <Phone className="h-3.5 w-3.5" /> : <MessageSquare className="h-3.5 w-3.5" />}
-        <span className="font-medium text-slate-800">{entry.author.full_name}</span>
+        <span className="font-medium text-gray-800">{entry.author.full_name}</span>
         {entry.on_behalf_of && <span>on behalf of {entry.on_behalf_of}</span>}
         {isLog && <Badge tone="indigo">{entry.channel}</Badge>}
         {entry.visibility === "internal" ? (
@@ -123,20 +123,20 @@ function CommunicationItem({ entry }: { entry: Communication }) {
         <span>{formatDateTime(entry.occurred_at)}</span>
       </div>
       {(entry.participants_text || entry.contacts.length > 0) && (
-        <div className="mt-1 text-xs text-slate-500">
+        <div className="mt-1 text-xs text-gray-500">
           With: {[entry.participants_text, ...entry.contacts.map((contact) => `${contact.name} (${contact.designation_display})`)].filter(Boolean).join(", ")}
         </div>
       )}
-      <p className="mt-2 whitespace-pre-wrap text-slate-700">{entry.body}</p>
+      <p className="mt-2 whitespace-pre-wrap text-gray-700">{entry.body}</p>
       {(entry.attachment_url || entry.attachment_file_url) && (
         <div className="mt-2 flex gap-3 text-xs">
           {entry.attachment_url && (
-            <a href={entry.attachment_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-indigo-600 hover:underline">
+            <a href={entry.attachment_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-blue-600 hover:underline">
               <Paperclip className="h-3 w-3" /> Link
             </a>
           )}
           {entry.attachment_file_url && (
-            <a href={entry.attachment_file_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-indigo-600 hover:underline">
+            <a href={entry.attachment_file_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-blue-600 hover:underline">
               <Paperclip className="h-3 w-3" /> {entry.attachment_name || "Attachment"}
             </a>
           )}
@@ -169,7 +169,7 @@ function Composer({ target, onPosted }: { target: Record<string, string>; onPost
   };
 
   return (
-    <div className="space-y-2 border-t border-slate-100 pt-3">
+    <div className="space-y-2 border-t border-gray-100 pt-3">
       <ErrorBanner message={error} />
       <TextArea aria-label="Message" placeholder="Write a comment…" value={body} onChange={(event) => setBody(event.target.value)} />
       <div className="flex items-center justify-between">
@@ -185,7 +185,7 @@ function Composer({ target, onPosted }: { target: Record<string, string>; onPost
             ]}
           />
         ) : (
-          <span className="text-xs text-slate-500">{isUniversity ? "Visible to the CSI team" : "Internal only"}</span>
+          <span className="text-xs text-gray-500">{isUniversity ? "Visible to the CSI team" : "Internal only"}</span>
         )}
         <Button busy={busy} disabled={!body.trim()} onClick={post}>
           Post
@@ -269,14 +269,14 @@ function InteractionModal({
           </Field>
         </div>
         <Field label="University contacts">
-          <div className="flex flex-wrap gap-3 rounded-md border border-slate-200 p-2">
+          <div className="flex flex-wrap gap-3 rounded-md border border-gray-200 p-2">
             {(contacts.data ?? []).map((contact) => (
               <label key={contact.id} className="flex items-center gap-1.5 text-sm">
                 <input type="checkbox" checked={contactIds.includes(contact.id)} onChange={() => toggle(contact.id)} />
-                {contact.name} <span className="text-xs text-slate-500">({contact.designation_display})</span>
+                {contact.name} <span className="text-xs text-gray-500">({contact.designation_display})</span>
               </label>
             ))}
-            {!contacts.data?.length && <span className="text-xs text-slate-400">No contacts on file.</span>}
+            {!contacts.data?.length && <span className="text-xs text-gray-400">No contacts on file.</span>}
           </div>
         </Field>
         <Field label="Other participants">

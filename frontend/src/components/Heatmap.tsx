@@ -5,7 +5,7 @@ import { humanize } from "../lib/format";
 import { EmptyState } from "./ui";
 
 const CELL_TONES: Record<string, string> = {
-  base_shared: "bg-slate-200 text-slate-700",
+  base_shared: "bg-gray-200 text-gray-700",
   in_review: "bg-amber-200 text-amber-900",
   adopted_as_is: "bg-sky-200 text-sky-900",
   university_approved: "bg-blue-200 text-blue-900",
@@ -27,9 +27,9 @@ export function Heatmap({ heatmap }: { heatmap: LeadershipDashboard["heatmap"] }
         <table className="text-xs" role="grid" aria-label={`Rollout heatmap for ${heatmap.term.code}`}>
           <thead>
             <tr>
-              <th className="px-2 py-1 text-left text-slate-500">University \ Course</th>
+              <th className="px-2 py-1 text-left text-gray-500">University \ Course</th>
               {heatmap.courses.map((course) => (
-                <th key={course.code} title={course.title} className="px-2 py-1 text-slate-600">
+                <th key={course.code} title={course.title} className="px-2 py-1 text-gray-600">
                   {course.code}
                 </th>
               ))}
@@ -38,7 +38,7 @@ export function Heatmap({ heatmap }: { heatmap: LeadershipDashboard["heatmap"] }
           <tbody>
             {heatmap.universities.map((university) => (
               <tr key={university.code}>
-                <th title={university.name} className="px-2 py-1 text-left font-medium text-slate-700">
+                <th title={university.name} className="px-2 py-1 text-left font-medium text-gray-700">
                   {university.code}
                 </th>
                 {heatmap.courses.map((course) => {
@@ -49,7 +49,7 @@ export function Heatmap({ heatmap }: { heatmap: LeadershipDashboard["heatmap"] }
                         <Link
                           to={`/rollouts/${cell.rollout_id}`}
                           title={`${humanize(cell.status)} · ${cell.open_requests} open requests${cell.is_deviation ? " · deviation" : ""}`}
-                          className={`flex h-14 w-28 flex-col justify-center rounded px-2 hover:ring-2 hover:ring-indigo-400 ${CELL_TONES[cell.status] ?? "bg-slate-100"}`}
+                          className={`flex h-14 w-28 flex-col justify-center rounded-sm px-2 hover:ring-2 hover:ring-blue-400 ${CELL_TONES[cell.status] ?? "bg-gray-100"}`}
                         >
                           <span className="font-medium">{humanize(cell.status)}</span>
                           <span className="opacity-80">
@@ -57,7 +57,7 @@ export function Heatmap({ heatmap }: { heatmap: LeadershipDashboard["heatmap"] }
                           </span>
                         </Link>
                       ) : (
-                        <div className="flex h-14 w-28 items-center justify-center rounded border border-dashed border-slate-200 text-slate-300">—</div>
+                        <div className="flex h-14 w-28 items-center justify-center rounded-sm border border-dashed border-gray-200 text-gray-300">—</div>
                       )}
                     </td>
                   );
@@ -69,11 +69,11 @@ export function Heatmap({ heatmap }: { heatmap: LeadershipDashboard["heatmap"] }
       </div>
       <div className="flex flex-wrap gap-2 text-xs">
         {Object.entries(CELL_TONES).map(([status, tone]) => (
-          <span key={status} className={`rounded px-1.5 py-0.5 ${tone}`}>
+          <span key={status} className={`rounded-sm px-1.5 py-0.5 ${tone}`}>
             {humanize(status)}
           </span>
         ))}
-        <span className="text-slate-500">Δ = deviation from base</span>
+        <span className="text-gray-500">Δ = deviation from base</span>
       </div>
     </div>
   );

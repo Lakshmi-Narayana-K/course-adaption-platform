@@ -77,7 +77,7 @@ export function SlotTrackerPage() {
                   <Td>
                     <Badge tone={FIT_TONE[row.fit_status]}>{FIT_LABEL[row.fit_status]}</Badge>
                   </Td>
-                  <Td className="max-w-xs text-xs text-slate-500">{row.notes || "—"}</Td>
+                  <Td className="max-w-xs text-xs text-gray-500">{row.notes || "—"}</Td>
                   <Td>
                     {isCsi(user.role) && (
                       <Button variant="ghost" onClick={() => setEditing(row)}>

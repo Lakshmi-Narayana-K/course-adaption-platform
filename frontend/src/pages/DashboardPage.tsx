@@ -29,13 +29,13 @@ export function DashboardPage() {
       <PageHeader
         title="Dashboard"
         actions={
-          <div className="flex rounded-md border border-slate-200 bg-white p-0.5">
+          <div className="flex rounded-md border border-gray-200 bg-white p-0.5">
             {available.map((key) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => setTab(key)}
-                className={`rounded px-3 py-1 text-sm ${tab === key ? "bg-indigo-600 text-white" : "text-slate-600 hover:bg-slate-50"}`}
+                className={`rounded-sm px-3 py-1 text-sm ${tab === key ? "bg-blue-600 text-white" : "text-gray-600 hover:bg-gray-50"}`}
               >
                 {key === "csi" ? "CSI Coordinator" : key === "content" ? "Content & Teams" : "Leadership"}
               </button>
@@ -68,9 +68,9 @@ function RequestTable({ rows, empty }: { rows: RequestRow[]; empty: string }) {
   return (
     <Table headers={["Ref", "University · Course", "Status", "SLA", "Owner", "Due"]}>
       {rows.map((row) => (
-        <tr key={row.id} className="hover:bg-slate-50">
+        <tr key={row.id} className="hover:bg-gray-50">
           <Td>
-            <Link to={`/requests/${row.id}`} className="font-medium text-indigo-600 hover:underline">
+            <Link to={`/requests/${row.id}`} className="font-medium text-blue-600 hover:underline">
               {row.reference_code}
             </Link>
           </Td>
@@ -84,7 +84,7 @@ function RequestTable({ rows, empty }: { rows: RequestRow[]; empty: string }) {
             <SlaPill status={row.sla_status} />
           </Td>
           <Td>{row.owner_name || "—"}</Td>
-          <Td className="text-xs text-slate-500">{formatDateTime(row.sla_due_at)}</Td>
+          <Td className="text-xs text-gray-500">{formatDateTime(row.sla_due_at)}</Td>
         </tr>
       ))}
     </Table>
@@ -220,9 +220,9 @@ function LeadershipView() {
                 const max = Math.max(...Object.values(data.pending_by_status));
                 return (
                   <div key={status} className="flex items-center gap-3 text-sm">
-                    <span className="w-44 shrink-0 text-slate-600">{labelFor(meta, "ChangeRequestStatus", status)}</span>
-                    <div className="h-3 flex-1 rounded bg-slate-100">
-                      <div className="h-3 rounded bg-indigo-500" style={{ width: `${(count / max) * 100}%` }} />
+                    <span className="w-44 shrink-0 text-gray-600">{labelFor(meta, "ChangeRequestStatus", status)}</span>
+                    <div className="h-3 flex-1 rounded-sm bg-gray-100">
+                      <div className="h-3 rounded-sm bg-blue-500" style={{ width: `${(count / max) * 100}%` }} />
                     </div>
                     <span className="w-6 text-right font-medium">{count}</span>
                   </div>
@@ -257,7 +257,7 @@ function LeadershipView() {
           </span>
         }
         actions={
-          <label className="flex items-center gap-2 text-xs text-slate-500">
+          <label className="flex items-center gap-2 text-xs text-gray-500">
             Days
             <Input aria-label="Stuck days" className="w-16" type="number" min="1" value={stuckDays} onChange={(event) => setStuckDays(event.target.value)} />
           </label>
@@ -275,7 +275,7 @@ function LeadershipView() {
                 <Td>{row.university_code}</Td>
                 <Td>{row.term_code}</Td>
                 <Td>{row.version_label}</Td>
-                <Td className="text-xs text-slate-600">{row.deviation_summary}</Td>
+                <Td className="text-xs text-gray-600">{row.deviation_summary}</Td>
               </tr>
             ))}
           </Table>
