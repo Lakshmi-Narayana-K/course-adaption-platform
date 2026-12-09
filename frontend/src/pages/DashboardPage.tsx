@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import type { ContentDashboard, CsiDashboard, LeadershipDashboard, Meta, RequestRow, SlaStatus, Term } from "../api/types";
 import { useAuth, useCurrentUser } from "../auth/AuthContext";
 import { Heatmap } from "../components/Heatmap";
+import { AreaChart } from "../components/tremor/AreaChart";
 import { BarChart } from "../components/tremor/BarChart";
 import { BarList } from "../components/tremor/BarList";
 import { DonutChart } from "../components/tremor/DonutChart";
@@ -286,6 +287,24 @@ function LeadershipView() {
           {openTotal ? <BarList data={statusBars(meta, "ChangeRequestStatus", data.pending_by_status)} valueFormatter={count} /> : <EmptyState>No open requests.</EmptyState>}
         </Card>
       </div>
+
+      <Card title="Weekly trend (last 12 weeks)">
+        <AreaChart
+          className="h-56"
+          data={data.weekly_trend.map((week) => ({
+            week: new Date(`${week.week_start}T00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" }),
+            Created: week.created,
+            Resolved: week.resolved,
+            "Resolved late": week.breached,
+          }))}
+          index="week"
+          categories={["Created", "Resolved", "Resolved late"]}
+          colors={["blue", "emerald", "red"]}
+          allowDecimals={false}
+          valueFormatter={count}
+          yAxisWidth={32}
+        />
+      </Card>
 
       <Card
         title={`University × Course heatmap${data.heatmap.term ? ` · ${data.heatmap.term.code}` : ""}`}

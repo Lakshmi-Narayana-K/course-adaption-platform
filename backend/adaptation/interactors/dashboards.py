@@ -18,6 +18,7 @@ from adaptation.interactors.common import sla_snapshot
 from adaptation.storages import scoped_queries
 
 SECONDS_PER_HOUR = 3600
+WEEKLY_TREND_WEEKS = 12
 
 
 def _request_row(change_request, snapshot) -> dict:
@@ -139,6 +140,42 @@ def _average_turnaround(change_requests) -> list[dict]:
     ]
 
 
+def _weekly_trend(change_requests, now) -> list[dict]:
+    """Requests created and resolved per Monday-starting week, oldest first."""
+    current_week = timezone.localdate(now)
+    current_week -= timedelta(days=current_week.weekday())
+    buckets = {
+        current_week - timedelta(weeks=offset): {"created": 0, "resolved": 0, "met": 0}
+        for offset in reversed(range(WEEKLY_TREND_WEEKS))
+    }
+
+    def week_of(moment):
+        day = timezone.localdate(moment)
+        return day - timedelta(days=day.weekday())
+
+    for cr in change_requests:
+        created = buckets.get(week_of(cr.created_at))
+        if created:
+            created["created"] += 1
+        if cr.status != ChangeRequestStatus.RESOLVED:
+            continue
+        resolved = buckets.get(week_of(cr.status_changed_at))
+        if resolved:
+            resolved["resolved"] += 1
+            resolved["met"] += sla_snapshot(cr, now).status == SlaStatus.MET
+    return [
+        {
+            "week_start": week,
+            "created": bucket["created"],
+            "resolved": bucket["resolved"],
+            "breached": bucket["resolved"] - bucket["met"],
+            "compliance_pct": round(100 * bucket["met"] / bucket["resolved"], 1)
+            if bucket["resolved"] else None,
+        }
+        for week, bucket in buckets.items()
+    ]
+
+
 def _term_heatmap(actor: Actor, term_id) -> dict:
     rollouts = scoped_queries.rollouts(actor)
     terms = scoped_queries.terms(actor)
@@ -192,6 +229,7 @@ def leadership_dashboard(actor: Actor, *, term_id=None, stuck_days: int | None =
         "sla_summary": _sla_summary(sla_snapshot(cr, now) for cr in open_requests),
         "sla_compliance": _sla_compliance(all_requests, now),
         "avg_turnaround_by_university": _average_turnaround(all_requests),
+        "weekly_trend": _weekly_trend(all_requests, now),
         "stuck_days": stuck_days,
         "stuck_requests": [_request_row(cr, sla_snapshot(cr, now)) for cr in stuck],
         "heatmap": _term_heatmap(actor, term_id),

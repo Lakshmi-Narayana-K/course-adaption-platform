@@ -93,6 +93,28 @@ def test_leadership_dashboard_metrics(world):
     assert {row["version_label"] for row in data["deviations"]} == {"v1.1", "v1.2"}
 
 
+@freeze_time("2026-09-02 12:00")
+def test_leadership_weekly_trend_buckets_by_week(world):
+    rollout = world.share()
+    _resolve(world, world.change_request(rollout), "v1.1")
+    late = _resolve(world, world.change_request(rollout), "v1.2")
+    world.change_request(rollout)
+    ancient = world.change_request(rollout)
+    now = timezone.now()
+    _shift(late, created_at=now - timedelta(days=8), sla_due_at=now - timedelta(days=3))
+    _shift(ancient, created_at=now - timedelta(weeks=20))
+
+    trend = world.client(world.leader).get("/api/v1/dashboards/leadership/").data["weekly_trend"]
+
+    assert len(trend) == 12
+    assert trend[0]["week_start"] == date(2026, 6, 15)
+    assert trend[-1] == {"week_start": date(2026, 8, 31), "created": 2, "resolved": 2,
+                         "breached": 1, "compliance_pct": 50.0}
+    assert trend[-2]["created"] == 1
+    assert trend[-2]["compliance_pct"] is None
+    assert sum(week["created"] for week in trend) == 3
+
+
 @freeze_time("2026-09-01")
 def test_heatmap_defaults_to_the_running_term(world):
     upcoming = Term.objects.create(program=world.program, code="T2", name="Term 2",

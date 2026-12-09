@@ -372,6 +372,7 @@ export interface LeadershipDashboard {
   sla_summary: Record<SlaStatus, number>;
   sla_compliance: { resolved: number; met: number; breached: number; compliance_pct: number | null };
   avg_turnaround_by_university: { university_code: string; resolved_count: number; avg_turnaround_hours: number }[];
+  weekly_trend: { week_start: string; created: number; resolved: number; breached: number; compliance_pct: number | null }[];
   stuck_days: number;
   stuck_requests: RequestRow[];
   heatmap: {
