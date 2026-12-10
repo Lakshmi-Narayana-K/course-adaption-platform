@@ -36,7 +36,7 @@ describe("VersionTimeline", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Show 2 older versions" }));
     const older = within(screen.getByRole("list", { name: "Older versions" }));
-    expect(older.getByText("v2")).toBeInTheDocument();
+    expect(older.getByText("AUR v2")).toBeInTheDocument();
     expect(older.getByText("Base v1")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Hide older versions" })).toHaveAttribute("aria-expanded", "true");
   });
@@ -45,7 +45,7 @@ describe("VersionTimeline", () => {
     render(<VersionTimeline versions={versions} onView={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Show 2 older versions" }));
     expect(screen.queryByText("Notes for v2")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /^v2/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^AUR v2/ }));
     expect(screen.getByText("Notes for v2")).toBeInTheDocument();
   });
 

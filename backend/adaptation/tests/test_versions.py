@@ -21,6 +21,41 @@ def test_base_and_rollout_versions_number_independently(world):
     assert world.share(world.uni_b).base_version == base_v2
 
 
+def test_rollout_flags_a_newer_base_until_a_later_version_is_uploaded(world):
+    rollout = world.share()
+    url = f"/api/v1/rollouts/{rollout.pk}/"
+    csi = world.client(world.csi)
+    assert csi.get(url).data["newer_base_version_number"] is None
+
+    course_ops.upload_base_version(world.actor(world.csi), world.course, artifact_url=gdoc("2"))
+    assert csi.get(url).data["newer_base_version_number"] == 2
+    listed = csi.get("/api/v1/rollouts/", {"course": world.course.pk}).data
+    assert listed[0]["newer_base_version_number"] == 2
+    assert world.client(world.univ_a).get(url).data["newer_base_version_number"] is None
+
+    world.version(rollout)
+    assert csi.get(url).data["newer_base_version_number"] is None
+
+
+def test_rollout_versions_carry_the_university_code(world):
+    rollout = world.share()
+    data = world.client(world.csi).get(f"/api/v1/rollouts/{rollout.pk}/").data
+    assert data["current_version"]["university_code"] is None
+    world.version(rollout)
+    data = world.client(world.csi).get(f"/api/v1/rollouts/{rollout.pk}/").data
+    assert data["current_version"]["university_code"] == world.uni_a.code
+
+
+def test_course_codes_are_stored_uppercase_without_spaces(world):
+    csi = world.actor(world.csi)
+    course = course_ops.create_course(csi, program=world.program,
+                                      data={"code": " ds 202 ", "title": "DBMS 2"})
+    assert course.code == "DS202"
+    with pytest.raises(DomainError, match="already exists"):
+        course_ops.create_course(csi, program=world.program, data={"code": "Ds202", "title": "x"})
+    assert course_ops.update_course(csi, course, {"code": "db 301"}).code == "DB301"
+
+
 def test_versions_need_a_link_or_file(world):
     with pytest.raises(DomainError, match="link or upload a file"):
         course_ops.upload_base_version(world.actor(world.csi), world.course)

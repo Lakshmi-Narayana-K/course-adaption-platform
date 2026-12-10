@@ -4,7 +4,7 @@ Out-of-scope rows are filtered out, so lookups for another university's data
 return 404 and never reveal that the record exists.
 """
 
-from django.db.models import Q, QuerySet
+from django.db.models import OuterRef, Q, QuerySet, Subquery
 
 from adaptation.constants.enums import Visibility
 from adaptation.domain.access_policy import Actor, can_view_internal
@@ -48,9 +48,15 @@ def terms(actor: Actor) -> QuerySet:
 
 
 def rollouts(actor: Actor) -> QuerySet:
+    latest_base = CourseVersion.objects.filter(
+        course_id=OuterRef("course_id"), rollout__isnull=True
+    ).order_by("-version_number")
     queryset = CourseRollout.objects.select_related(
         "university", "course", "term", "coordinator", "base_version", "current_version",
         "shared_by", "approved_by",
+    ).annotate(
+        latest_base_version_number=Subquery(latest_base.values("version_number")[:1]),
+        latest_base_created_at=Subquery(latest_base.values("created_at")[:1]),
     )
     if actor.is_university_scoped:
         return queryset.filter(university_id=actor.university_id)

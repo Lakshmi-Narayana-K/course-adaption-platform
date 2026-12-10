@@ -9,8 +9,9 @@ import { Collapse, DisclosureButton, EASE_OUT } from "../lib/motion";
 import { cx } from "../lib/tremor/cx";
 import { Button, EmptyState } from "./ui";
 
-export function versionName(version: Pick<VersionBrief, "label" | "is_base">): string {
-  return version.is_base ? `Base ${version.label}` : version.label;
+export function versionName(version: Pick<VersionBrief, "label" | "is_base" | "university_code">): string {
+  if (version.is_base) return `Base ${version.label}`;
+  return version.university_code ? `${version.university_code} ${version.label}` : version.label;
 }
 
 /** Compact version chip; hovering or focusing it previews what the version is. */

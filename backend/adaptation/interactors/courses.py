@@ -14,9 +14,21 @@ from adaptation.storages.artifact_storage import ArtifactStorageService
 COURSE_EDITABLE_FIELDS = ("code", "title", "description")
 
 
+def normalize_course_code(code: str) -> str:
+    """'ds 202' and 'DS202' are the same course; codes are stored uppercase without spaces."""
+    return "".join(code.split()).upper()
+
+
+def _normalized(data: dict) -> dict:
+    if "code" not in data:
+        return data
+    return {**data, "code": normalize_course_code(data["code"])}
+
+
 @transaction.atomic
 def create_course(actor: Actor, *, program: Program, data: dict) -> Course:
     policy.require(actor, Permission.MANAGE_COURSES)
+    data = _normalized(data)
     if Course.objects.filter(program=program, code=data["code"]).exists():
         raise DomainError(f"A course with code {data['code']} already exists.")
     return Course.objects.create(
@@ -27,6 +39,7 @@ def create_course(actor: Actor, *, program: Program, data: dict) -> Course:
 @transaction.atomic
 def update_course(actor: Actor, course: Course, data: dict) -> Course:
     policy.require(actor, Permission.MANAGE_COURSES)
+    data = _normalized(data)
     for field in COURSE_EDITABLE_FIELDS:
         if field in data:
             setattr(course, field, data[field])

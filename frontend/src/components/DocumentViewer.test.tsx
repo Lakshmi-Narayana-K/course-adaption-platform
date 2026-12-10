@@ -53,19 +53,19 @@ describe("DocumentViewer", () => {
 
   it("embeds Google Docs through their preview URL", () => {
     render(<DocumentViewer versions={versions} openId="v1" onClose={vi.fn()} />);
-    expect(screen.getByTitle("Google document v1")).toHaveAttribute("src", "https://docs.google.com/document/d/doc1/preview");
+    expect(screen.getByTitle("Google document AUR v1")).toHaveAttribute("src", "https://docs.google.com/document/d/doc1/preview");
     expect(screen.getByRole("link", { name: /Open in Google/ })).toHaveAttribute("href", versions[1].artifact_url);
   });
 
   it("compares two versions side by side", async () => {
     render(<DocumentViewer versions={versions} openId="v2" initialCompareId="v1" onClose={vi.fn()} />);
-    const left = within(screen.getByRole("region", { name: "Document v2" }));
-    const right = within(screen.getByRole("region", { name: "Document v1" }));
+    const left = within(screen.getByRole("region", { name: "Document AUR v2" }));
+    const right = within(screen.getByRole("region", { name: "Document AUR v1" }));
     expect(await left.findByText("Rendered Word content")).toBeInTheDocument();
-    expect(right.getByTitle("Google document v1")).toBeInTheDocument();
+    expect(right.getByTitle("Google document AUR v1")).toBeInTheDocument();
 
     fireEvent.change(screen.getByRole("combobox", { name: "Compare with" }), { target: { value: "" } });
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Document v1" })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Document AUR v1" })).not.toBeInTheDocument());
   });
 
   it("shows an error when the file is out of scope", async () => {

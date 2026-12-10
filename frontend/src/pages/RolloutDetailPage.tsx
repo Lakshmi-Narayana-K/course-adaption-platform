@@ -102,6 +102,15 @@ export function RolloutDetailPage() {
               )
             }
           >
+            {data.newer_base_version_number && (
+              <motion.p initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                NIAT published <span className="font-semibold">Base v{data.newer_base_version_number}</span> after this rollout's current version. If its changes apply to{" "}
+                {data.university.code}, merge them and upload a new version here.{" "}
+                <Link to={`/courses/${data.course.id}`} className="font-medium underline">
+                  View base versions
+                </Link>
+              </motion.p>
+            )}
             <VersionTimeline versions={data.versions} onView={(version) => setViewingId(version.id)} />
           </Card>
 

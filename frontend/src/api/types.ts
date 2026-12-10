@@ -97,6 +97,7 @@ export interface VersionBrief {
   id: string;
   label: string;
   is_base: boolean;
+  university_code?: string | null;
   created_at: string;
 }
 
@@ -145,6 +146,8 @@ export interface Rollout {
   status_display: string;
   status_changed_at: string;
   open_request_count: number;
+  /** Set (CSI/leadership only) when a newer NIAT base exists than this rollout has absorbed. */
+  newer_base_version_number: number | null;
   shared_at: string;
   approved_at: string | null;
   live_at: string | null;

@@ -47,13 +47,14 @@ def _available_actions(machine, status: str, actor) -> list[dict]:
     ]
 
 
-def version_brief(version: CourseVersion | None) -> dict | None:
+def version_brief(version: CourseVersion | None, university_code: str | None = None) -> dict | None:
     if version is None:
         return None
     return {
         "id": version.pk,
         "label": version.label,
         "is_base": version.is_base,
+        "university_code": None if version.is_base else university_code,
         "created_at": version.created_at,
     }
 
@@ -143,13 +144,15 @@ class RolloutListSerializer(serializers.ModelSerializer):
     current_version = serializers.SerializerMethodField()
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     open_request_count = serializers.SerializerMethodField()
+    newer_base_version_number = serializers.SerializerMethodField()
 
     class Meta:
         model = CourseRollout
         fields = [
             "id", "university", "course", "term", "coordinator", "base_version",
             "current_version", "status", "status_display", "status_changed_at",
-            "open_request_count", "shared_at", "approved_at", "live_at", "updated_at",
+            "open_request_count", "newer_base_version_number", "shared_at", "approved_at",
+            "live_at", "updated_at",
         ]
 
     def get_university(self, obj):
@@ -169,11 +172,27 @@ class RolloutListSerializer(serializers.ModelSerializer):
         return version_brief(obj.base_version)
 
     def get_current_version(self, obj):
-        return version_brief(obj.current_version)
+        return version_brief(obj.current_version, obj.university.code)
 
     def get_open_request_count(self, obj) -> int:
         annotated = getattr(obj, "open_request_count", None)
         return annotated if annotated is not None else open_change_request_count(obj)
+
+    def get_newer_base_version_number(self, obj) -> int | None:
+        """Latest base number when it's newer than the base this rollout started from and
+        was uploaded after the rollout's current version (a later upload counts as merged)."""
+        actor = self.context.get("actor")
+        if actor is None or not can_view_internal(actor):
+            return None
+        if hasattr(obj, "latest_base_version_number"):
+            number, created_at = obj.latest_base_version_number, obj.latest_base_created_at
+        else:
+            latest = (obj.course.versions.filter(rollout__isnull=True)
+                      .order_by("-version_number").first())
+            number, created_at = latest.version_number, latest.created_at
+        if number > obj.base_version.version_number and created_at > obj.current_version.created_at:
+            return number
+        return None
 
 
 class RolloutDetailSerializer(RolloutListSerializer):
@@ -237,7 +256,7 @@ class ChangeRequestSerializer(serializers.ModelSerializer):
         return user_brief(obj.created_by)
 
     def get_resolved_in_version(self, obj):
-        return version_brief(obj.resolved_in_version)
+        return version_brief(obj.resolved_in_version, obj.university.code)
 
     def get_sla(self, obj):
         snapshot = sla_snapshot(obj)

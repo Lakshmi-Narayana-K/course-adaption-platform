@@ -88,8 +88,8 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
     <Modal open={open} title={course ? "Edit course" : "New course"} onClose={onClose}>
       <div className="space-y-3">
         <ErrorBanner message={error} />
-        <Field label="Code">
-          <Input value={code} onChange={(event) => setCode(event.target.value)} />
+        <Field label="Code" hint="Saved in capitals without spaces, e.g. ds 202 becomes DS202.">
+          <Input value={code} onChange={(event) => setCode(event.target.value)} placeholder="e.g. DSA201" />
         </Field>
         <Field label="Title">
           <Input value={title} onChange={(event) => setTitle(event.target.value)} />

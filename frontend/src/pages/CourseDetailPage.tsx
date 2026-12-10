@@ -76,7 +76,10 @@ export function CourseDetailPage() {
                     <StatusPill status={rollout.status} label={rollout.status_display} />
                   </Td>
                   <Td>
-                    <VersionBadge version={rollout.current_version} />
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <VersionBadge version={rollout.current_version} />
+                      {rollout.newer_base_version_number && <Badge tone="amber">Behind Base v{rollout.newer_base_version_number}</Badge>}
+                    </span>
                   </Td>
                   <Td>{rollout.open_request_count || "—"}</Td>
                 </motion.tr>
@@ -92,7 +95,7 @@ export function CourseDetailPage() {
       <VersionUploadModal
         open={uploading}
         title={`Upload base version for ${course.data.code}`}
-        hint="Base versions are the NIAT curriculum. Rollouts already shared keep their own versions; new shares start from the latest base."
+        hint="Base versions are the NIAT curriculum. New shares start from the latest base. Rollouts already shared keep their own document and are flagged 'Behind' until CSI uploads a merged version."
         endpoint={`/courses/${courseId}/versions/`}
         onClose={() => setUploading(false)}
         onSaved={() => void Promise.all([baseVersions.reload(), course.reload()])}
