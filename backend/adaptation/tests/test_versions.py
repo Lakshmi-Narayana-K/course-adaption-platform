@@ -28,7 +28,7 @@ def test_rollout_flags_a_newer_base_until_a_later_version_is_uploaded(world):
     assert csi.get(url).data["newer_base_version_number"] is None
 
     pending = course_ops.upload_base_version(world.actor(world.csi), world.course,
-                                             artifact_url=gdoc("2"))
+                                             artifact_url=gdoc("2"), ask_csi_head=True)
     assert csi.get(url).data["newer_base_version_number"] is None
     course_ops.review_base_version(world.actor(world.head), pending, action="approve")
     assert csi.get(url).data["newer_base_version_number"] == 2

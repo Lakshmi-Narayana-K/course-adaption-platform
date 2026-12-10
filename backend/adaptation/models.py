@@ -9,6 +9,7 @@ from adaptation.constants.enums import (
     CommunicationChannel,
     CommunicationEntryType,
     ContactDesignation,
+    ContentStage,
     ReviewStatus,
     Role,
     RolloutStatus,
@@ -247,6 +248,25 @@ class CourseEditProposal(TimeStampedModel):
         return f"{self.course.code} edit ({self.status})"
 
 
+class ContentTeam(TimeStampedModel):
+    """A content team CSI hands approved rollouts to; only its members see and work on them."""
+
+    program = models.ForeignKey(Program, on_delete=models.PROTECT, related_name="content_teams")
+    name = models.CharField(max_length=120)
+    members = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True,
+                                     related_name="content_teams")
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["program", "name"], name="uniq_content_team_name")
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class CourseRollout(TimeStampedModel):
     university = models.ForeignKey(University, on_delete=models.PROTECT, related_name="rollouts")
     course = models.ForeignKey(Course, on_delete=models.PROTECT, related_name="rollouts")
@@ -264,7 +284,7 @@ class CourseRollout(TimeStampedModel):
     current_version = models.ForeignKey(
         CourseVersion, on_delete=models.PROTECT, related_name="current_rollouts"
     )
-    # The version the CSI Head last released to the university; drafts after it stay CSI-only.
+    # The version CSI last released to the university; drafts after it stay CSI-only.
     released_version = models.ForeignKey(
         CourseVersion, on_delete=models.PROTECT, null=True, blank=True,
         related_name="released_rollouts",
@@ -287,6 +307,14 @@ class CourseRollout(TimeStampedModel):
     approval_note = models.TextField(blank=True)
     approval_on_behalf_of = models.CharField(max_length=255, blank=True)
     handed_to_content_at = models.DateTimeField(null=True, blank=True)
+    content_team = models.ForeignKey(
+        ContentTeam, on_delete=models.PROTECT, null=True, blank=True, related_name="rollouts"
+    )
+    content_stage = models.CharField(max_length=30, choices=ContentStage.choices, blank=True)
+    # Where CSI tests the prepared course; the access details are stored encrypted.
+    beta_url = models.URLField(max_length=1000, blank=True)
+    beta_access_encrypted = models.TextField(blank=True)
+    ready_for_testing_at = models.DateTimeField(null=True, blank=True)
     live_at = models.DateTimeField(null=True, blank=True)
     raised_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="raised_rollouts"
@@ -422,6 +450,8 @@ class Notification(models.Model):
         AuditLog, on_delete=models.PROTECT, related_name="notifications"
     )
     title = models.CharField(max_length=255)
+    # What changed: the reason, note, edited fields or version, shown under the title.
+    detail = models.TextField(blank=True)
     rollout = models.ForeignKey(
         CourseRollout, on_delete=models.CASCADE, null=True, blank=True,
         related_name="notifications",

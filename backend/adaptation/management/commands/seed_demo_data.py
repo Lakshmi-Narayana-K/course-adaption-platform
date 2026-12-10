@@ -18,6 +18,7 @@ from adaptation.constants.enums import (
     CommunicationChannel,
     CommunicationEntryType,
     ContactDesignation,
+    ContentStage,
     Role,
     RolloutStatus,
 )
@@ -27,6 +28,7 @@ from adaptation.interactors import rollouts as rollout_ops
 from adaptation.interactors.communications import post_communication
 from adaptation.management.demo_documents import build_course_document
 from adaptation.models import (
+    ContentTeam,
     CourseRollout,
     Notification,
     Program,
@@ -61,7 +63,8 @@ WAITING_ON_RECIPIENT = (
     Q(recipient__profile__role=Role.CSI_ADMIN, rollout__status=RolloutStatus.AWAITING_CSI_HEAD)
     | Q(recipient__profile__role=Role.CSI_MEMBER, rollout__status__in=(
         RolloutStatus.CHANGES_REQUESTED_BY_CSI_HEAD, RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY,
-        RolloutStatus.APPROVED_BY_UNIVERSITY))
+        RolloutStatus.APPROVED_BY_UNIVERSITY, RolloutStatus.READY_FOR_CSI_TESTING,
+        RolloutStatus.UNIVERSITY_BETA_REVIEW))
     | Q(recipient__profile__role=Role.CONTENT_TEAM, rollout__status=RolloutStatus.WITH_CONTENT_TEAM)
     | Q(recipient__profile__role__in=UNIVERSITY_ROLES,
         rollout__status=RolloutStatus.AWAITING_UNIVERSITY_REVIEW)
@@ -149,8 +152,16 @@ class Command(BaseCommand):
         self.csi = self._user("demo_csi", "Priya", "Sharma", Role.CSI_MEMBER)
         self.csi2 = self._user("demo_csi2", "Karthik", "Rao", Role.CSI_MEMBER)
         self._user("demo_platform_admin", "Rahul", "Attuluri", Role.PLATFORM_ADMIN, staff=True)
-        self.content_actor = build_actor(
-            self._user("demo_content", "Deepa", "Menon", Role.CONTENT_TEAM))
+        deepa = self._user("demo_content", "Deepa", "Menon", Role.CONTENT_TEAM)
+        vikram = self._user("demo_content2", "Vikram", "Nair", Role.CONTENT_TEAM)
+        self.content_actor = build_actor(deepa)
+        self.content2_actor = build_actor(vikram)
+        self.python_team = ContentTeam.objects.create(program=self.program,
+                                                      name="Python & Databases Content Team")
+        self.python_team.members.add(deepa)
+        self.web_team = ContentTeam.objects.create(program=self.program,
+                                                   name="Web & DSA Content Team")
+        self.web_team.members.add(vikram)
         self.university_actors = {}
         for code, (first, last) in ACADEMIC_HEADS.items():
             user = self._user(f"demo_univ_{code.lower()}", first, last, Role.UNIVERSITY_ADMIN,
@@ -197,6 +208,7 @@ class Command(BaseCommand):
         ]
         web_v2 = course_ops.upload_base_version(
             self.csi_actor, self.courses["WEB301"], notes="Adds a deployment and CI module.",
+            ask_csi_head=True,
             artifact_file=self._document(self.courses["WEB301"], "Base v2",
                                          "NIAT base curriculum",
                                          ["Adds a deployment and CI module."],
@@ -208,16 +220,28 @@ class Command(BaseCommand):
     # Helpers
     # ------------------------------------------------------------------ #
 
-    def _raise(self, course, universities, *, actor=None):
+    def _raise(self, course, universities, *, actor=None, ask_csi_head=False):
         return rollout_ops.raise_for_approval(
             actor or self.csi_actor, course=self.courses[course], term=self.term,
             universities=[self.universities[code] for code in universities],
+            ask_csi_head=ask_csi_head,
         )
 
-    def _act(self, rollout, actor, action, reason="", on_behalf_of=""):
+    def _act(self, rollout, actor, action, reason="", **extra):
         rollout.refresh_from_db()
         return rollout_ops.transition_rollout(actor, rollout, action=action, note=reason,
-                                              on_behalf_of=on_behalf_of)
+                                              **extra)
+
+    def _beta(self, rollout, actor, note=""):
+        code = f"{rollout.course.code}-{rollout.university.code}".lower()
+        return self._act(rollout, actor, "ready_for_testing", note,
+                         beta_url=f"https://beta.learning.example.com/{code}",
+                         beta_access=f"Tester login: csi.{code}@beta.example.com / "
+                                     f"Beta#{rollout.university.code}2026")
+
+    def _stage(self, rollout, actor, stage, note=""):
+        rollout.refresh_from_db()
+        return rollout_ops.update_content_stage(actor, rollout, stage=stage, note=note)
 
     def _version(self, rollout, notes, actor=None):
         rollout.refresh_from_db()
@@ -257,13 +281,13 @@ class Command(BaseCommand):
     def _seed_rollouts(self):
         aur, mru, svu = (self.university_actors[code] for code in ("AUR", "MRU", "SVU"))
 
-        # PY101: Priya raised AUR + MRU together; both wait on the CSI Head (bulk demo).
-        py_aur, py_mru = self._raise("PY101", ["AUR", "MRU"])
+        # PY101: Priya raised AUR + MRU and asked the CSI Head first; both wait (bulk demo).
+        py_aur, py_mru = self._raise("PY101", ["AUR", "MRU"], ask_csi_head=True)
         self._comment(self.csi_actor, "Raised PY101 for AUR and MRU with the base curriculum; "
                       "no university-specific changes needed this term.", course=py_aur.course)
 
-        # DSA201 AUR: the Head asked for changes; Priya is revising.
-        dsa_aur, dsa_mru = self._raise("DSA201", ["AUR", "MRU"])
+        # DSA201 AUR: Priya asked the Head, who asked for changes; Priya is revising.
+        dsa_aur, dsa_mru = self._raise("DSA201", ["AUR", "MRU"], ask_csi_head=True)
         self._act(dsa_aur, self.head_actor, "request_changes",
                   "AUR's placement cell wants a competitive programming module. "
                   "Please add it before this goes out.")
@@ -276,11 +300,10 @@ class Command(BaseCommand):
         self._act(dsa_mru, self.head_actor, "approve_and_send")
         self._age(dsa_mru, 2)
 
-        # WEB301: AUR requested edits (SLA at risk), MRU (breached), SVU revision with the Head.
+        # WEB301: sent straight to the universities. AUR requested edits (SLA at risk), MRU
+        # (breached); Karthik asked the Head to approve SVU's revision.
         web_aur, web_mru = self._raise("WEB301", ["AUR", "MRU"])
         web_svu = self._raise("WEB301", ["SVU"], actor=self.csi2_actor)[0]
-        for rollout in (web_aur, web_mru, web_svu):
-            self._act(rollout, self.head_actor, "approve_and_send")
         self._comment(self.aur_member, "Our students haven't done Docker before. Can the "
                       "deployment module start with a containers primer?", rollout=web_aur)
         self._act(web_aur, aur, "request_edits",
@@ -295,46 +318,63 @@ class Command(BaseCommand):
         self._version(web_svu, "Splits the React module into two weeks for SVU.",
                       actor=self.csi2_actor)
         self._act(web_svu, self.csi2_actor, "submit_to_csi_head")
-        self._comment(self.csi2_actor, "React split is done, Anitha. Ready for your sign-off.",
-                      rollout=web_svu)
+        self._comment(self.csi2_actor, "React split is done, Anitha. Can you sign off before "
+                      "it goes back to SVU?", rollout=web_svu)
 
-        # DB201: AUR approved and handed to the content team; CDU approved, ready to hand over.
+        # DB201: AUR approved and with the content team (loading); CDU approved, ready to hand
+        # over.
+        cdu = self.university_actors["CDU"]
         db_aur = self._raise("DB201", ["AUR"])[0]
         db_cdu = self._raise("DB201", ["CDU"], actor=self.csi2_actor)[0]
-        for rollout in (db_aur, db_cdu):
-            self._act(rollout, self.head_actor, "approve_and_send")
         self._act(db_aur, aur, "approve", "Looks good. Approved for the odd semester.")
-        self._act(db_cdu, self.university_actors["CDU"], "approve",
-                  "Approved after the Dean's review call.")
-        self._act(db_aur, self.csi_actor, "hand_over_to_content")
-        self._comment(self.content_actor, "Slides and lab notebooks in progress; loading to "
-                      "AUR's LMS by Friday.", rollout=db_aur)
+        self._act(db_cdu, cdu, "approve", "Approved after the Dean's review call.")
+        self._act(db_aur, self.csi_actor, "hand_over_to_content",
+                  "AUR wants the SQL labs on their own LMS.", content_team=self.python_team)
+        self._stage(db_aur, self.content_actor, ContentStage.CONTENT_LOADING,
+                    "Slides and lab notebooks are done; loading to AUR's LMS by Friday.")
+
+        # DSA201 CDU: back with CSI for testing after one round of fixes.
+        dsa_cdu = self._raise("DSA201", ["CDU"], actor=self.csi2_actor)[0]
+        self._act(dsa_cdu, cdu, "approve")
+        self._act(dsa_cdu, self.csi2_actor, "hand_over_to_content", content_team=self.web_team)
+        self._beta(dsa_cdu, self.content2_actor, "All modules loaded.")
+        self._act(dsa_cdu, self.csi2_actor, "request_content_fixes",
+                  "Graph practice set 3 has no test cases; the recursion videos don't play.")
+        self._beta(dsa_cdu, self.content2_actor, "Test cases added and videos re-encoded.")
+
+        # PY101 CDU: CSI tested it and shared the beta with CDU for a final look.
+        py_cdu = self._raise("PY101", ["CDU"], actor=self.csi2_actor)[0]
+        self._act(py_cdu, cdu, "approve")
+        self._act(py_cdu, self.csi2_actor, "hand_over_to_content",
+                  content_team=self.python_team)
+        self._beta(py_cdu, self.content_actor)
+        self._act(py_cdu, self.csi2_actor, "share_beta_with_university",
+                  "Shared the beta with CDU's academic coordinator on a call.")
 
         # PY101 SVU: live after one edit round returned within SLA.
         py_svu = self._raise("PY101", ["SVU"], actor=self.csi2_actor)[0]
-        self._act(py_svu, self.head_actor, "approve_and_send")
         self._act(py_svu, svu, "request_edits", "Add a mini project on file handling.")
         self._version(py_svu, "Adds a file-handling mini project for SVU.",
                       actor=self.csi2_actor)
-        self._act(py_svu, self.csi2_actor, "submit_to_csi_head")
-        self._act(py_svu, self.head_actor, "approve_and_send")
+        self._act(py_svu, self.csi2_actor, "send_to_university")
         self._act(py_svu, svu, "approve")
-        self._act(py_svu, self.csi2_actor, "hand_over_to_content")
-        self._act(py_svu, self.content_actor, "go_live")
+        self._act(py_svu, self.csi2_actor, "hand_over_to_content",
+                  content_team=self.python_team)
+        self._beta(py_svu, self.content_actor)
+        self._act(py_svu, self.csi2_actor, "go_live", "SVU confirmed the beta on email.")
         self._age(py_svu, 10)
 
         # DSA201 SVU: live, but its edit round came back after the SLA.
         dsa_svu = self._raise("DSA201", ["SVU"], actor=self.csi2_actor)[0]
-        self._act(dsa_svu, self.head_actor, "approve_and_send")
         self._act(dsa_svu, svu, "request_edits", "Add graph algorithms practice sets.")
         self._edits_due_in(dsa_svu, -30)
         self._version(dsa_svu, "Adds graph algorithm practice sets for SVU.",
                       actor=self.csi2_actor)
-        self._act(dsa_svu, self.csi2_actor, "submit_to_csi_head")
-        self._act(dsa_svu, self.head_actor, "approve_and_send")
+        self._act(dsa_svu, self.csi2_actor, "send_to_university")
         self._act(dsa_svu, svu, "approve")
-        self._act(dsa_svu, self.csi2_actor, "hand_over_to_content")
-        self._act(dsa_svu, self.content_actor, "go_live")
+        self._act(dsa_svu, self.csi2_actor, "hand_over_to_content", content_team=self.web_team)
+        self._beta(dsa_svu, self.content2_actor)
+        self._act(dsa_svu, self.csi2_actor, "go_live")
         self._age(dsa_svu, 6)
 
         post_communication(
@@ -350,11 +390,11 @@ class Command(BaseCommand):
         py101 = self.courses["PY101"]
         modules = [("Testing with pytest", ["Unit tests", "Fixtures", "Mocking"])]
         course_ops.upload_base_version(
-            self.csi_actor, py101, notes="Adds a testing module with pytest.",
+            self.csi_actor, py101, notes="Adds a testing module with pytest.", ask_csi_head=True,
             artifact_file=self._document(py101, "Base v2", "NIAT base curriculum",
                                          ["Adds a testing module with pytest."], modules),
         )
         course_ops.update_course(self.csi2_actor, self.courses["DB201"], {
             "title": "Database Management Systems & SQL",
             "description": "Base NIAT curriculum for relational databases, SQL and indexing.",
-        })
+        }, ask_csi_head=True)

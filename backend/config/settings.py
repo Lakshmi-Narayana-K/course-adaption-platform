@@ -113,3 +113,8 @@ DEMO_LOGIN_ENABLED = _env_bool("DEMO_LOGIN_ENABLED", DEBUG)
 # ---------------- SLA ----------------
 SLA_DEFAULT_WORKING_DAYS = int(os.environ.get("SLA_DEFAULT_WORKING_DAYS", "2"))
 SLA_AT_RISK_HOURS = float(os.environ.get("SLA_AT_RISK_HOURS", "8"))
+
+# ---------------- Encryption ----------------
+# Fernet key for stored secrets such as beta test credentials. Falls back to a key derived from
+# SECRET_KEY for local development; set it explicitly in every deployed environment.
+FIELD_ENCRYPTION_KEY = os.environ.get("FIELD_ENCRYPTION_KEY", "")

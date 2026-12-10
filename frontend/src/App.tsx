@@ -23,8 +23,8 @@ export function App() {
   const canViewDashboard = Boolean(user?.permissions.includes("view_dashboard"));
   const canViewInternal = Boolean(user?.permissions.includes("view_internal"));
   const canApprove = Boolean(user?.permissions.includes("approve_outgoing"));
-  const canPublish = Boolean(user?.permissions.includes("publish_content"));
-  const home = canViewDashboard ? "/dashboard" : canPublish ? "/content" : "/rollouts";
+  const canPrepareContent = Boolean(user?.permissions.includes("prepare_content"));
+  const home = canViewDashboard ? "/dashboard" : canPrepareContent ? "/content" : "/rollouts";
 
   return (
     <MotionConfig reducedMotion="user">
@@ -44,7 +44,7 @@ export function App() {
               />
             )}
             {canApprove && <Route path="/approvals" element={<ApprovalsPage />} />}
-            {canPublish && <Route path="/content" element={<ContentQueuePage />} />}
+            {canPrepareContent && <Route path="/content" element={<ContentQueuePage />} />}
             <Route path="/rollouts" element={<RolloutsPage />} />
             <Route path="/rollouts/:rolloutId" element={<RolloutDetailPage />} />
             <Route path="/courses" element={<CoursesPage />} />

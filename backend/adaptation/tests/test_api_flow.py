@@ -14,11 +14,11 @@ def test_full_flow_through_the_api(world):
 
     course = csi.post("/api/v1/courses/", {"code": "DSA", "title": "DSA"}, format="json").data
     base = csi.post(f"/api/v1/courses/{course['id']}/versions/",
-                    {"artifact_url": gdoc("dsa-v1")}, format="json").data
+                    {"artifact_url": gdoc("dsa-v1"), "ask_csi_head": True}, format="json").data
     assert base["review_status"] == "awaiting_csi_head"
     raise_payload = {
         "course_id": course["id"], "term_id": str(world.term.pk),
-        "university_ids": [str(world.uni_a.pk), str(world.uni_b.pk)],
+        "university_ids": [str(world.uni_a.pk), str(world.uni_b.pk)], "ask_csi_head": True,
     }
     blocked = csi.post("/api/v1/rollouts/", raise_payload, format="json")
     assert blocked.status_code == 400
@@ -70,12 +70,35 @@ def test_full_flow_through_the_api(world):
     )
     approved = _transition(univ, rollout_id, "approve", reason="Committee approved")
     assert approved.data["status"] == "approved_by_university"
-    assert _transition(csi, rollout_id, "hand_over_to_content").data["status"] == (
-        "with_content_team")
+    missing_team = _transition(csi, rollout_id, "hand_over_to_content")
+    assert missing_team.data["code"] == "content_team_required"
+    handed = _transition(csi, rollout_id, "hand_over_to_content", reason="Use UA's LMS",
+                         content_team_id=str(world.team.pk))
+    assert handed.data["status"] == "with_content_team"
+    assert handed.data["content_team"]["name"] == "Python team"
+    assert handed.data["content_stage"] == "course_creation"
     assert univ.get(f"/api/v1/rollouts/{rollout_id}/").data["status"] == "approved_by_university"
-    assert _transition(head, rollout_id, "go_live").status_code == 403
+
     content = world.client(world.content)
-    assert _transition(content, rollout_id, "go_live").data["status"] == "live"
+    staged = content.post(f"/api/v1/rollouts/{rollout_id}/content-stage/",
+                          {"stage": "content_loading", "note": "Slides done"}, format="json")
+    assert staged.data["content_stage_display"] == "Content loading"
+    assert _transition(content, rollout_id, "ready_for_testing").data["code"] == (
+        "beta_url_required")
+    beta = {"beta_url": "https://beta.example.com/dsa", "beta_access": "tester / pw1"}
+    tested = _transition(content, rollout_id, "ready_for_testing", **beta)
+    assert tested.data["status"] == "ready_for_csi_testing"
+    assert tested.data["has_beta_access"] is True
+    fixes = _transition(csi, rollout_id, "request_content_fixes", reason="Lab 2 is empty")
+    assert fixes.data["content_stage"] == "fixing_issues"
+    assert fixes.data["requests"][0]["requested_by"] == "csi_team"
+    retested = _transition(content, rollout_id, "ready_for_testing", **beta)
+    assert retested.data["requests"][0]["state"] == "addressed"
+    assert _transition(csi, rollout_id, "share_beta_with_university").data["status"] == (
+        "university_beta_review")
+    assert _transition(content, rollout_id, "go_live").status_code == 403
+    live = _transition(csi, rollout_id, "go_live", reason="UA confirmed on email")
+    assert live.data["status"] == "live"
 
     events = list(AuditLog.objects.filter(rollout_id=rollout_id)
                   .values_list("event_type", flat=True))
@@ -84,6 +107,9 @@ def test_full_flow_through_the_api(world):
         "status_changed:request_edits", "comment_posted", "version_uploaded",
         "status_changed:submit_to_csi_head", "status_changed:approve_and_send",
         "status_changed:approve", "status_changed:hand_over_to_content",
+        "content_stage_updated", "status_changed:ready_for_testing",
+        "status_changed:request_content_fixes", "comment_posted",
+        "status_changed:ready_for_testing", "status_changed:share_beta_with_university",
         "status_changed:go_live",
     ]
     university_view = [entry["event_type"] for entry in univ.get(
@@ -92,6 +118,10 @@ def test_full_flow_through_the_api(world):
         "sent_to_university", "status_changed:request_edits", "comment_posted",
         "sent_to_university", "status_changed:approve", "status_changed:go_live",
     ]
+    university_detail = univ.get(f"/api/v1/rollouts/{rollout_id}/").data
+    assert [r["requested_by"] for r in university_detail["requests"]] == ["university"]
+    assert university_detail["beta_url"] is None
+    assert university_detail["content_team"] is None
 
 
 def test_invalid_actions_return_clear_errors(world):
@@ -110,10 +140,12 @@ def test_meta_exposes_enums_permissions_and_workflows(world):
     data = world.client(world.univ_a).get("/api/v1/meta/").data
     assert [s["value"] for s in data["enums"]["RolloutStatus"]] == [
         "awaiting_csi_head", "csi_head_changes_requested", "awaiting_university_review",
-        "university_edits_requested", "approved_by_university", "with_content_team", "live",
+        "university_edits_requested", "approved_by_university", "with_content_team",
+        "ready_for_csi_testing", "university_beta_review", "live",
     ]
     assert data["role_permissions"]["platform_admin"] == ["view_dashboard", "view_internal"]
     assert {t["action"] for t in data["workflows"]["rollout"]} == {
-        "approve_and_send", "request_changes", "submit_to_csi_head", "approve",
-        "request_edits", "hand_over_to_content", "go_live",
+        "approve_and_send", "request_changes", "send_to_university", "submit_to_csi_head",
+        "approve", "request_edits", "hand_over_to_content", "ready_for_testing",
+        "share_beta_with_university", "request_content_fixes", "go_live",
     }

@@ -15,30 +15,37 @@ type Scope = { rollout: string } | { course: string };
 type TimelineItem = { kind: "message"; at: string; entry: Communication } | { kind: "event"; at: string; log: AuditLog };
 
 const EVENT_TEXT: Record<string, string> = {
-  raised_for_approval: "raised this for the CSI Head's approval",
+  raised_for_approval: "asked the CSI Head to approve this before it goes out",
   sent_to_university: "sent the course to the university for review",
   version_uploaded: "uploaded a new version",
   base_version_uploaded: "uploaded a base version",
-  base_version_submitted: "uploaded a base version for the CSI Head's approval",
+  base_version_submitted: "uploaded a base version and asked the CSI Head to approve it",
   base_version_approved: "approved the base version",
   base_version_changes_requested: "requested changes on the base version",
-  course_edit_proposed: "proposed an edit to the course details",
+  course_edit_proposed: "asked the CSI Head to approve an edit to the course details",
+  course_updated: "updated the course details",
   course_edit_approved: "approved the course-details edit",
   course_edit_changes_requested: "requested changes to the course-details edit",
   base_version_applied: "applied the new base version",
   rollout_updated: "updated the rollout",
   "status_changed:approve_and_send": "approved and sent it to the university",
   "status_changed:request_changes": "requested changes",
-  "status_changed:submit_to_csi_head": "submitted the revision to the CSI Head",
+  "status_changed:submit_to_csi_head": "asked the CSI Head to approve the revision",
+  "status_changed:send_to_university": "sent the revision to the university",
   "status_changed:approve": "approved the course",
   "status_changed:request_edits": "requested edits",
   "status_changed:hand_over_to_content": "handed it over to the content team",
+  content_stage_updated: "updated the content stage",
+  "status_changed:ready_for_testing": "handed it back to CSI for testing",
+  "status_changed:request_content_fixes": "sent it back to the content team",
+  "status_changed:share_beta_with_university": "shared the beta with the university for review",
   "status_changed:go_live": "marked the rollout live",
 };
 
 const REASON_EVENTS = new Set([
   "status_changed:request_changes",
   "status_changed:request_edits",
+  "status_changed:request_content_fixes",
   "base_version_changes_requested",
   "course_edit_changes_requested",
 ]);

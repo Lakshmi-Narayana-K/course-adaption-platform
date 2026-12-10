@@ -1,6 +1,6 @@
 from collections.abc import Iterable
 
-from adaptation.constants.permissions import Permission, has_permission
+from adaptation.constants.permissions import has_permission
 from adaptation.constants.workflows import ROLLOUT_TRANSITIONS, Transition
 from adaptation.exceptions import DomainError, InvalidTransitionError, PermissionDeniedError
 
@@ -21,15 +21,14 @@ class StateMachine:
         return [
             transition
             for transition in self._transitions.values()
-            if current_state in transition.from_states
-            and has_permission(role, transition.permission)
+            if current_state in transition.from_states and self._allowed(transition, role)
         ]
 
-    def target(self, transition: Transition, role: str) -> str:
-        """The state an action lands in for this role (CSI Head skips their own approval)."""
-        if transition.approved_state and has_permission(role, Permission.APPROVE_OUTGOING):
-            return transition.approved_state
-        return transition.to_state
+    @staticmethod
+    def _allowed(transition: Transition, role: str) -> bool:
+        return has_permission(role, transition.permission) and not (
+            transition.hidden_with and has_permission(role, transition.hidden_with)
+        )
 
     def validate(self, *, entity, action: str, role: str, reason: str = "") -> Transition:
         transition = self.get(action)
@@ -38,7 +37,7 @@ class StateMachine:
                 f"'{transition.label}' is not allowed while the status is "
                 f"'{entity.get_status_display()}'."
             )
-        if not has_permission(role, transition.permission):
+        if not self._allowed(transition, role):
             raise PermissionDeniedError(f"Your role cannot perform '{transition.label}'.")
         if transition.requires_reason and not (reason or "").strip():
             raise DomainError(

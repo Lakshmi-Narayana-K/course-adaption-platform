@@ -3,6 +3,7 @@ from django.contrib import admin
 from adaptation.models import (
     AuditLog,
     CommunicationEntry,
+    ContentTeam,
     Course,
     CourseEditProposal,
     CourseRollout,
@@ -93,11 +94,21 @@ class CourseEditProposalAdmin(admin.ModelAdmin):
     readonly_fields = ("proposed_data", "previous_data")
 
 
+@admin.register(ContentTeam)
+class ContentTeamAdmin(admin.ModelAdmin):
+    list_display = ("name", "program", "is_active")
+    list_filter = ("program", "is_active")
+    search_fields = ("name",)
+    filter_horizontal = ("members",)
+
+
 @admin.register(CourseRollout)
 class CourseRolloutAdmin(admin.ModelAdmin):
-    list_display = ("university", "course", "term", "status", "coordinator", "status_changed_at")
-    list_filter = ("status", "term", "university")
+    list_display = ("university", "course", "term", "status", "coordinator", "content_team",
+                    "status_changed_at")
+    list_filter = ("status", "term", "university", "content_team")
     search_fields = ("university__code", "course__code")
+    exclude = ("beta_access_encrypted",)
 
 
 @admin.register(CommunicationEntry)

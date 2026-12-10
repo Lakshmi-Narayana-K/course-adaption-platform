@@ -49,7 +49,7 @@ def test_edit_sla_compliance_counts_returned_revisions(world):
     _due_in(late, -72)
     for rollout in (met, late):
         world.version(rollout)
-        world.act(rollout, world.head, "submit_to_csi_head")
+        world.act(rollout, world.csi, "send_to_university")
 
     data = world.client(world.csi).get("/api/v1/dashboard/").data
     assert data["edit_sla_compliance"] == {"completed": 2, "met": 1, "breached": 1,
@@ -68,7 +68,7 @@ def test_weekly_trend_buckets_by_week(world):
     with freeze_time(now):
         returned = _request_edits(world, world.send(world.uni_a))
         world.version(returned)
-        world.act(returned, world.head, "submit_to_csi_head")
+        world.act(returned, world.csi, "send_to_university")
         trend = world.client(world.platform).get("/api/v1/dashboard/").data["weekly_trend"]
 
     assert older.edits_due_at is not None
@@ -96,5 +96,6 @@ def test_seed_command_covers_every_rollout_status(db):
     call_command("seed_demo_data")
     assert set(CourseRollout.objects.values_list("status", flat=True)) == {
         "awaiting_csi_head", "csi_head_changes_requested", "awaiting_university_review",
-        "university_edits_requested", "approved_by_university", "with_content_team", "live",
+        "university_edits_requested", "approved_by_university", "with_content_team",
+        "ready_for_csi_testing", "university_beta_review", "live",
     }

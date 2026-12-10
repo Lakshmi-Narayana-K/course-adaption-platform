@@ -16,19 +16,19 @@ class Permission(models.TextChoices):
     MANAGE_CONTACTS = "manage_contacts", "Add and edit university contacts"
     VIEW_DASHBOARD = "view_dashboard", "View the dashboard"
     VIEW_INTERNAL = "view_internal", "See every university and CSI-internal steps"
-    PUBLISH_CONTENT = "publish_content", "Load the prepared course and mark it live"
+    PREPARE_CONTENT = "prepare_content", "Prepare course content and hand it back for testing"
 
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
-    Role.CSI_ADMIN: frozenset(Permission) - {Permission.REVIEW_ROLLOUT, Permission.PUBLISH_CONTENT},
+    Role.CSI_ADMIN: frozenset(Permission) - {Permission.REVIEW_ROLLOUT, Permission.PREPARE_CONTENT},
     Role.CSI_MEMBER: frozenset(Permission) - {
-        Permission.APPROVE_OUTGOING, Permission.REVIEW_ROLLOUT, Permission.PUBLISH_CONTENT,
+        Permission.APPROVE_OUTGOING, Permission.REVIEW_ROLLOUT, Permission.PREPARE_CONTENT,
     },
     Role.UNIVERSITY_ADMIN: frozenset({Permission.REVIEW_ROLLOUT, Permission.COMMENT}),
     Role.UNIVERSITY_MEMBER: frozenset({Permission.COMMENT}),
     Role.PLATFORM_ADMIN: frozenset({Permission.VIEW_DASHBOARD, Permission.VIEW_INTERNAL}),
     Role.CONTENT_TEAM: frozenset({
-        Permission.PUBLISH_CONTENT, Permission.COMMENT, Permission.VIEW_INTERNAL,
+        Permission.PREPARE_CONTENT, Permission.COMMENT, Permission.VIEW_INTERNAL,
     }),
 }
 

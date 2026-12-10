@@ -18,6 +18,8 @@ const CSI_STATUS_TABS: (RolloutStatus | "")[] = [
   "csi_head_changes_requested",
   ...STATUS_TABS.slice(1, -1),
   "with_content_team",
+  "ready_for_csi_testing",
+  "university_beta_review",
   "live",
 ];
 
@@ -44,7 +46,7 @@ export function RolloutsPage() {
         title="Rollouts"
         subtitle={
           can("view_internal")
-            ? "Each course raised for a university and semester: CSI Head approval, then university review, approval and Live."
+            ? "Each course sent to a university for a semester: university review and approval, then the content team, CSI testing and Live."
             : "Courses CSI has sent you for review this semester."
         }
       />

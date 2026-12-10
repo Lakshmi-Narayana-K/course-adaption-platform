@@ -31,14 +31,14 @@ const sameForAll = (text: string): Record<Role, string> => ({
   content_team: text,
 });
 
-/** Sidebar follows the work: a course document is uploaded, raised for the CSI Head, then reviewed by each university. */
+/** Sidebar follows the work: a course document is uploaded, sent to each university, then prepared by a content team. */
 const NAV: NavSection[] = [
   {
     title: "Overview",
     items: [
       { to: "/dashboard", label: "Dashboard", icon: Gauge, permission: "view_dashboard", hint: sameForAll("Where everything stands") },
-      { to: "/approvals", label: "Approvals", icon: Inbox, permission: "approve_outgoing", hint: sameForAll("Waiting for my approval") },
-      { to: "/content", label: "Content queue", icon: PackageCheck, permission: "publish_content", hint: sameForAll("Prepare, load and mark Live") },
+      { to: "/approvals", label: "Approvals", icon: Inbox, permission: "approve_outgoing", hint: sameForAll("What coordinators asked me") },
+      { to: "/content", label: "Content queue", icon: PackageCheck, permission: "prepare_content", hint: sameForAll("Prepare, load, hand back") },
     ],
   },
   {
@@ -50,8 +50,8 @@ const NAV: NavSection[] = [
         label: "Courses",
         icon: BookOpen,
         hint: {
-          csi_admin: "Upload, discuss, send to universities",
-          csi_member: "Upload and raise for approval",
+          csi_admin: "Monitor courses and documents",
+          csi_member: "Upload, edit, send to universities",
           university_admin: "Courses sent to you",
           university_member: "Courses sent to you",
           platform_admin: "NIAT course documents",
@@ -63,8 +63,8 @@ const NAV: NavSection[] = [
         label: "Rollouts",
         icon: Layers,
         hint: {
-          csi_admin: "Approve, hand over to content",
-          csi_member: "Revise, resubmit, hand over",
+          csi_admin: "Monitor every rollout",
+          csi_member: "Revise, hand over, test, go Live",
           university_admin: "Approve or request edits",
           university_member: "Review and comment",
           platform_admin: "Each university's progress",

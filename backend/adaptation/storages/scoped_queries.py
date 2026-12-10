@@ -9,15 +9,17 @@ from django.db.models import F, OuterRef, Q, QuerySet, Subquery
 from django.db.models.functions import Coalesce
 
 from adaptation.constants.enums import (
+    CONTENT_PHASE_STATUSES,
     CSI_HEAD_REVIEW_STATUSES,
     ReviewStatus,
-    RolloutStatus,
+    Role,
     Visibility,
 )
 from adaptation.domain.access_policy import Actor, can_view_internal
 from adaptation.models import (
     AuditLog,
     CommunicationEntry,
+    ContentTeam,
     Course,
     CourseRollout,
     CourseVersion,
@@ -28,6 +30,7 @@ from adaptation.models import (
 )
 
 HEAD_SEND_BACK_EVENTS = ("status_changed:request_changes",)
+CONTENT_PHASE_EVENTS = ("content_stage_updated",)
 
 
 def _program_filter(actor: Actor, queryset: QuerySet, path: str = "program_id") -> QuerySet:
@@ -61,6 +64,13 @@ def terms(actor: Actor) -> QuerySet:
     return _program_filter(actor, queryset)
 
 
+def content_teams(actor: Actor) -> QuerySet:
+    if actor.is_university_scoped:
+        return ContentTeam.objects.none()
+    queryset = ContentTeam.objects.filter(is_active=True).prefetch_related("members")
+    return _program_filter(actor, queryset)
+
+
 def rollouts(actor: Actor) -> QuerySet:
     latest_base = CourseVersion.objects.filter(
         course_id=OuterRef("course_id"), rollout__isnull=True,
@@ -68,7 +78,7 @@ def rollouts(actor: Actor) -> QuerySet:
     ).order_by("-version_number")
     queryset = CourseRollout.objects.select_related(
         "university", "course", "term", "coordinator", "base_version", "current_version",
-        "released_version", "raised_by", "approved_by",
+        "released_version", "raised_by", "approved_by", "content_team",
     ).annotate(
         latest_base_version_number=Subquery(latest_base.values("version_number")[:1]),
         latest_base_created_at=Subquery(
@@ -79,6 +89,8 @@ def rollouts(actor: Actor) -> QuerySet:
     if actor.is_university_scoped:
         return queryset.filter(university_id=actor.university_id,
                                sent_to_university_at__isnull=False)
+    if actor.role == Role.CONTENT_TEAM:
+        queryset = queryset.filter(content_team__members=actor.user)
     return _program_filter(actor, queryset, "course__program_id")
 
 
@@ -119,7 +131,8 @@ def audit_logs(actor: Actor) -> QuerySet:
     if actor.is_university_scoped:
         return queryset.filter(rollout__in=_released_rollouts(actor)).exclude(
             Q(to_status__in=CSI_HEAD_REVIEW_STATUSES)
-            | Q(to_status=RolloutStatus.WITH_CONTENT_TEAM)
+            | Q(to_status__in=CONTENT_PHASE_STATUSES)
+            | Q(event_type__in=CONTENT_PHASE_EVENTS)
             | Q(event_type__in=HEAD_SEND_BACK_EVENTS)
             | Q(event_type="comment_posted", after_data__visibility=Visibility.INTERNAL)
             | Q(event_type="version_uploaded")

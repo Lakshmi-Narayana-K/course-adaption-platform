@@ -11,6 +11,7 @@ from adaptation.interactors import courses as course_ops
 from adaptation.interactors import rollouts as rollout_ops
 from adaptation.management.demo_documents import build_course_document
 from adaptation.models import (
+    ContentTeam,
     Notification,
     Program,
     Term,
@@ -37,6 +38,11 @@ class World:
         self.head = self._user("head", Role.CSI_ADMIN)
         self.platform = self._user("platform", Role.PLATFORM_ADMIN)
         self.content = self._user("content", Role.CONTENT_TEAM)
+        self.content_other = self._user("content_other", Role.CONTENT_TEAM)
+        self.team = ContentTeam.objects.create(program=self.program, name="Python team")
+        self.team.members.add(self.content)
+        self.other_team = ContentTeam.objects.create(program=self.program, name="Web team")
+        self.other_team.members.add(self.content_other)
         self.univ_a = self._user("univ_a", Role.UNIVERSITY_ADMIN, university=self.uni_a)
         self.member_a = self._user("member_a", Role.UNIVERSITY_MEMBER, university=self.uni_a)
         self.univ_b = self._user("univ_b", Role.UNIVERSITY_ADMIN, university=self.uni_b)
@@ -76,28 +82,28 @@ class World:
         return client
 
     def approved_base(self, url=None, artifact_file=None):
-        """A coordinator's base upload that the CSI Head approved."""
+        """A coordinator's base upload, sent to the CSI Head, who approved it."""
         version = course_ops.upload_base_version(
             self.actor(self.csi), self.course, artifact_file=artifact_file,
-            artifact_url="" if artifact_file else url or gdoc("base"),
+            artifact_url="" if artifact_file else url or gdoc("base"), ask_csi_head=True,
         )
         return course_ops.review_base_version(self.actor(self.head), version, action="approve")
 
-    def raise_rollout(self, university=None):
-        """Coordinator raises the course for the CSI Head's approval."""
+    def raise_rollout(self, university=None, *, ask_csi_head=True):
+        """Coordinator raises the course, by default asking the CSI Head to approve first."""
         return rollout_ops.raise_for_approval(
             self.actor(self.csi), course=self.course, term=self.term,
-            universities=[university or self.uni_a],
+            universities=[university or self.uni_a], ask_csi_head=ask_csi_head,
         )[0]
 
     def send(self, university=None):
         """Raised and approved by the CSI Head: waiting on the university."""
         return self.act(self.raise_rollout(university), self.head, "approve_and_send")
 
-    def act(self, rollout, user, action, reason="", on_behalf_of=""):
+    def act(self, rollout, user, action, reason="", **extra):
         rollout.refresh_from_db()
         return rollout_ops.transition_rollout(self.actor(user), rollout, action=action,
-                                              note=reason, on_behalf_of=on_behalf_of)
+                                              note=reason, **extra)
 
     def version(self, rollout, url=None, artifact_file=None):
         return course_ops.upload_rollout_version(

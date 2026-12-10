@@ -1,12 +1,16 @@
 """Turns audit events into in-app notifications for the people who must act or should know.
 
 Audiences:
-- ``head``: every active CSI Head (things waiting for their approval, and every hand-back).
+- ``head``: every active CSI Head (what a coordinator asked them to approve, and every step
+  they monitor).
 - ``coordinator``: the rollout's CSI coordinator.
 - ``university``: the Academic Head and members of the rollout's university, once released.
 - ``course_team``: CSI Heads plus coordinators of the course's rollouts (course discussion).
-- ``content_team``: everyone on the content team (rollouts handed over to them).
+- ``content_team``: members of the content team the rollout was handed to.
 - ``proposer``: the coordinator whose base version or course edit the CSI Head reviewed.
+
+Each notification carries a ``detail`` saying what changed (reason, note, edited fields,
+version notes, team, stage or beta link). Universities only get details meant for them.
 """
 
 from dataclasses import dataclass
@@ -16,10 +20,9 @@ from django.contrib.auth import get_user_model
 from adaptation.constants.enums import (
     UNIVERSITY_ROLES,
     Role,
-    RolloutStatus,
     Visibility,
 )
-from adaptation.models import AuditLog, Notification
+from adaptation.models import AuditLog, CommunicationEntry, Notification
 
 HEAD = "head"
 COORDINATOR = "coordinator"
@@ -34,36 +37,48 @@ class Rule:
     event_type: str
     audience: str
     title: str
-    to_status: str | None = None
 
-
-REVIEW = RolloutStatus.AWAITING_UNIVERSITY_REVIEW
 
 RULES: tuple[Rule, ...] = (
     Rule("raised_for_approval", HEAD, "{rollout} is waiting for your approval"),
     Rule("sent_to_university", UNIVERSITY, "{course} is ready for your review"),
+    Rule("sent_to_university", HEAD, "{rollout} was sent to the university"),
     Rule("status_changed:approve_and_send", COORDINATOR,
          "CSI Head approved {rollout} and sent it to the university"),
     Rule("status_changed:approve_and_send", UNIVERSITY, "{course} is ready for your review"),
     Rule("status_changed:request_changes", COORDINATOR, "CSI Head requested changes on {rollout}"),
-    Rule("status_changed:submit_to_csi_head", HEAD, "{rollout} was resubmitted for your approval",
-         to_status=RolloutStatus.AWAITING_CSI_HEAD),
-    Rule("status_changed:submit_to_csi_head", COORDINATOR,
-         "CSI Head sent the revised {rollout} to the university", to_status=REVIEW),
-    Rule("status_changed:submit_to_csi_head", UNIVERSITY,
-         "The revised {course} is ready for your review", to_status=REVIEW),
+    Rule("status_changed:submit_to_csi_head", HEAD, "{rollout} is waiting for your approval"),
+    Rule("status_changed:send_to_university", UNIVERSITY,
+         "The revised {course} is ready for your review"),
+    Rule("status_changed:send_to_university", HEAD,
+         "The revised {rollout} was sent to the university"),
     Rule("status_changed:request_edits", COORDINATOR, "{university} requested edits on {course}"),
     Rule("status_changed:request_edits", HEAD, "{university} requested edits on {course}"),
-    Rule("status_changed:approve", COORDINATOR, "{university} approved {course}"),
-    Rule("status_changed:approve", HEAD, "{university} approved {course}, ready to go live"),
+    Rule("status_changed:approve", COORDINATOR,
+         "{university} approved {course}: hand it over to a content team"),
+    Rule("status_changed:approve", HEAD, "{university} approved {course}"),
     Rule("status_changed:hand_over_to_content", CONTENT_TEAM,
-         "{rollout} was handed over to you: prepare the content and load it"),
+         "{rollout} was handed over to your team"),
     Rule("status_changed:hand_over_to_content", HEAD,
          "{rollout} was handed over to the content team"),
+    Rule("content_stage_updated", COORDINATOR, "Content team update on {rollout}"),
+    Rule("content_stage_updated", HEAD, "Content team update on {rollout}"),
+    Rule("status_changed:ready_for_testing", COORDINATOR, "{rollout} is ready for your testing"),
+    Rule("status_changed:ready_for_testing", HEAD, "{rollout} is ready for CSI testing"),
+    Rule("status_changed:share_beta_with_university", HEAD,
+         "{university} is reviewing the beta of {course}"),
+    Rule("status_changed:share_beta_with_university", CONTENT_TEAM,
+         "{university} is reviewing the beta of {course}"),
+    Rule("status_changed:request_content_fixes", CONTENT_TEAM,
+         "CSI sent {rollout} back for fixes"),
+    Rule("status_changed:request_content_fixes", HEAD,
+         "{rollout} was sent back to the content team"),
     Rule("status_changed:go_live", COORDINATOR, "{rollout} is live"),
     Rule("status_changed:go_live", HEAD, "{rollout} is live"),
+    Rule("status_changed:go_live", CONTENT_TEAM, "{rollout} is live"),
     Rule("status_changed:go_live", UNIVERSITY, "{course} is live"),
     Rule("base_version_uploaded", COURSE_TEAM, "New base version for {course}"),
+    Rule("course_updated", COURSE_TEAM, "Course details of {course} were updated"),
     Rule("base_version_submitted", HEAD, "{version} of {course} is waiting for your approval"),
     Rule("base_version_approved", PROPOSER, "CSI Head approved {version} of {course}"),
     Rule("base_version_approved", COURSE_TEAM, "New base version for {course}"),
@@ -81,6 +96,10 @@ HEAD_COURSE_DECISION_EVENTS = {
     "course_edit_approved", "course_edit_changes_requested",
 }
 MESSAGE_EVENTS = {"comment_posted", "interaction_log_posted"}
+BASE_VERSION_EVENTS = {"base_version_uploaded", "base_version_submitted",
+                       "base_version_approved", "base_version_changes_requested"}
+FIELD_LABELS = {"code": "Code", "title": "Title", "description": "Description"}
+DETAIL_LIMIT = 300
 
 
 def notify_for(log: AuditLog) -> None:
@@ -95,45 +114,87 @@ def notify_for(log: AuditLog) -> None:
         return
     pending = (_message_recipients(log) if log.event_type in MESSAGE_EVENTS
                else _rule_recipients(log))
+    details = {}
     notifications = {}
-    for title, recipients in pending:
+    for title, audience, recipients in pending:
+        for_university = audience == UNIVERSITY
+        if for_university not in details:
+            details[for_university] = _detail(log, for_university=for_university)
         for recipient in recipients:
             if recipient.pk != log.actor_id:
-                notifications.setdefault(recipient.pk, title)
+                notifications.setdefault(recipient.pk, (title, details[for_university]))
     Notification.objects.bulk_create([
-        Notification(recipient_id=user_id, audit_log=log, title=title, rollout=rollout,
-                     course=course)
-        for user_id, title in notifications.items()
+        Notification(recipient_id=user_id, audit_log=log, title=title, detail=detail,
+                     rollout=rollout, course=course)
+        for user_id, (title, detail) in notifications.items()
     ])
 
 
-def _rule_recipients(log: AuditLog) -> list[tuple[str, list]]:
+def _rule_recipients(log: AuditLog) -> list[tuple[str, str, list]]:
     pending = []
     for rule in RULES:
         if rule.event_type != log.event_type:
             continue
-        if rule.to_status is not None and rule.to_status != log.to_status:
-            continue
         title = rule.title.format(**_placeholders(log))
-        pending.append((title, _audience(rule.audience, log)))
+        pending.append((title, rule.audience, _audience(rule.audience, log)))
     return pending
 
 
-def _message_recipients(log: AuditLog) -> list[tuple[str, list]]:
+def _clip(text, limit: int = DETAIL_LIMIT) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else f"{text[:limit - 1]}…"
+
+
+def _detail(log: AuditLog, *, for_university: bool) -> str:
+    """What changed, one line per fact. Universities only see the message or the released
+    version; CSI notes, internal teams and links stay internal."""
+    after = log.after_data
+    if log.event_type in MESSAGE_EVENTS:
+        entry = CommunicationEntry.objects.filter(pk=after.get("entry_id")).first()
+        return _clip(entry.body) if entry else ""
+    if for_university:
+        released = after.get("released_version")
+        return f"Version {released} is ready for you." if released else ""
+    lines = []
+    if after.get("content_team"):
+        lines.append(f"Team: {after['content_team']}")
+    if after.get("stage"):
+        lines.append(f"Stage: {after['stage']}")
+    version = after.get("version") or after.get("current_version")
+    if version and after.get("notes"):
+        prefix = "Base " if log.event_type in BASE_VERSION_EVENTS else ""
+        lines.append(f"{prefix}{version}: {_clip(after['notes'], 120)}")
+    elif after.get("released_version"):
+        lines.append(f"Sent {after['released_version']}")
+    for field, value in (after.get("changes") or {}).items():
+        previous = (log.before_data or {}).get(field, "")
+        lines.append(f"{FIELD_LABELS.get(field, field)}: "
+                     f"{_clip(previous, 60) or '(empty)'} → {_clip(value, 60) or '(empty)'}")
+    if after.get("beta_url"):
+        lines.append(f"Beta: {after['beta_url']}")
+    if after.get("note"):
+        lines.append(f"“{_clip(after['note'], 200)}”")
+    return "\n".join(lines)[:DETAIL_LIMIT * 2]
+
+
+def _message_recipients(log: AuditLog) -> list[tuple[str, str, list]]:
     """Discussions reach whoever is on the other side, and always the CSI Head."""
     author = log.actor.get_full_name() or log.actor.username
     names = _placeholders(log)
     if log.rollout is None:
-        return [(f"{author} commented on the {names['course']} discussion",
+        return [(f"{author} commented on the {names['course']} discussion", COURSE_TEAM,
                  _audience(COURSE_TEAM, log))]
     author_role = getattr(getattr(log.actor, "profile", None), "role", None)
     if author_role in UNIVERSITY_ROLES:
         title = f"{names['university']} commented on {names['course']}"
-        return [(title, _audience(COORDINATOR, log)), (title, _audience(HEAD, log))]
+        return [(title, COORDINATOR, _audience(COORDINATOR, log)),
+                (title, HEAD, _audience(HEAD, log))]
     title = f"{author} commented on {names['rollout']}"
-    pending = [(title, _audience(COORDINATOR, log)), (title, _audience(HEAD, log))]
+    pending = [(title, COORDINATOR, _audience(COORDINATOR, log)),
+               (title, HEAD, _audience(HEAD, log))]
     if log.after_data.get("visibility") == Visibility.EXTERNAL:
-        pending.append((f"CSI commented on {names['course']}", _audience(UNIVERSITY, log)))
+        pending.append((f"CSI commented on {names['course']}", UNIVERSITY,
+                        _audience(UNIVERSITY, log)))
     return pending
 
 
@@ -161,8 +222,6 @@ def _audience(audience: str, log: AuditLog) -> list:
     rollout = log.rollout
     if audience == HEAD:
         return list(users.filter(profile__role=Role.CSI_ADMIN))
-    if audience == CONTENT_TEAM:
-        return list(users.filter(profile__role=Role.CONTENT_TEAM))
     if audience == PROPOSER:
         return list(users.filter(pk=log.after_data.get("proposed_by")))
     if audience == COURSE_TEAM:
@@ -171,6 +230,10 @@ def _audience(audience: str, log: AuditLog) -> list:
                     | users.filter(pk__in=coordinator_ids))
     if rollout is None:
         return []
+    if audience == CONTENT_TEAM:
+        if rollout.content_team_id is None:
+            return []
+        return list(users.filter(content_teams=rollout.content_team_id))
     if audience == UNIVERSITY:
         if rollout.sent_to_university_at is None:
             return []

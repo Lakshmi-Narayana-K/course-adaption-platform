@@ -16,6 +16,7 @@ const STATE_TEXT: Record<RequestRound["state"], string> = {
 
 function requester(round: RequestRound, universityCode: string, internal: boolean): string {
   if (round.requested_by === "csi_head") return "CSI Head";
+  if (round.requested_by === "csi_team") return "CSI";
   return internal ? universityCode : "You";
 }
 
@@ -65,14 +66,16 @@ export function RequestBanner({ rounds, universityCode, internal, editSla }: { r
 function ActiveRequest({ round, universityCode, internal, editSla }: { round: RequestRound; universityCode: string; internal: boolean; editSla: EditSla | null }) {
   const fromUniversity = round.requested_by === "university";
   const who = requester(round, universityCode, internal);
-  const title = fromUniversity ? `${who} requested edits` : "CSI Head requested changes";
+  const title = fromUniversity ? `${who} requested edits` : round.requested_by === "csi_team" ? "CSI sent it back to the content team" : "CSI Head requested changes";
   const nextStep = fromUniversity
     ? internal
       ? round.state === "with_csi_head"
         ? "The revision is with the CSI Head. The university sees it once it's approved."
-        : "Update the document to address this, then submit the revision to the CSI Head."
+        : "Update the document to address this, then send the revision to the university (or ask the CSI Head first)."
       : "CSI is revising the document. You'll be notified when the revision is ready."
-    : "Update the document to address this, then submit it back to the CSI Head.";
+    : round.requested_by === "csi_team"
+      ? "Fix what was found in testing, then hand it back to CSI with the beta link."
+      : "Update the document to address this, then ask the CSI Head again.";
 
   return (
     <motion.section

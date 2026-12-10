@@ -11,7 +11,7 @@ export type Permission =
   | "manage_contacts"
   | "view_dashboard"
   | "view_internal"
-  | "publish_content";
+  | "prepare_content";
 
 export type RolloutStatus =
   | "awaiting_csi_head"
@@ -20,7 +20,11 @@ export type RolloutStatus =
   | "university_edits_requested"
   | "approved_by_university"
   | "with_content_team"
+  | "ready_for_csi_testing"
+  | "university_beta_review"
   | "live";
+/** What the content team is working on while a rollout is with them. */
+export type ContentStage = "course_creation" | "content_loading" | "fixing_issues";
 /** The CSI Head's review of a coordinator's base version or course edit. */
 export type ReviewStatus = "awaiting_csi_head" | "approved" | "changes_requested" | "superseded";
 export type WaitingOn = "csi_head" | "csi_team" | "university" | "content_team" | "nobody";
@@ -170,13 +174,13 @@ export interface AvailableAction {
 }
 
 /**
- * One round of changes someone asked for. A university round stays open until the CSI Head
- * releases a revision ("with_csi_head" while the Head reviews it); a CSI Head round until the
- * coordinator resubmits.
+ * One round of changes someone asked for. A university round stays open until CSI sends a
+ * revision ("with_csi_head" while the Head reviews it); a CSI Head round until the coordinator
+ * resubmits; a CSI round to the content team until they hand back for testing.
  */
 export interface RequestRound {
   id: string;
-  requested_by: "university" | "csi_head";
+  requested_by: "university" | "csi_head" | "csi_team";
   requested_by_user: UserBrief;
   requested_at: string;
   reason: string;
@@ -206,10 +210,20 @@ export interface Rollout {
   raised_at: string;
   sent_to_university_at: string | null;
   approved_at: string | null;
-  /** When CSI handed the approved course to the content team (internal roles only). */
+  /** Content phase, internal roles only (null for universities). */
   handed_to_content_at: string | null;
+  content_team: { id: string; name: string } | null;
+  content_stage: ContentStage | "" | null;
+  content_stage_display: string | null;
+  ready_for_testing_at: string | null;
   live_at: string | null;
   updated_at: string;
+}
+
+export interface ContentTeam {
+  id: string;
+  name: string;
+  members: UserBrief[];
 }
 
 export interface RolloutDetail extends Rollout {
@@ -223,6 +237,10 @@ export interface RolloutDetail extends Rollout {
   versions: CourseVersion[];
   /** Newest first. */
   requests: RequestRound[];
+  /** Where CSI tests the prepared course; the access details are revealed on request. */
+  beta_url: string | null;
+  has_beta_access: boolean | null;
+  can_reveal_beta_access: boolean | null;
 }
 
 export interface EditSla {
@@ -308,6 +326,8 @@ export interface Dashboard {
 export interface Notification {
   id: string;
   title: string;
+  /** What changed: reason, note, edited fields, version notes, team, stage or beta link. */
+  detail: string;
   actor: UserBrief;
   rollout: string | null;
   course: string | null;

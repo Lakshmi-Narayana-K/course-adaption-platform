@@ -17,6 +17,7 @@ from adaptation.interactors.courses import approved_base_versions
 from adaptation.models import (
     AuditLog,
     CommunicationEntry,
+    ContentTeam,
     Course,
     CourseEditProposal,
     CourseRollout,
@@ -30,7 +31,12 @@ from adaptation.models import (
 # A Head approval reaches the university simply as "CSI sent it for your review".
 HEAD_APPROVAL_EVENTS_AS_SEEN_BY_UNIVERSITY = {
     "status_changed:approve_and_send": "sent_to_university",
-    "status_changed:submit_to_csi_head": "sent_to_university",
+    "status_changed:send_to_university": "sent_to_university",
+}
+REQUESTED_BY = {
+    "request_edits": "university",
+    "request_changes": "csi_head",
+    "request_content_fixes": "csi_team",
 }
 
 
@@ -57,13 +63,11 @@ def _available_actions(machine, status: str, actor) -> list[dict]:
         return []
     actions = []
     for transition in machine.available(status, actor.role):
-        target = machine.target(transition, actor.role)
         actions.append({
             "action": transition.action,
             "label": transition.label,
-            "to_state": target,
+            "to_state": transition.to_state,
             "requires_reason": transition.requires_reason,
-            "needs_head_approval": transition.approved_state not in (None, target),
         })
     return actions
 
@@ -211,6 +215,24 @@ class CourseVersionSerializer(serializers.ModelSerializer):
         return user_brief(obj.created_by)
 
 
+class ContentTeamSerializer(serializers.ModelSerializer):
+    members = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ContentTeam
+        fields = ["id", "name", "members"]
+
+    def get_members(self, obj) -> list[dict]:
+        return [user_brief(user) for user in obj.members.all()]
+
+
+# Internal content-phase fields a university never receives.
+CONTENT_FIELDS_HIDDEN_FROM_UNIVERSITY = (
+    "handed_to_content_at", "content_team", "content_stage", "content_stage_display",
+    "ready_for_testing_at", "beta_url", "has_beta_access", "can_reveal_beta_access",
+)
+
+
 class RolloutListSerializer(serializers.ModelSerializer):
     university = serializers.SerializerMethodField()
     course = serializers.SerializerMethodField()
@@ -222,6 +244,9 @@ class RolloutListSerializer(serializers.ModelSerializer):
     waiting_on = serializers.SerializerMethodField()
     edit_sla = serializers.SerializerMethodField()
     newer_base_version_number = serializers.SerializerMethodField()
+    content_team = serializers.SerializerMethodField()
+    content_stage_display = serializers.CharField(source="get_content_stage_display",
+                                                  read_only=True)
 
     class Meta:
         model = CourseRollout
@@ -229,9 +254,14 @@ class RolloutListSerializer(serializers.ModelSerializer):
             "id", "university", "course", "term", "coordinator", "base_version",
             "current_version", "status", "status_display", "status_changed_at", "waiting_on",
             "edit_sla", "edits_requested_at", "newer_base_version_number", "raised_at",
-            "sent_to_university_at", "approved_at", "handed_to_content_at", "live_at",
+            "sent_to_university_at", "approved_at", "handed_to_content_at", "content_team",
+            "content_stage", "content_stage_display", "ready_for_testing_at", "live_at",
             "updated_at",
         ]
+
+    def get_content_team(self, obj):
+        team = obj.content_team
+        return {"id": team.pk, "name": team.name} if team else None
 
     def get_university(self, obj):
         return {"id": obj.university_id, "code": obj.university.code,
@@ -263,7 +293,9 @@ class RolloutListSerializer(serializers.ModelSerializer):
         if _is_university(self.context):
             data["current_version"] = version_brief(instance.released_version,
                                                     instance.university.code)
-            data["handed_to_content_at"] = None
+            for field in CONTENT_FIELDS_HIDDEN_FROM_UNIVERSITY:
+                if field in data:
+                    data[field] = None
             masked = STATUS_AS_SEEN_BY_UNIVERSITY.get(instance.status)
             if masked is not None:
                 data.update(status=masked, status_display=masked.label,
@@ -296,29 +328,45 @@ class RolloutDetailSerializer(RolloutListSerializer):
     available_actions = serializers.SerializerMethodField()
     versions = serializers.SerializerMethodField()
     requests = serializers.SerializerMethodField()
+    has_beta_access = serializers.SerializerMethodField()
+    can_reveal_beta_access = serializers.SerializerMethodField()
 
     class Meta(RolloutListSerializer.Meta):
         fields = RolloutListSerializer.Meta.fields + [
             "approved_by", "approval_note", "approval_on_behalf_of", "raised_by",
-            "released_version", "available_actions", "versions", "requests",
+            "released_version", "available_actions", "versions", "requests", "beta_url",
+            "has_beta_access", "can_reveal_beta_access",
         ]
+
+    def get_has_beta_access(self, obj) -> bool:
+        return bool(obj.beta_access_encrypted)
+
+    def get_can_reveal_beta_access(self, obj) -> bool:
+        actor = self.context.get("actor")
+        if actor is None or not obj.beta_access_encrypted:
+            return False
+        return obj.coordinator_id == actor.user.pk or (
+            obj.content_team_id is not None
+            and obj.content_team.members.filter(pk=actor.user.pk).exists()
+        )
 
     def get_requests(self, obj) -> list[dict]:
         """Every round of changes asked for, newest first.
 
-        A university round stays open until the CSI Head releases a revision; a CSI Head round
-        until the coordinator resubmits. Universities see only their own rounds, and a revision
-        waiting for the Head still counts as open for them.
+        A university round stays open until CSI sends a revision; a CSI Head round until the
+        coordinator resubmits; a CSI round to the content team until they hand back for
+        testing. Universities see only their own rounds, and a revision waiting for the Head
+        still counts as open for them.
         """
         logs = (AuditLog.objects.filter(rollout=obj, event_type__startswith="status_changed:")
                 .select_related("actor__profile").order_by("created_at"))
         rounds = []
         for log in logs:
             action = log.event_type.split(":", 1)[1]
-            if action in ("request_edits", "request_changes"):
+            if action in REQUESTED_BY:
                 rounds.append({
                     "id": str(log.pk),
-                    "requested_by": "university" if action == "request_edits" else "csi_head",
+                    "requested_by": REQUESTED_BY[action],
                     "requested_by_user": user_brief(log.actor),
                     "requested_at": log.created_at,
                     "reason": log.after_data.get("note", ""),
@@ -330,6 +378,10 @@ class RolloutDetailSerializer(RolloutListSerializer):
                 continue
             for round_ in rounds:
                 if round_["state"] == "addressed":
+                    continue
+                if round_["requested_by"] == "csi_team":
+                    if log.to_status == RolloutStatus.READY_FOR_CSI_TESTING:
+                        round_.update(state="addressed", addressed_at=log.created_at)
                     continue
                 if log.to_status == RolloutStatus.AWAITING_UNIVERSITY_REVIEW:
                     round_.update(state="addressed", addressed_at=log.created_at,
@@ -437,6 +489,7 @@ class AuditLogSerializer(serializers.Serializer):
 class NotificationSerializer(serializers.Serializer):
     id = serializers.UUIDField()
     title = serializers.CharField()
+    detail = serializers.CharField()
     actor = serializers.SerializerMethodField()
     rollout = serializers.UUIDField(source="rollout_id")
     course = serializers.UUIDField(source="course_id")

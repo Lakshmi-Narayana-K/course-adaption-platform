@@ -18,14 +18,13 @@ const BULK_ACTIONS: AvailableAction[] = [
 ];
 
 /**
- * The CSI Head's queue: coordinators' base versions and course edits, courses raised for
- * universities (grouped so a whole course can be approved at once), and rollouts ready to hand over to the content team.
+ * The CSI Head's queue: only what coordinators asked the Head to approve (base versions,
+ * course edits, and rollouts grouped by course so a whole course can be approved at once).
  */
 export function ApprovalsPage() {
   const courseChanges = useApi(() => api.get<Course[]>("/courses/", { pending_review: 1 }), []);
   const [viewing, setViewing] = useState<CourseVersion | null>(null);
   const waiting = useApi(() => api.get<Rollout[]>("/rollouts/", { status: "awaiting_csi_head" }), []);
-  const ready = useApi(() => api.get<Rollout[]>("/rollouts/", { status: "approved_by_university" }), []);
 
   const byCourse = new Map<string, Rollout[]>();
   for (const rollout of waiting.data ?? []) byCourse.set(rollout.course.id, [...(byCourse.get(rollout.course.id) ?? []), rollout]);
@@ -39,9 +38,9 @@ export function ApprovalsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Waiting for my approval"
-        subtitle="Nothing reaches a university, and no coordinator's base version or course edit takes effect, until you approve it."
+        subtitle="Coordinators act on their own; these are the items they asked you to approve. Each one waits for your decision."
       />
-      <ErrorBanner message={courseChanges.error ?? waiting.error ?? ready.error} />
+      <ErrorBanner message={courseChanges.error ?? waiting.error} />
 
       {courseChanges.data && courseChanges.data.length > 0 && (
         <Card title={`Course changes by coordinators (${courseChanges.data.length})`}>
@@ -86,9 +85,6 @@ export function ApprovalsPage() {
         </Card>
       )}
 
-      <Card title={`Approved by the university, ready to hand over to the content team (${ready.data?.length ?? 0})`}>
-        {ready.loading && !ready.data ? <Spinner /> : ready.data?.length ? <RolloutRows rollouts={ready.data} /> : <EmptyState>No approved rollouts waiting to be handed over.</EmptyState>}
-      </Card>
       <DocumentViewer versions={viewing ? [viewing] : []} openId={viewing?.id ?? null} onClose={() => setViewing(null)} />
     </div>
   );

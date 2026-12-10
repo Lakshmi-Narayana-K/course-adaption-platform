@@ -34,6 +34,23 @@ def test_coordinator_raises_for_the_csi_head_who_sends_it_on(world):
     assert _unread_titles(world.member_a) == ["PY101 Python is ready for your review"]
 
 
+def test_coordinators_send_straight_to_the_university_and_the_head_follows(world):
+    rollout = world.raise_rollout(ask_csi_head=False)
+    assert rollout.status == RolloutStatus.AWAITING_UNIVERSITY_REVIEW
+    assert rollout.released_version == world.base
+    assert _unread_titles(world.head) == ["PY101 for UA (T1) was sent to the university"]
+    assert _unread_titles(world.univ_a) == ["PY101 Python is ready for your review"]
+
+    rollout = world.act(rollout, world.univ_a, "request_edits", "Shorter labs")
+    world.version(rollout)
+    rollout = world.act(rollout, world.csi, "send_to_university")
+    assert rollout.status == RolloutStatus.AWAITING_UNIVERSITY_REVIEW
+    assert rollout.released_version.label == "v1"
+    assert "The revised PY101 Python is ready for your review" in _unread_titles(world.univ_a)
+    assert "The revised PY101 for UA (T1) was sent to the university" in _unread_titles(
+        world.head)
+
+
 def test_the_heads_own_rollouts_go_straight_to_the_university(world):
     rollout = rollout_ops.raise_for_approval(world.actor(world.head), course=world.course,
                                              term=world.term, universities=[world.uni_a])[0]
@@ -85,10 +102,14 @@ def test_university_edits_go_back_through_the_csi_head(world):
     assert released.after_data["edit_sla_met"] is True
 
 
-def test_a_heads_revision_is_sent_without_a_second_approval(world):
+def test_the_head_sends_revisions_and_is_never_asked_by_themselves(world):
     rollout = world.act(world.send(), world.univ_a, "request_edits", "Shorter module 3")
     world.version(rollout)
-    rollout = world.act(rollout, world.head, "submit_to_csi_head")
+    with pytest.raises(PermissionDeniedError):
+        world.act(rollout, world.head, "submit_to_csi_head")
+    detail = world.client(world.head).get(f"/api/v1/rollouts/{rollout.pk}/").data
+    assert [a["action"] for a in detail["available_actions"]] == ["send_to_university"]
+    rollout = world.act(rollout, world.head, "send_to_university")
     assert rollout.status == RolloutStatus.AWAITING_UNIVERSITY_REVIEW
     assert rollout.released_version.label == "v1"
 
@@ -127,7 +148,7 @@ def test_a_new_base_applies_to_rollouts_still_in_their_first_head_review(world):
     world.version(adapted)
     sent = world.send(world.uni_c)
     base_v2 = course_ops.upload_base_version(world.actor(world.csi), world.course,
-                                             artifact_url=gdoc("base-v2"))
+                                             artifact_url=gdoc("base-v2"), ask_csi_head=True)
     untouched.refresh_from_db()
     assert untouched.current_version == world.base
     course_ops.review_base_version(world.actor(world.head), base_v2, action="approve")

@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { Course } from "../api/types";
 import { useCan } from "../auth/AuthContext";
+import { AskHeadToggle } from "../components/AskHeadToggle";
 import { VersionBadge } from "../components/VersionTimeline";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Field, Input, Modal, PageHeader, Spinner, Table, Td, TextArea } from "../components/ui";
 import { staggerIn } from "../lib/motion";
@@ -68,8 +69,7 @@ export function CoursesPage() {
 }
 
 export function CourseFormModal({ open, onClose, onSaved, course }: { open: boolean; onClose: () => void; onSaved: () => void; course?: Course }) {
-  const can = useCan();
-  const needsApproval = Boolean(course) && !can("approve_outgoing");
+  const [askHead, setAskHead] = useState(false);
   const [code, setCode] = useState(course?.code ?? "");
   const [title, setTitle] = useState(course?.title ?? "");
   const [description, setDescription] = useState(course?.description ?? "");
@@ -79,7 +79,7 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
   const save = async () => {
     setBusy(true);
     setError(null);
-    const payload = { code, title, description };
+    const payload = { code, title, description, ...(course && { ask_csi_head: askHead }) };
     try {
       if (course) await api.patch(`/courses/${course.id}/`, payload);
       else await api.post("/courses/", payload);
@@ -96,7 +96,6 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
     <Modal open={open} title={course ? "Edit course" : "New course"} onClose={onClose}>
       <div className="space-y-3">
         <ErrorBanner message={error} />
-        {needsApproval && <p className="rounded-md bg-violet-50 px-3 py-2 text-sm text-violet-800">Your changes go to the CSI Head for approval. The course keeps its current details until then.</p>}
         <Field label="Code" hint="Saved in capitals without spaces, e.g. ds 202 becomes DS202.">
           <Input value={code} onChange={(event) => setCode(event.target.value)} placeholder="e.g. DSA201" />
         </Field>
@@ -106,12 +105,13 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
         <Field label="Description">
           <TextArea value={description} onChange={(event) => setDescription(event.target.value)} />
         </Field>
+        {course && <AskHeadToggle checked={askHead} onChange={setAskHead} hint="The course keeps its current details until the Head approves." />}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
           <Button busy={busy} disabled={!code || !title} onClick={save}>
-            {needsApproval ? "Send for approval" : "Save"}
+            {askHead ? "Send for approval" : "Save"}
           </Button>
         </div>
       </div>

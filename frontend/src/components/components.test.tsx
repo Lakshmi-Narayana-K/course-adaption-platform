@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { vi } from "vitest";
+import { afterEach, vi } from "vitest";
 
 import type { Permission } from "../api/types";
 import { TransitionActions } from "./TransitionActions";
@@ -27,9 +27,11 @@ describe("pills", () => {
 });
 
 describe("TransitionActions", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   const actions = [
     { action: "request_edits", label: "Request Edits", to_state: "university_edits_requested", requires_reason: true },
-    { action: "submit_to_csi_head", label: "Submit to CSI Head", to_state: "awaiting_csi_head", requires_reason: false },
+    { action: "submit_to_csi_head", label: "Ask CSI Head to approve", to_state: "awaiting_csi_head", requires_reason: false },
   ];
 
   it("requires a reason when the action needs one", async () => {
@@ -45,14 +47,14 @@ describe("TransitionActions", () => {
 
   it("tells a coordinator the revision waits for the CSI Head", () => {
     render(<TransitionActions actions={actions} onSubmit={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Submit to CSI Head" }));
-    expect(screen.getByText(/The CSI Head reviews this revision/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ask CSI Head to approve" }));
+    expect(screen.getByText(/The rollout waits for the CSI Head/)).toBeInTheDocument();
   });
 
   it("shows backend errors inside the dialog", async () => {
-    const onSubmit = vi.fn().mockRejectedValue(new Error("Action 'Submit to CSI Head' is not allowed."));
+    const onSubmit = vi.fn().mockRejectedValue(new Error("Action 'Ask CSI Head to approve' is not allowed."));
     render(<TransitionActions actions={actions} onSubmit={onSubmit} />);
-    fireEvent.click(screen.getByRole("button", { name: "Submit to CSI Head" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask CSI Head to approve" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("not allowed");
   });
@@ -60,9 +62,35 @@ describe("TransitionActions", () => {
   it("skips the CSI Head note for the Head", () => {
     permissions = ["approve_outgoing", "manage_courses"];
     render(<TransitionActions actions={actions} onSubmit={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Submit to CSI Head" }));
-    expect(screen.queryByText(/The CSI Head reviews this revision/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ask CSI Head to approve" }));
+    expect(screen.queryByText(/The rollout waits for the CSI Head/)).not.toBeInTheDocument();
     permissions = ["manage_courses"];
+  });
+
+  it("requires a content team before handing over", async () => {
+    const team = { id: "t1", name: "Python team", members: [{ id: 5, username: "demo_content", full_name: "Deepa Rao", email: "", role: "content_team" }] };
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve([team]) })));
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<TransitionActions actions={[{ action: "hand_over_to_content", label: "Hand over to content team", to_state: "with_content_team", requires_reason: false }]} onSubmit={onSubmit} />);
+    fireEvent.click(screen.getByRole("button", { name: "Hand over to content team" }));
+    const confirm = screen.getByRole("button", { name: "Confirm" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(await screen.findByLabelText("Content team"), { target: { value: "t1" } });
+    expect(screen.getByText("Members: Deepa Rao")).toBeInTheDocument();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ action: "hand_over_to_content", content_team_id: "t1" })));
+  });
+
+  it("requires a beta link before handing back for testing", async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<TransitionActions actions={[{ action: "ready_for_testing", label: "Hand back to CSI for testing", to_state: "ready_for_csi_testing", requires_reason: false }]} onSubmit={onSubmit} />);
+    fireEvent.click(screen.getByRole("button", { name: "Hand back to CSI for testing" }));
+    const confirm = screen.getByRole("button", { name: "Confirm" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Beta link"), { target: { value: "https://beta.example.com" } });
+    fireEvent.change(screen.getByLabelText("Test access"), { target: { value: "user: tester" } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ beta_url: "https://beta.example.com", beta_access: "user: tester" })));
   });
 
   it("renders nothing when no actions are available", () => {

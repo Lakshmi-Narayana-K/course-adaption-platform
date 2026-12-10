@@ -11,6 +11,8 @@ const CELLS: Record<RolloutStatus, { label: string; tone: string }> = {
   university_edits_requested: { label: "Edits requested", tone: "bg-amber-200 text-amber-900" },
   approved_by_university: { label: "Approved", tone: "bg-blue-200 text-blue-900" },
   with_content_team: { label: "Content team", tone: "bg-lime-200 text-lime-900" },
+  ready_for_csi_testing: { label: "CSI testing", tone: "bg-fuchsia-200 text-fuchsia-900" },
+  university_beta_review: { label: "Beta review", tone: "bg-cyan-100 text-cyan-900" },
   live: { label: "Live", tone: "bg-emerald-300 text-emerald-900" },
 };
 

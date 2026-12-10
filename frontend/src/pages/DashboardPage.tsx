@@ -31,9 +31,11 @@ const ROLLOUT_ORDER: RolloutStatus[] = [
   "university_edits_requested",
   "approved_by_university",
   "with_content_team",
+  "ready_for_csi_testing",
+  "university_beta_review",
   "live",
 ];
-const STATUS_COLORS: AvailableChartColorsKeys[] = ["violet", "amber", "cyan", "pink", "blue", "lime", "emerald"];
+const STATUS_COLORS: AvailableChartColorsKeys[] = ["violet", "amber", "cyan", "pink", "blue", "lime", "fuchsia", "gray", "emerald"];
 
 const count = (value: number) => value.toLocaleString();
 
@@ -58,10 +60,10 @@ export default function DashboardPage() {
       <PageHeader title="Dashboard" subtitle="Where every course rollout stands and who it is waiting on." />
       <div className="grid gap-3 md:grid-cols-4">
         <FadeIn>
-          <Stat label="Waiting on the CSI Head" value={data.waiting_on.csi_head ?? 0} tone="indigo" hint="New raises and revisions" />
+          <Stat label="Waiting on the CSI Head" value={data.waiting_on.csi_head ?? 0} tone="indigo" hint="Only what coordinators asked the Head to approve" />
         </FadeIn>
         <FadeIn delay={0.05}>
-          <Stat label="Waiting on CSI coordinators" value={data.waiting_on.csi_team ?? 0} tone="amber" hint={`${data.open_edit_requests} university edit requests open · ${data.rollouts_by_status.approved_by_university ?? 0} ready to hand over`} />
+          <Stat label="Waiting on CSI coordinators" value={data.waiting_on.csi_team ?? 0} tone="amber" hint={`${data.open_edit_requests} university edit requests open · ${data.rollouts_by_status.approved_by_university ?? 0} to hand over · ${data.rollouts_by_status.ready_for_csi_testing ?? 0} to test`} />
         </FadeIn>
         <FadeIn delay={0.1}>
           <Card>

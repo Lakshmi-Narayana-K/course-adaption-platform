@@ -14,9 +14,19 @@ def _unread_titles(user):
                   .values_list("title", flat=True))
 
 
-def test_a_coordinators_base_version_waits_for_the_csi_head(world):
+def test_a_coordinators_base_version_applies_at_once_unless_they_ask_the_head(world):
+    version = course_ops.upload_base_version(world.actor(world.csi), world.course,
+                                             artifact_url=gdoc("base-v2"), notes="Adds pytest")
+    assert version.review_status == ReviewStatus.APPROVED
+    notification = Notification.objects.get(recipient=world.head)
+    assert notification.title == "New base version for PY101 Python"
+    assert notification.detail == "Base v2: Adds pytest"
+    assert world.raise_rollout().base_version == version
+
+
+def test_a_coordinators_base_version_waits_for_the_csi_head_when_asked(world):
     pending = course_ops.upload_base_version(world.actor(world.csi), world.course,
-                                             artifact_url=gdoc("base-v2"))
+                                             artifact_url=gdoc("base-v2"), ask_csi_head=True)
     assert pending.review_status == ReviewStatus.AWAITING_CSI_HEAD
     assert "Base v2 of PY101 Python is waiting for your approval" in _unread_titles(world.head)
     course = world.client(world.csi).get(f"/api/v1/courses/{world.course.pk}/").data
@@ -34,7 +44,7 @@ def test_a_coordinators_base_version_waits_for_the_csi_head(world):
 
 def test_the_head_sends_a_base_version_back_and_the_next_upload_replaces_it(world):
     first = course_ops.upload_base_version(world.actor(world.csi), world.course,
-                                           artifact_url=gdoc("base-v2"))
+                                           artifact_url=gdoc("base-v2"), ask_csi_head=True)
     with pytest.raises(DomainError) as error:
         course_ops.review_base_version(world.actor(world.head), first,
                                        action="request_changes")
@@ -52,9 +62,9 @@ def test_the_head_sends_a_base_version_back_and_the_next_upload_replaces_it(worl
     assert data["pending_base_version"]["review_note"] == "Add the pytest module"
 
     second = course_ops.upload_base_version(world.actor(world.csi), world.course,
-                                            artifact_url=gdoc("base-v3"))
+                                            artifact_url=gdoc("base-v3"), ask_csi_head=True)
     third = course_ops.upload_base_version(world.actor(world.csi), world.course,
-                                           artifact_url=gdoc("base-v4"))
+                                           artifact_url=gdoc("base-v4"), ask_csi_head=True)
     second.refresh_from_db()
     assert second.review_status == ReviewStatus.SUPERSEDED
     with pytest.raises(DomainError):
@@ -72,7 +82,7 @@ def test_the_heads_own_base_version_is_approved_at_once(world):
 def test_universities_never_see_pending_base_versions(world):
     world.send()
     course_ops.upload_base_version(world.actor(world.csi), world.course,
-                                   artifact_url=gdoc("base-v2"))
+                                   artifact_url=gdoc("base-v2"), ask_csi_head=True)
     client = world.client(world.univ_a)
     course = client.get(f"/api/v1/courses/{world.course.pk}/").data
     assert course["pending_base_version"] is None
@@ -80,10 +90,21 @@ def test_universities_never_see_pending_base_versions(world):
     assert labels == ["v1"]
 
 
-def test_a_coordinators_course_edit_waits_for_the_csi_head(world):
+def test_a_coordinators_course_edit_applies_at_once_and_says_what_changed(world):
+    response = world.client(world.csi).patch(f"/api/v1/courses/{world.course.pk}/",
+                                             {"title": "Python Programming"}, format="json")
+    assert response.data["title"] == "Python Programming"
+    assert response.data["pending_edit"] is None
+    notification = Notification.objects.get(recipient=world.head)
+    assert notification.title == "Course details of PY101 Python Programming were updated"
+    assert notification.detail == "Title: Python → Python Programming"
+
+
+def test_a_coordinators_course_edit_waits_for_the_csi_head_when_asked(world):
     csi_client = world.client(world.csi)
     response = csi_client.patch(f"/api/v1/courses/{world.course.pk}/",
-                                {"title": "Python Programming"}, format="json")
+                                {"title": "Python Programming", "ask_csi_head": True},
+                                format="json")
     assert response.data["title"] == "Python"
     proposal = response.data["pending_edit"]
     assert proposal["proposed_data"] == {"title": "Python Programming"}
@@ -103,7 +124,8 @@ def test_a_coordinators_course_edit_waits_for_the_csi_head(world):
 
 
 def test_the_head_can_send_a_course_edit_back(world):
-    course_ops.update_course(world.actor(world.csi), world.course, {"description": "Short"})
+    course_ops.update_course(world.actor(world.csi), world.course, {"description": "Short"},
+                             ask_csi_head=True)
     proposal = world.course.edit_proposals.get()
     course_ops.review_course_edit(world.actor(world.head), proposal, action="request_changes",
                                   note="Keep the full description")

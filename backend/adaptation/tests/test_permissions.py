@@ -9,13 +9,13 @@ from adaptation.interactors import communications
 
 def test_role_table_is_the_admin_member_contract():
     assert ROLE_PERMISSIONS[Role.CSI_ADMIN] == frozenset(Permission) - {
-        Permission.REVIEW_ROLLOUT, Permission.PUBLISH_CONTENT,
+        Permission.REVIEW_ROLLOUT, Permission.PREPARE_CONTENT,
     }
     assert ROLE_PERMISSIONS[Role.CSI_MEMBER] == frozenset(Permission) - {
-        Permission.APPROVE_OUTGOING, Permission.REVIEW_ROLLOUT, Permission.PUBLISH_CONTENT,
+        Permission.APPROVE_OUTGOING, Permission.REVIEW_ROLLOUT, Permission.PREPARE_CONTENT,
     }
     assert ROLE_PERMISSIONS[Role.CONTENT_TEAM] == {
-        Permission.PUBLISH_CONTENT, Permission.COMMENT, Permission.VIEW_INTERNAL,
+        Permission.PREPARE_CONTENT, Permission.COMMENT, Permission.VIEW_INTERNAL,
     }
     assert ROLE_PERMISSIONS[Role.UNIVERSITY_ADMIN] == {Permission.REVIEW_ROLLOUT,
                                                        Permission.COMMENT}

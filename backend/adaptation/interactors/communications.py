@@ -2,10 +2,12 @@ from django.db import transaction
 from django.utils import timezone
 
 from adaptation.constants.enums import (
+    CONTENT_PHASE_STATUSES,
     CSI_HEAD_REVIEW_STATUSES,
     AuditEntityType,
     CommunicationChannel,
     CommunicationEntryType,
+    Role,
     Visibility,
 )
 from adaptation.constants.permissions import Permission
@@ -16,12 +18,16 @@ from adaptation.exceptions import DomainError
 from adaptation.models import CommunicationEntry, Course, CourseRollout, UniversityContact
 from adaptation.storages.artifact_storage import ArtifactStorageService
 
+INTERNAL_DISCUSSION_STATUSES = CSI_HEAD_REVIEW_STATUSES | CONTENT_PHASE_STATUSES
+
 
 def visibility_for(actor: Actor, rollout: CourseRollout | None) -> str:
-    """CSI talk during the Head's review, and course-level discussion, stays CSI-only."""
+    """CSI talk during the Head's review and the content phase, course-level discussion, and
+    anything the content team says stay CSI-only."""
     if actor.is_university_scoped:
         return Visibility.EXTERNAL
-    if rollout is None or rollout.status in CSI_HEAD_REVIEW_STATUSES:
+    if (rollout is None or rollout.status in INTERNAL_DISCUSSION_STATUSES
+            or actor.role == Role.CONTENT_TEAM):
         return Visibility.INTERNAL
     return Visibility.EXTERNAL
 

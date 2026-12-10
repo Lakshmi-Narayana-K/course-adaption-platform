@@ -14,6 +14,7 @@ from adaptation.interactors import courses as course_interactors
 from adaptation.interactors import rollouts as rollout_interactors
 from adaptation.presenters.inputs import (
     BulkTransitionInput,
+    ContentStageInput,
     RaiseForApprovalInput,
     RolloutUpdateInput,
     TransitionInput,
@@ -62,6 +63,7 @@ class RolloutListView(ActorAPIView):
             universities=get_scoped_list_or_404(scoped_queries.universities(self.actor),
                                                 data["university_ids"]),
             coordinator=get_coordinator_or_404(data.get("coordinator_id")),
+            ask_csi_head=data["ask_csi_head"],
         )
         return Response(RolloutListSerializer(created, many=True, context=self.context()).data,
                         status=status.HTTP_201_CREATED)
@@ -89,11 +91,32 @@ class RolloutTransitionView(ActorAPIView):
         payload = TransitionInput(data=request.data)
         payload.is_valid(raise_exception=True)
         data = payload.validated_data
+        team_id = data.get("content_team_id")
         rollout = rollout_interactors.transition_rollout(
             self.actor, rollout, action=data["action"], note=data["reason"],
             on_behalf_of=data["on_behalf_of"],
+            content_team=get_scoped_or_404(scoped_queries.content_teams(self.actor), team_id)
+            if team_id else None,
+            beta_url=data["beta_url"], beta_access=data["beta_access"],
         )
         return Response(RolloutDetailSerializer(rollout, context=self.context()).data)
+
+
+class RolloutContentStageView(ActorAPIView):
+    def post(self, request, pk):
+        rollout = get_scoped_or_404(scoped_queries.rollouts(self.actor), pk)
+        payload = ContentStageInput(data=request.data)
+        payload.is_valid(raise_exception=True)
+        rollout = rollout_interactors.update_content_stage(self.actor, rollout,
+                                                           **payload.validated_data)
+        return Response(RolloutDetailSerializer(rollout, context=self.context()).data)
+
+
+class RolloutBetaAccessView(ActorAPIView):
+    def get(self, request, pk):
+        rollout = get_scoped_or_404(scoped_queries.rollouts(self.actor), pk)
+        return Response({"beta_access": rollout_interactors.reveal_beta_access(self.actor,
+                                                                               rollout)})
 
 
 class RolloutBulkTransitionView(ActorAPIView):

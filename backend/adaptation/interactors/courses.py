@@ -22,7 +22,8 @@ REVIEW_ACTIONS = ("approve", "request_changes")
 
 
 def approved_base_versions(course: Course):
-    """Base versions the CSI Head has approved, newest first; only these reach rollouts."""
+    """Approved base versions (uploaded directly or approved by the CSI Head), newest first;
+    only these reach rollouts."""
     return CourseVersion.objects.filter(
         course=course, rollout__isnull=True, review_status=ReviewStatus.APPROVED
     ).order_by("-version_number")
@@ -71,16 +72,26 @@ def _ensure_reviewable(actor: Actor, *, status: str, action: str, note: str) -> 
 
 
 @transaction.atomic
-def update_course(actor: Actor, course: Course, data: dict) -> Course:
-    """The CSI Head's edits apply at once; a coordinator's wait for the Head's approval."""
+def update_course(actor: Actor, course: Course, data: dict, *,
+                  ask_csi_head: bool = False) -> Course:
+    """Edits apply at once, unless a coordinator asks the CSI Head to approve them first."""
     policy.require(actor, Permission.MANAGE_COURSES)
     data = _normalized(data)
     changes = {field: data[field] for field in COURSE_EDITABLE_FIELDS
                if field in data and data[field] != getattr(course, field)}
     if not changes:
         return course
-    if actor.can(Permission.APPROVE_OUTGOING):
+    previous = {field: getattr(course, field) for field in changes}
+    if actor.can(Permission.APPROVE_OUTGOING) or not ask_csi_head:
         _apply_course_edit(course, changes)
+        record_audit(
+            entity_type=AuditEntityType.COURSE,
+            actor_user=actor.user,
+            event_type="course_updated",
+            course=course,
+            before=previous,
+            after={"changes": changes},
+        )
         return course
     if "code" in changes and Course.objects.filter(
             program=course.program, code=changes["code"]).exclude(pk=course.pk).exists():
@@ -88,14 +99,14 @@ def update_course(actor: Actor, course: Course, data: dict) -> Course:
     course.edit_proposals.filter(status=ReviewStatus.AWAITING_CSI_HEAD).update(
         status=ReviewStatus.SUPERSEDED)
     proposal = CourseEditProposal.objects.create(
-        course=course, proposed_data=changes, proposed_by=actor.user,
-        previous_data={field: getattr(course, field) for field in changes},
+        course=course, proposed_data=changes, proposed_by=actor.user, previous_data=previous,
     )
     record_audit(
         entity_type=AuditEntityType.COURSE,
         actor_user=actor.user,
         event_type="course_edit_proposed",
         course=course,
+        before=previous,
         after={"proposal": str(proposal.pk), "changes": changes,
                "proposed_by": actor.user.pk},
     )
@@ -122,6 +133,7 @@ def review_course_edit(actor: Actor, proposal: CourseEditProposal, *, action: st
         event_type="course_edit_approved" if action == "approve"
         else "course_edit_changes_requested",
         course=course,
+        before=proposal.previous_data,
         after={"proposal": str(proposal.pk), "changes": proposal.proposed_data,
                "proposed_by": proposal.proposed_by_id, **({"note": note} if note else {})},
     )
@@ -177,15 +189,16 @@ def _apply_base_to_first_reviews(actor: Actor, version: CourseVersion) -> None:
 
 @transaction.atomic
 def upload_base_version(actor: Actor, course: Course, *, artifact_url: str = "",
-                        artifact_file=None, notes: str = "") -> CourseVersion:
+                        artifact_file=None, notes: str = "",
+                        ask_csi_head: bool = False) -> CourseVersion:
     """Add the next base version (v1, v2, …).
 
-    A coordinator's upload waits for the CSI Head's approval before it becomes the course's
-    current base; the Head's own upload is approved at once.
+    It becomes the course's current base at once, unless a coordinator asks the CSI Head to
+    approve it first.
     """
     policy.require(actor, Permission.MANAGE_COURSES)
     course = Course.objects.select_for_update().get(pk=course.pk)
-    approved = actor.can(Permission.APPROVE_OUTGOING)
+    approved = actor.can(Permission.APPROVE_OUTGOING) or not ask_csi_head
     pending = CourseVersion.objects.filter(course=course, rollout__isnull=True,
                                            review_status=ReviewStatus.AWAITING_CSI_HEAD)
     for older in pending:
@@ -202,7 +215,7 @@ def upload_base_version(actor: Actor, course: Course, *, artifact_url: str = "",
         actor_user=actor.user,
         event_type="base_version_uploaded" if approved else "base_version_submitted",
         course=course,
-        after={"course": course.code, "version": version.label,
+        after={"course": course.code, "version": version.label, "notes": notes,
                "review_status": version.review_status, "proposed_by": actor.user.pk},
     )
     if approved:
@@ -230,8 +243,8 @@ def review_base_version(actor: Actor, version: CourseVersion, *, action: str,
         event_type="base_version_approved" if action == "approve"
         else "base_version_changes_requested",
         course=version.course,
-        after={"version": version.label, "proposed_by": version.created_by_id,
-               **({"note": note} if note else {})},
+        after={"version": version.label, "notes": version.notes,
+               "proposed_by": version.created_by_id, **({"note": note} if note else {})},
     )
     if action == "approve":
         _apply_base_to_first_reviews(actor, version)
@@ -246,7 +259,7 @@ def review_base_version(actor: Actor, version: CourseVersion, *, action: str,
 @transaction.atomic
 def upload_rollout_version(actor: Actor, rollout: CourseRollout, *, artifact_url: str = "",
                            artifact_file=None, notes: str = "") -> CourseVersion:
-    """Add the university's next version; it reaches them only after the CSI Head approves."""
+    """Add the university's next version; it reaches them when CSI sends the revision."""
     policy.require(actor, Permission.MANAGE_COURSES)
     rollout = CourseRollout.objects.select_for_update().get(pk=rollout.pk)
     if rollout.status not in CSI_EDITABLE_STATUSES:
@@ -269,6 +282,6 @@ def upload_rollout_version(actor: Actor, rollout: CourseRollout, *, artifact_url
         event_type="version_uploaded",
         rollout=rollout,
         before={"current_version": previous_version.label},
-        after={"current_version": version.label},
+        after={"current_version": version.label, "notes": notes},
     )
     return version

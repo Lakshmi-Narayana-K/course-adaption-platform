@@ -5,6 +5,7 @@ from rest_framework import serializers
 from adaptation.constants.enums import (
     CommunicationChannel,
     CommunicationEntryType,
+    ContentStage,
 )
 
 
@@ -20,10 +21,18 @@ class CourseInput(serializers.Serializer):
     program_id = serializers.UUIDField(required=False)
 
 
+class CourseUpdateInput(CourseInput):
+    ask_csi_head = serializers.BooleanField(required=False, default=False)
+
+
 class VersionInput(serializers.Serializer):
     artifact_url = serializers.URLField(required=False, allow_blank=True, default="")
     artifact_file = serializers.FileField(required=False, allow_null=True)
     notes = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class BaseVersionInput(VersionInput):
+    ask_csi_head = serializers.BooleanField(required=False, default=False)
 
 
 class ReviewInput(serializers.Serializer):
@@ -43,12 +52,23 @@ class RaiseForApprovalInput(serializers.Serializer):
     term_id = serializers.UUIDField()
     university_ids = serializers.ListField(child=serializers.UUIDField(), allow_empty=False)
     coordinator_id = serializers.IntegerField(required=False, allow_null=True)
+    ask_csi_head = serializers.BooleanField(required=False, default=False)
 
 
 class TransitionInput(serializers.Serializer):
     action = serializers.CharField()
     reason = serializers.CharField(required=False, allow_blank=True, default="")
     on_behalf_of = serializers.CharField(required=False, allow_blank=True, default="")
+    content_team_id = serializers.UUIDField(required=False, allow_null=True)
+    beta_url = serializers.URLField(required=False, allow_blank=True, default="",
+                                    max_length=1000)
+    beta_access = serializers.CharField(required=False, allow_blank=True, default="",
+                                        trim_whitespace=False)
+
+
+class ContentStageInput(serializers.Serializer):
+    stage = serializers.ChoiceField(choices=ContentStage.choices)
+    note = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class BulkTransitionInput(serializers.Serializer):

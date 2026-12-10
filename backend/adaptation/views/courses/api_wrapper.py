@@ -11,7 +11,12 @@ from adaptation.domain import access_policy as policy
 from adaptation.exceptions import DomainError
 from adaptation.interactors import courses as course_interactors
 from adaptation.models import CourseEditProposal, Program
-from adaptation.presenters.inputs import CourseInput, ReviewInput, VersionInput
+from adaptation.presenters.inputs import (
+    BaseVersionInput,
+    CourseInput,
+    CourseUpdateInput,
+    ReviewInput,
+)
 from adaptation.presenters.serializers import (
     CourseEditProposalSerializer,
     CourseSerializer,
@@ -62,11 +67,13 @@ class CourseDetailView(ActorAPIView):
 
     def patch(self, request, pk):
         course = get_scoped_or_404(scoped_queries.courses(self.actor), pk)
-        payload = CourseInput(data=request.data, partial=True)
+        payload = CourseUpdateInput(data=request.data, partial=True)
         payload.is_valid(raise_exception=True)
         data = dict(payload.validated_data)
         data.pop("program_id", None)
-        course = course_interactors.update_course(self.actor, course, data)
+        ask_csi_head = data.pop("ask_csi_head", False)
+        course = course_interactors.update_course(self.actor, course, data,
+                                                  ask_csi_head=ask_csi_head)
         return Response(CourseSerializer(course, context=self.context()).data)
 
 
@@ -84,7 +91,7 @@ class CourseVersionListView(ActorAPIView):
 
     def post(self, request, pk):
         course = get_scoped_or_404(scoped_queries.courses(self.actor), pk)
-        payload = VersionInput(data=request.data)
+        payload = BaseVersionInput(data=request.data)
         payload.is_valid(raise_exception=True)
         version = course_interactors.upload_base_version(
             self.actor, course, **payload.validated_data

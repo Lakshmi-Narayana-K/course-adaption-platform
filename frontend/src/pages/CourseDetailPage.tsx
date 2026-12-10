@@ -7,6 +7,7 @@ import { api } from "../api/client";
 import type { Course, CourseVersion, Rollout, Term, University } from "../api/types";
 import { useCan } from "../auth/AuthContext";
 import { ActivityPanel } from "../components/ActivityPanel";
+import { AskHeadToggle } from "../components/AskHeadToggle";
 import { DocumentViewer } from "../components/DocumentViewer";
 import { PendingBaseVersion, PendingCourseEdit } from "../components/HeadReview";
 import { isRunning, SemesterPicker } from "../components/SemesterPicker";
@@ -58,8 +59,8 @@ export function CourseDetailPage() {
               </>
             )}
             {can("manage_rollouts") && (
-              <Button disabled={!latestBase} onClick={() => setSharing(true)} title={latestBase ? undefined : "Needs a base version approved by the CSI Head"}>
-                <Send className="h-4 w-4" /> {can("approve_outgoing") ? "Send to universities" : "Raise for approval"}
+              <Button disabled={!latestBase} onClick={() => setSharing(true)} title={latestBase ? undefined : "Needs an approved base version"}>
+                <Send className="h-4 w-4" /> Send to universities
               </Button>
             )}
             {internal && <SidePanelToggle open={discussionOpen} onToggle={() => setDiscussionOpen(!discussionOpen)} label="Discussion" />}
@@ -112,12 +113,9 @@ export function CourseDetailPage() {
       <VersionUploadModal
         open={uploading}
         title={`Upload base version for ${course.data.code}`}
-        hint={
-          can("approve_outgoing")
-            ? "Base versions are the NIAT curriculum. Yours is approved at once: new rollouts start from it, and so do rollouts still in their first review without their own version. Others are flagged 'Behind' until CSI uploads a merged version."
-            : "Base versions are the NIAT curriculum. The CSI Head approves it before it becomes the current base; until then rollouts keep using the current one."
-        }
+        hint="Base versions are the NIAT curriculum. It becomes the current base at once: new rollouts start from it. Rollouts that already started are flagged 'Behind' until CSI uploads a merged version."
         endpoint={`/courses/${courseId}/versions/`}
+        askHeadHint="It stays pending until the Head approves; rollouts keep using the current base until then."
         onClose={() => setUploading(false)}
         onSaved={() => void Promise.all([baseVersions.reload(), course.reload()])}
       />
@@ -156,8 +154,7 @@ export function CourseDetailPage() {
 }
 
 function ShareModal({ course, existing, onClose, onShared }: { course: Course; existing: Rollout[]; onClose: () => void; onShared: () => void }) {
-  const can = useCan();
-  const headApproves = !can("approve_outgoing");
+  const [askHead, setAskHead] = useState(false);
   const universities = useApi(() => api.get<University[]>("/universities/"), []);
   const terms = useApi(() => api.get<Term[]>("/terms/"), []);
   const [created, setCreated] = useState<Term[]>([]);
@@ -182,6 +179,7 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
         course_id: course.id,
         term_id: activeTerm,
         university_ids: selected,
+        ask_csi_head: askHead,
       });
       onShared();
     } catch (err) {
@@ -192,12 +190,12 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
   };
 
   return (
-    <Modal open title={`${headApproves ? "Raise" : "Send"} ${course.code} Base ${course.latest_base_version?.label ?? ""}`} onClose={onClose} wide>
+    <Modal open title={`Send ${course.code} Base ${course.latest_base_version?.label ?? ""}`} onClose={onClose} wide>
       <div className="space-y-3">
         <ErrorBanner message={error} />
         <p className="text-xs text-gray-500">
           Each university gets its own rollout, starting from the latest base version ({formatDateTime(course.latest_base_version?.created_at)}), owned by that university's CSI coordinator.{" "}
-          {headApproves ? "The CSI Head approves before any university sees it." : "As CSI Head, yours go straight to the universities for review."}
+          It goes straight to the universities for review.
         </p>
         <div className="block text-sm">
           <span className="mb-1 block font-medium text-gray-900">Semester</span>
@@ -227,12 +225,13 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
             <UniversityPicker universities={universities.data ?? []} alreadyShared={alreadyShared} selected={selected} onChange={setSelected} />
           )}
         </div>
+        <AskHeadToggle checked={askHead} onChange={setAskHead} hint="The universities see it only after the Head approves." />
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
           <Button busy={busy} disabled={!activeTerm || !selected.length} onClick={share}>
-            {headApproves ? "Raise for approval" : "Send to universities"}
+            {askHead ? "Ask the CSI Head" : "Send to universities"}
             {selected.length > 1 ? ` (${selected.length})` : ""}
           </Button>
         </div>

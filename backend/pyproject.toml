@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Course Adaptation Visibility Platform (V1) - REST API"
 requires-python = ">=3.12"
 dependencies = [
+    "cryptography>=44,<47",
     "django==5.1.4",
     "djangorestframework==3.15.2",
 ]

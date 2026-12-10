@@ -91,6 +91,7 @@ export function NotificationBell() {
                       <span className={`mt-1.5 size-1.5 shrink-0 rounded-full ${item.read_at ? "bg-transparent" : "bg-blue-500"}`} />
                       <span className="min-w-0">
                         <span className={`block text-sm ${item.read_at ? "text-gray-600" : "font-medium text-gray-900"}`}>{item.title}</span>
+                        {item.detail && <span className="mt-0.5 line-clamp-3 block whitespace-pre-line break-words text-xs text-gray-600">{item.detail}</span>}
                         <span className="block text-xs text-gray-400">
                           {item.actor.full_name} · {timeSince(item.created_at)}
                         </span>

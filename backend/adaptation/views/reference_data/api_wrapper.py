@@ -15,6 +15,7 @@ from adaptation.models import Program, UniversityContact
 from adaptation.presenters.inputs import SemesterInput
 from adaptation.presenters.serializers import (
     ContactSerializer,
+    ContentTeamSerializer,
     ProgramSerializer,
     TermSerializer,
     UniversitySerializer,
@@ -23,7 +24,7 @@ from adaptation.presenters.serializers import (
 from adaptation.storages import scoped_queries
 
 META_ENUMS = (
-    "Role", "ContactDesignation", "RolloutStatus", "WaitingOn", "SlaStatus",
+    "Role", "ContactDesignation", "RolloutStatus", "WaitingOn", "SlaStatus", "ContentStage",
     "CommunicationEntryType", "CommunicationChannel", "Visibility",
 )
 
@@ -156,6 +157,15 @@ class ContactDetailView(ActorAPIView):
                 setattr(contact, key, payload.validated_data[key])
         contact.save()
         return Response(ContactSerializer(contact).data)
+
+
+class ContentTeamListView(ActorAPIView):
+    """Active content teams, for choosing who a rollout is handed over to."""
+
+    def get(self, request):
+        policy.require(self.actor, Permission.VIEW_INTERNAL)
+        return Response(ContentTeamSerializer(scoped_queries.content_teams(self.actor),
+                                              many=True).data)
 
 
 class UserListView(ActorAPIView):

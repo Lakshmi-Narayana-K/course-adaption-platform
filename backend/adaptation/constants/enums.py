@@ -33,12 +33,19 @@ class RolloutStatus(models.TextChoices):
     EDITS_REQUESTED_BY_UNIVERSITY = "university_edits_requested", "Edits requested by university"
     APPROVED_BY_UNIVERSITY = "approved_by_university", "Approved by university"
     WITH_CONTENT_TEAM = "with_content_team", "With content team"
+    READY_FOR_CSI_TESTING = "ready_for_csi_testing", "Ready for CSI testing"
+    UNIVERSITY_BETA_REVIEW = "university_beta_review", "University reviewing beta"
     LIVE = "live", "Live"
 
 
 # CSI-internal review: universities never see these steps or what is being reviewed.
 CSI_HEAD_REVIEW_STATUSES = frozenset({
     RolloutStatus.AWAITING_CSI_HEAD, RolloutStatus.CHANGES_REQUESTED_BY_CSI_HEAD,
+})
+# After the university's approval: content preparation, CSI testing and the beta review.
+CONTENT_PHASE_STATUSES = frozenset({
+    RolloutStatus.WITH_CONTENT_TEAM, RolloutStatus.READY_FOR_CSI_TESTING,
+    RolloutStatus.UNIVERSITY_BETA_REVIEW,
 })
 # CSI may upload a new version only while the document is with CSI.
 CSI_EDITABLE_STATUSES = CSI_HEAD_REVIEW_STATUSES | {RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY}
@@ -59,15 +66,26 @@ WAITING_ON_BY_STATUS = {
     RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY: WaitingOn.CSI_TEAM,
     RolloutStatus.APPROVED_BY_UNIVERSITY: WaitingOn.CSI_TEAM,
     RolloutStatus.WITH_CONTENT_TEAM: WaitingOn.CONTENT_TEAM,
+    RolloutStatus.READY_FOR_CSI_TESTING: WaitingOn.CSI_TEAM,
+    RolloutStatus.UNIVERSITY_BETA_REVIEW: WaitingOn.UNIVERSITY,
     RolloutStatus.LIVE: WaitingOn.NOBODY,
 }
 
-# Content preparation is internal: the university keeps seeing its approval until Live.
+# The content phase is internal (CSI relays the beta review offline): the university keeps
+# seeing its approval until Live.
 STATUS_AS_SEEN_BY_UNIVERSITY = {
     RolloutStatus.AWAITING_CSI_HEAD: RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY,
     RolloutStatus.CHANGES_REQUESTED_BY_CSI_HEAD: RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY,
-    RolloutStatus.WITH_CONTENT_TEAM: RolloutStatus.APPROVED_BY_UNIVERSITY,
+    **{status: RolloutStatus.APPROVED_BY_UNIVERSITY for status in CONTENT_PHASE_STATUSES},
 }
+
+
+class ContentStage(models.TextChoices):
+    """What the content team is working on while a rollout is with them."""
+
+    COURSE_CREATION = "course_creation", "Course creation"
+    CONTENT_LOADING = "content_loading", "Content loading"
+    FIXING_ISSUES = "fixing_issues", "Fixing issues from testing"
 
 
 class ReviewStatus(models.TextChoices):
