@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import type { ComponentType } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
-import type { Permission } from "../api/types";
+import type { Permission, Role } from "../api/types";
 import { useAuth, useCan, useCurrentUser } from "../auth/AuthContext";
 import { EASE_OUT } from "../lib/motion";
 
@@ -11,15 +11,52 @@ interface NavItem {
   to: string;
   label: string;
   icon: ComponentType<{ className?: string }>;
+  hint: Record<Role, string>;
   permission?: Permission;
 }
 
-const NAV: NavItem[] = [
-  { to: "/dashboard", label: "Dashboard", icon: Gauge, permission: "view_dashboard" },
-  { to: "/rollouts", label: "Rollouts", icon: Layers },
-  { to: "/requests", label: "Change Requests", icon: ClipboardList },
-  { to: "/courses", label: "Courses", icon: BookOpen },
-  { to: "/contacts", label: "Contacts", icon: Users, permission: "view_internal" },
+interface NavSection {
+  title: string;
+  numbered?: boolean;
+  items: NavItem[];
+}
+
+const sameForAll = (text: string): Record<Role, string> => ({ csi_coordinator: text, university_user: text, leadership: text });
+
+/** Sidebar follows the work: a course document is uploaded, rolled out to a university, then adapted through change requests. */
+const NAV: NavSection[] = [
+  {
+    title: "Overview",
+    items: [{ to: "/dashboard", label: "Dashboard", icon: Gauge, permission: "view_dashboard", hint: sameForAll("Where everything stands") }],
+  },
+  {
+    title: "Flow",
+    numbered: true,
+    items: [
+      {
+        to: "/courses",
+        label: "Courses",
+        icon: BookOpen,
+        hint: { csi_coordinator: "Upload the course document", university_user: "Courses shared with you", leadership: "NIAT course documents" },
+      },
+      {
+        to: "/rollouts",
+        label: "Rollouts",
+        icon: Layers,
+        hint: { csi_coordinator: "Share with a university for approval", university_user: "Review and approve your course", leadership: "Each university's progress" },
+      },
+      {
+        to: "/requests",
+        label: "Change Requests",
+        icon: ClipboardList,
+        hint: { csi_coordinator: "Update the document, send for review", university_user: "Ask for changes, review updates", leadership: "Requests and their SLAs" },
+      },
+    ],
+  },
+  {
+    title: "Directory",
+    items: [{ to: "/contacts", label: "Contacts", icon: Users, permission: "view_internal", hint: sameForAll("University people CSI works with") }],
+  },
 ];
 
 export function Layout() {
@@ -27,7 +64,9 @@ export function Layout() {
   const can = useCan();
   const { logout } = useAuth();
   const location = useLocation();
-  const items = NAV.filter((item) => !item.permission || can(item.permission));
+  const sections = NAV.map((navSection) => ({ ...navSection, items: navSection.items.filter((item) => !item.permission || can(item.permission)) })).filter(
+    (navSection) => navSection.items.length,
+  );
   const section = `/${location.pathname.split("/")[1] ?? ""}`;
   const readOnly = !user.permissions.some((permission) => !permission.startsWith("view_"));
 
@@ -38,17 +77,35 @@ export function Layout() {
           <div className="text-sm font-semibold text-blue-700">Course Adaptation</div>
           <div className="text-xs text-gray-500">{user.university?.name ?? user.program?.code ?? "Platform"}</div>
         </div>
-        <nav className="flex-1 space-y-0.5 p-2">
-          {items.map(({ to, label, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              className={({ isActive }) => `relative flex items-center gap-2 rounded-md px-3 py-2 text-sm ${isActive ? "font-medium text-blue-700" : "text-gray-600 hover:bg-gray-50"}`}
-            >
-              {section === to && <motion.span layoutId="nav-active" className="absolute inset-0 rounded-md bg-blue-50" transition={{ duration: 0.25, ease: EASE_OUT }} />}
-              <Icon className="relative h-4 w-4" />
-              <span className="relative">{label}</span>
-            </NavLink>
+        <nav className="flex-1 space-y-4 p-2">
+          {sections.map((navSection) => (
+            <div key={navSection.title}>
+              <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">{navSection.title}</div>
+              <div className="space-y-0.5">
+                {navSection.items.map(({ to, label, icon: Icon, hint }, index) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    className={({ isActive }) => `relative flex items-start gap-2.5 rounded-md px-3 py-2 text-sm ${isActive ? "text-blue-700" : "text-gray-600 hover:bg-gray-50"}`}
+                  >
+                    {section === to && <motion.span layoutId="nav-active" className="absolute inset-0 rounded-md bg-blue-50" transition={{ duration: 0.25, ease: EASE_OUT }} />}
+                    {navSection.numbered ? (
+                      <span
+                        className={`relative mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ${section === to ? "bg-blue-600 text-white" : "bg-gray-200 text-gray-600"}`}
+                      >
+                        {index + 1}
+                      </span>
+                    ) : (
+                      <Icon className="relative mt-0.5 h-4 w-4 shrink-0" />
+                    )}
+                    <span className="relative min-w-0">
+                      <span className={`block ${section === to ? "font-medium" : ""}`}>{label}</span>
+                      <span className="block text-xs leading-snug text-gray-500">{hint[user.role]}</span>
+                    </span>
+                  </NavLink>
+                ))}
+              </div>
+            </div>
           ))}
         </nav>
         <div className="border-t border-gray-100 p-3 text-xs">
