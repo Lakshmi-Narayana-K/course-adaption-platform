@@ -1,48 +1,60 @@
-import { Info, Plus, Upload } from "lucide-react";
+import { Info, Upload } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type ReactNode } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { ChangeRequest, RolloutDetail } from "../api/types";
-import { useAuth, useCan } from "../auth/AuthContext";
+import type { RolloutDetail, RolloutStatus } from "../api/types";
+import { useCan } from "../auth/AuthContext";
 import { ActivityPanel } from "../components/ActivityPanel";
-import { ChangeRequestFormModal } from "../components/ChangeRequestFormModal";
 import { DocumentViewer } from "../components/DocumentViewer";
 import { StatusStepper } from "../components/StatusStepper";
 import { TransitionActions, type TransitionPayload } from "../components/TransitionActions";
 import { VersionTimeline } from "../components/VersionTimeline";
 import { VersionUploadModal } from "../components/VersionUploadModal";
-import { Button, Card, EmptyState, ErrorBanner, PageHeader, SlaPill, Spinner, StatusPill, Table, Td } from "../components/ui";
-import { formatDate, formatDateTime, labelFor } from "../lib/format";
-import { EASE_OUT, staggerIn } from "../lib/motion";
+import { Button, Card, ErrorBanner, PageHeader, SlaPill, Spinner, STATUS_LABELS, StatusPill } from "../components/ui";
+import { formatDateTime, timeSince } from "../lib/format";
+import { EASE_OUT } from "../lib/motion";
 import { useApi } from "../lib/useApi";
 
-const ROLLOUT_STEPS = ["shared", "in_review", "approved", "live"];
-const CSI_ROLLOUT_STEPS = ["pending_approval", ...ROLLOUT_STEPS];
+const STEP_LABELS: Record<string, string> = {
+  awaiting_csi_head: "CSI Head approval",
+  awaiting_university_review: "University review",
+  approved_by_university: "Approved by university",
+  live: "Live",
+};
+/** Where each status sits on the main path; the two "requested" statuses are a step sent back. */
+const STEP_OF: Record<RolloutStatus, string> = {
+  awaiting_csi_head: "awaiting_csi_head",
+  csi_head_changes_requested: "awaiting_csi_head",
+  awaiting_university_review: "awaiting_university_review",
+  university_edits_requested: "awaiting_university_review",
+  approved_by_university: "approved_by_university",
+  live: "live",
+};
+const RETURNED: RolloutStatus[] = ["csi_head_changes_requested", "university_edits_requested"];
+const CSI_EDITABLE: RolloutStatus[] = ["awaiting_csi_head", "csi_head_changes_requested", "university_edits_requested"];
+const HEAD_REVIEW: RolloutStatus[] = ["awaiting_csi_head", "csi_head_changes_requested"];
 
 export function RolloutDetailPage() {
   const { rolloutId = "" } = useParams();
-  const { meta } = useAuth();
   const can = useCan();
-  const navigate = useNavigate();
   const rollout = useApi(() => api.get<RolloutDetail>(`/rollouts/${rolloutId}/`), [rolloutId]);
-  const requests = useApi(() => api.get<ChangeRequest[]>("/change-requests/", { rollout: rolloutId }), [rolloutId]);
   const [uploading, setUploading] = useState(false);
-  const [raising, setRaising] = useState(false);
   const [activityKey, setActivityKey] = useState(0);
   const [viewingId, setViewingId] = useState<string | null>(null);
 
   if (rollout.loading && !rollout.data) return <Spinner />;
   if (rollout.error || !rollout.data) return <ErrorBanner message={rollout.error ?? "Rollout not found."} />;
   const data = rollout.data;
-  const live = data.status === "live";
-  const sentBack = data.status === "sent_back";
-  const released = !sentBack && data.status !== "pending_approval";
-  const steps = can("view_internal") ? CSI_ROLLOUT_STEPS : ROLLOUT_STEPS;
+  const internal = can("view_internal");
+  const steps = (internal ? Object.keys(STEP_LABELS) : Object.keys(STEP_LABELS).slice(1)).map((value) => ({
+    value,
+    label: value === STEP_OF[data.status] ? STATUS_LABELS[data.status] : STEP_LABELS[value],
+  }));
 
   const refresh = async () => {
-    await Promise.all([rollout.reload(), requests.reload()]);
+    await rollout.reload();
     setActivityKey((key) => key + 1);
   };
 
@@ -52,7 +64,13 @@ export function RolloutDetailPage() {
   };
 
   const rolloutVersionCount = data.versions.filter((version) => !version.is_base).length;
-  const actions = data.available_actions.filter((action) => action.action !== "approve" || data.open_request_count === 0);
+  const composerHint = !internal
+    ? "CSI and your university see comments."
+    : HEAD_REVIEW.includes(data.status)
+      ? "CSI only: the university doesn't see comments while the CSI Head is reviewing."
+      : data.sent_to_university_at
+        ? "The university sees comments."
+        : "CSI only until the CSI Head sends this to the university.";
 
   return (
     <div className="space-y-6">
@@ -60,40 +78,31 @@ export function RolloutDetailPage() {
         title={
           <span className="flex items-center gap-3">
             {data.university.code} · {data.course.code} {data.course.title}
-            <StatusPill status={data.status} label={data.status_display} />
+            <StatusPill status={data.status} />
           </span>
         }
         subtitle={`${data.term.name} · Coordinator: ${data.coordinator?.full_name ?? "—"}`}
-        actions={
-          <>
-            {can("raise_request") && released && !live && (
-              <Button variant="secondary" onClick={() => setRaising(true)}>
-                <Plus className="h-4 w-4" /> Raise request
-              </Button>
-            )}
-            <TransitionActions actions={actions} onSubmit={transition} />
-          </>
-        }
+        actions={<TransitionActions actions={data.available_actions} onSubmit={transition} />}
       />
 
       <Card>
-        <StatusStepper
-          steps={steps.map((value) => ({ value, label: labelFor(meta, "RolloutStatus", value) }))}
-          current={sentBack ? "pending_approval" : data.status}
-          complete={live}
-          failed={sentBack}
-        />
+        <StatusStepper steps={steps} current={STEP_OF[data.status]} complete={data.status === "live"} failed={RETURNED.includes(data.status)} />
         <AnimatePresence mode="wait">
           <motion.div
-            key={`${data.status}-${data.open_request_count}`}
+            key={data.status}
             initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.2, ease: EASE_OUT }}
-            className="mt-5 flex items-start gap-2 rounded-md bg-gray-50 px-3 py-2 text-sm text-gray-700"
+            className="mt-5 flex flex-wrap items-start gap-2 rounded-md bg-gray-50 px-3 py-2 text-sm text-gray-700"
           >
             <Info className="mt-0.5 size-4 shrink-0 text-blue-500" />
-            <span>{nextStepText(data)}</span>
+            <span className="flex-1">{nextStepText(data, internal)}</span>
+            {data.edit_sla && internal && (
+              <span className="flex items-center gap-2 text-xs text-gray-500">
+                <SlaPill status={data.edit_sla.status} /> due {formatDateTime(data.edit_sla.due_at)}
+              </span>
+            )}
           </motion.div>
         </AnimatePresence>
       </Card>
@@ -104,7 +113,7 @@ export function RolloutDetailPage() {
             title="Course document versions"
             actions={
               can("manage_courses") &&
-              !live && (
+              CSI_EDITABLE.includes(data.status) && (
                 <Button onClick={() => setUploading(true)}>
                   <Upload className="h-4 w-4" /> Upload new version
                 </Button>
@@ -120,37 +129,12 @@ export function RolloutDetailPage() {
                 </Link>
               </motion.p>
             )}
-            <VersionTimeline versions={data.versions} onView={(version) => setViewingId(version.id)} />
-          </Card>
-
-          <Card title={`Change requests (${requests.data?.length ?? 0})`} collapsible>
-            {requests.data?.length ? (
-              <Table headers={["Ref", "Type", "Status", "SLA", "Version", "Raised"]}>
-                {requests.data.map((request, index) => (
-                  <motion.tr key={request.id} {...staggerIn(index)} className="cursor-pointer hover:bg-gray-50" onClick={() => navigate(`/requests/${request.id}`)}>
-                    <Td>
-                      <Link to={`/requests/${request.id}`} className="font-medium text-blue-600 hover:underline" onClick={(event) => event.stopPropagation()}>
-                        {request.reference_code}
-                      </Link>
-                    </Td>
-                    <Td>
-                      {request.request_type_display}
-                      {request.target_module_or_topic && <div className="text-xs text-gray-500">{request.target_module_or_topic}</div>}
-                    </Td>
-                    <Td>
-                      <StatusPill status={request.status} label={request.status_display} />
-                    </Td>
-                    <Td>
-                      <SlaPill status={request.sla.status} />
-                    </Td>
-                    <Td>{request.resolved_in_version?.label ?? "—"}</Td>
-                    <Td className="text-xs text-gray-500">{formatDate(request.created_at)}</Td>
-                  </motion.tr>
-                ))}
-              </Table>
-            ) : (
-              <EmptyState>No change requests for this rollout.</EmptyState>
+            {internal && data.released_version && data.released_version.id !== data.current_version.id && (
+              <p className="mb-4 rounded-md bg-violet-50 px-3 py-2 text-sm text-violet-800">
+                The university still sees <span className="font-semibold">{data.released_version.is_base ? "Base " : ""}{data.released_version.label}</span>. Newer versions reach them once the CSI Head approves.
+              </p>
             )}
+            <VersionTimeline versions={data.versions} onView={(version) => setViewingId(version.id)} />
           </Card>
         </div>
 
@@ -163,11 +147,14 @@ export function RolloutDetailPage() {
               </Link>
             </Detail>
             <Detail label="Term">{data.term.name}</Detail>
-            <Detail label="Shared">
-              {formatDateTime(data.shared_at)} by {data.shared_by.full_name}
-            </Detail>
+            {internal && (
+              <Detail label="Raised for approval">
+                {formatDateTime(data.raised_at)} by {data.raised_by.full_name}
+              </Detail>
+            )}
+            {data.sent_to_university_at && <Detail label="Sent to the university">{formatDateTime(data.sent_to_university_at)}</Detail>}
             {data.approved_at && (
-              <Detail label="Approved">
+              <Detail label="Approved by the university">
                 {formatDateTime(data.approved_at)}
                 {data.approved_by && ` by ${data.approved_by.full_name}`}
                 {data.approval_on_behalf_of && ` on behalf of ${data.approval_on_behalf_of}`}
@@ -179,24 +166,17 @@ export function RolloutDetailPage() {
         </Card>
       </div>
 
-      <ActivityPanel key={activityKey} scope={{ rollout: rolloutId, rollout_only: "true" }} universityId={data.university.id} rolloutId={rolloutId} />
+      <ActivityPanel key={activityKey} scope={{ rollout: rolloutId }} universityId={data.university.id} composerHint={composerHint} />
 
       <DocumentViewer versions={data.versions} openId={viewingId} onClose={() => setViewingId(null)} />
       <VersionUploadModal
         open={uploading}
         title={`Upload v${rolloutVersionCount + 1} for ${data.university.code}`}
-        hint={
-          data.status === "approved"
-            ? "This rollout is approved. Uploading a new version moves it back to In Review so the university can approve again."
-            : "The university will see this as the current version of the course document."
-        }
+        hint="Then submit it to the CSI Head. The university sees it only after the Head approves."
         endpoint={`/rollouts/${rolloutId}/versions/`}
         onClose={() => setUploading(false)}
         onSaved={() => void refresh()}
       />
-      {raising && (
-        <ChangeRequestFormModal open rollouts={[data]} defaultRolloutId={data.id} onClose={() => setRaising(false)} onCreated={(request) => navigate(`/requests/${request.id}`)} />
-      )}
     </div>
   );
 }
@@ -210,22 +190,26 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function nextStepText(rollout: RolloutDetail): string {
-  const open = rollout.open_request_count;
+function nextStepText(rollout: RolloutDetail, internal: boolean): string {
+  const since = timeSince(rollout.status_changed_at);
   switch (rollout.status) {
-    case "pending_approval":
-      return "Waiting for the CSI Head to approve sharing. The university can't see this course yet.";
-    case "sent_back":
-      return "The CSI Head sent this back (reason in Activity below). Fix it, then resubmit for approval.";
-    case "shared":
-      return "Shared with the university. They can approve it as-is or raise change requests.";
-    case "in_review":
-      return open
-        ? `${open} open change request${open > 1 ? "s" : ""}. Resolve or reject ${open > 1 ? "them" : "it"} before the university can approve.`
-        : "No open requests. The university can approve the current version.";
-    case "approved":
-      return "Approved by the university. The CSI Head marks it Live. A new request or version sends it back to In Review.";
+    case "awaiting_csi_head":
+      return rollout.sent_to_university_at
+        ? `Revision waiting for the CSI Head (${since}). The university keeps seeing the last approved version until then.`
+        : `Waiting for the CSI Head to approve (${since}). The university can't see this course yet.`;
+    case "csi_head_changes_requested":
+      return "The CSI Head requested changes (reason in Activity below). Update the document or discuss, then submit it back to the Head.";
+    case "awaiting_university_review":
+      return internal
+        ? `With the university's Academic Head for review (${since}). They approve it or request edits.`
+        : "Review the course document below. Approve it, or request edits with what should change.";
+    case "university_edits_requested":
+      return internal
+        ? "The university requested edits (see Activity). Update the document or discuss, then submit the revision to the CSI Head."
+        : `You requested edits ${since} ago. CSI is revising the document; you'll be notified when the revision is ready.`;
+    case "approved_by_university":
+      return internal ? "Approved by the university. The CSI Head marks it Live." : "You approved this course. CSI will mark it live.";
     case "live":
-      return "Live. The course document and requests are frozen for this term.";
+      return "Live. The course document is frozen for this term.";
   }
 }

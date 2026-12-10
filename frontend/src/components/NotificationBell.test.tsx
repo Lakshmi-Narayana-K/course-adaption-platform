@@ -4,8 +4,8 @@ import { afterEach, vi } from "vitest";
 
 import { NotificationBell } from "./NotificationBell";
 
-const actor = { id: 1, username: "demo_csi", full_name: "Priya Sharma", email: "", role: "csi_coordinator" };
-const unread = { id: "n1", title: "CR-0006 is waiting for your approval to send", actor, rollout: "r1", change_request: "c1", read_at: null, created_at: new Date().toISOString() };
+const actor = { id: 1, username: "demo_csi", full_name: "Priya Sharma", email: "", role: "csi_member" };
+const unread = { id: "n1", title: "UA requested edits on PY101 Python", actor, rollout: "r1", course: "c1", read_at: null, created_at: new Date().toISOString() };
 
 function respond(body: unknown) {
   return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve(body) });
@@ -22,14 +22,14 @@ describe("NotificationBell", () => {
       <MemoryRouter initialEntries={["/rollouts"]}>
         <Routes>
           <Route path="/rollouts" element={<NotificationBell />} />
-          <Route path="/requests/:id" element={<p>Request page</p>} />
+          <Route path="/rollouts/:id" element={<p>Rollout page</p>} />
         </Routes>
       </MemoryRouter>,
     );
 
     fireEvent.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
     fireEvent.click(screen.getByText(unread.title));
-    expect(await screen.findByText("Request page")).toBeInTheDocument();
+    expect(await screen.findByText("Rollout page")).toBeInTheDocument();
     await waitFor(() => {
       const readCall = fetchMock.mock.calls.find(([url]) => url.endsWith("/notifications/read/"));
       expect(JSON.parse((readCall as unknown as [string, RequestInit])[1].body as string)).toEqual({ ids: ["n1"] });

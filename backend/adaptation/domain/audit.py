@@ -29,7 +29,7 @@ def record_audit(
     actor_user,
     event_type: str,
     rollout=None,
-    change_request=None,
+    course=None,
     on_behalf_of: str = "",
     from_status: str = "",
     to_status: str = "",
@@ -40,7 +40,7 @@ def record_audit(
     log = AuditLog.objects.create(
         entity_type=entity_type,
         rollout=rollout,
-        change_request=change_request,
+        course=course or (rollout.course if rollout else None),
         actor=actor_user,
         on_behalf_of=on_behalf_of or "",
         event_type=event_type,

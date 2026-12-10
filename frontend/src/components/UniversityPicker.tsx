@@ -105,7 +105,7 @@ export function UniversityPicker({
             </label>
           </li>
         ))}
-        {!shown.length && <li className="px-3 py-4 text-center text-sm text-gray-500">{available.length ? "No university matches your search." : "Already shared with every university for this term."}</li>}
+        {!shown.length && <li className="px-3 py-4 text-center text-sm text-gray-500">{available.length ? "No university matches your search." : "Already raised for every university this term."}</li>}
       </ul>
 
       {shared.length > 0 && (

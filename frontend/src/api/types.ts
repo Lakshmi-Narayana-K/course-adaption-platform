@@ -1,23 +1,26 @@
-export type Role = "csi_coordinator" | "csi_head" | "university_user" | "leadership";
+export type Role = "csi_admin" | "csi_member" | "university_admin" | "university_member" | "platform_admin";
 
 export type Permission =
   | "manage_courses"
   | "manage_rollouts"
   | "approve_outgoing"
-  | "approve_rollout"
-  | "raise_request"
-  | "work_request"
-  | "review_request"
-  | "comment_external"
-  | "comment_internal"
+  | "review_rollout"
+  | "comment"
+  | "log_interaction"
   | "act_on_behalf"
   | "manage_contacts"
   | "view_dashboard"
   | "view_internal";
 
-export type RolloutStatus = "pending_approval" | "sent_back" | "shared" | "in_review" | "approved" | "live";
-export type ChangeRequestStatus = "open" | "pending_approval" | "sent_for_review" | "resolved" | "rejection_pending" | "rejected";
-export type SlaStatus = "on_track" | "at_risk" | "breached" | "paused" | "met";
+export type RolloutStatus =
+  | "awaiting_csi_head"
+  | "csi_head_changes_requested"
+  | "awaiting_university_review"
+  | "university_edits_requested"
+  | "approved_by_university"
+  | "live";
+export type WaitingOn = "csi_head" | "csi_team" | "university" | "nobody";
+export type SlaStatus = "on_track" | "at_risk" | "breached" | "met";
 
 export interface Choice {
   value: string;
@@ -35,10 +38,10 @@ export interface WorkflowTransition {
 
 export interface Meta {
   enums: Record<string, Choice[]>;
-  terminal_request_statuses: string[];
+  csi_head_review_statuses: RolloutStatus[];
   permissions: Choice[];
   role_permissions: Record<Role, Permission[]>;
-  workflows: { rollout: WorkflowTransition[]; change_request: WorkflowTransition[] };
+  workflows: { rollout: WorkflowTransition[] };
 }
 
 export interface UserBrief {
@@ -133,8 +136,8 @@ export interface AvailableAction {
   label: string;
   to_state: string;
   requires_reason: boolean;
-  /** True when a coordinator's action waits for the CSI Head before the university sees it. */
-  needs_head_approval: boolean;
+  /** True when CSI records a university decision and must name the contact it is for. */
+  needs_on_behalf_of: boolean;
 }
 
 export interface Rollout {
@@ -148,10 +151,14 @@ export interface Rollout {
   status: RolloutStatus;
   status_display: string;
   status_changed_at: string;
-  open_request_count: number;
-  /** Set (CSI/leadership only) when a newer NIAT base exists than this rollout has absorbed. */
+  waiting_on: WaitingOn;
+  /** Open university edit request: the clock runs until the revision is back with them. */
+  edit_sla: EditSla | null;
+  edits_requested_at: string | null;
+  /** Set (internal roles only) when a newer NIAT base exists than this rollout has absorbed. */
   newer_base_version_number: number | null;
-  shared_at: string;
+  raised_at: string;
+  sent_to_university_at: string | null;
   approved_at: string | null;
   live_at: string | null;
   updated_at: string;
@@ -161,58 +168,26 @@ export interface RolloutDetail extends Rollout {
   approved_by: UserBrief | null;
   approval_note: string;
   approval_on_behalf_of: string;
-  shared_by: UserBrief;
+  raised_by: UserBrief;
+  released_version: VersionBrief | null;
   available_actions: AvailableAction[];
   /** Newest first, ending with the base version the rollout started from. */
   versions: CourseVersion[];
 }
 
-export interface Sla {
+export interface EditSla {
   status: SlaStatus;
-  working_days: number;
   due_at: string;
   remaining_seconds: number;
-  paused_seconds: number;
-}
-
-export interface ChangeRequest {
-  id: string;
-  reference_code: string;
-  rollout: string;
-  rollout_status: RolloutStatus;
-  university: string;
-  university_code: string;
-  course: string;
-  course_code: string;
-  course_title: string;
-  term: string;
-  term_code: string;
-  request_type: string;
-  request_type_display: string;
-  target_module_or_topic: string;
-  description: string;
-  priority: string;
-  status: ChangeRequestStatus;
-  status_display: string;
-  status_changed_at: string;
-  resolution_reason: string;
-  owner: UserBrief | null;
-  created_by: UserBrief;
-  on_behalf_of: string;
-  resolved_in_version: VersionBrief | null;
-  sla: Sla;
-  available_actions: AvailableAction[];
-  created_at: string;
-  updated_at: string;
 }
 
 export interface Communication {
   id: string;
-  change_request: string | null;
-  change_request_code: string | null;
-  rollout: string;
+  course: string;
+  rollout: string | null;
   entry_type: "comment" | "interaction_log";
   channel: string;
+  visibility: "internal" | "external";
   author: UserBrief;
   on_behalf_of: string;
   participants_text: string;
@@ -222,11 +197,14 @@ export interface Communication {
   attachment_url: string;
   attachment_file_url: string;
   attachment_name: string;
+  created_at: string;
 }
 
 export interface AuditLog {
   id: string;
   entity_type: string;
+  rollout: string | null;
+  course: string | null;
   actor: UserBrief;
   on_behalf_of: string;
   event_type: string;
@@ -238,19 +216,15 @@ export interface AuditLog {
   created_at: string;
 }
 
-export interface RequestRow {
-  id: string;
-  reference_code: string;
+export interface AttentionRow {
+  rollout_id: string;
   university_code: string;
   course_code: string;
   term_code: string;
-  request_type: string;
-  status: ChangeRequestStatus;
-  priority: string;
-  owner_name: string;
+  status: RolloutStatus;
+  coordinator_name: string;
   sla_status: SlaStatus;
   sla_due_at: string;
-  updated_at: string;
 }
 
 export interface HeatmapCell {
@@ -258,7 +232,7 @@ export interface HeatmapCell {
   university_code: string;
   course_code: string;
   status: RolloutStatus;
-  open_requests: number;
+  edit_rounds: number;
   version_label: string;
 }
 
@@ -270,14 +244,14 @@ export interface Heatmap {
 }
 
 export interface Dashboard {
-  open_requests: number;
-  waiting_on_university: number;
   rollouts_by_status: Partial<Record<RolloutStatus, number>>;
-  sla_summary: Record<SlaStatus, number>;
-  sla_compliance: { resolved: number; met: number; breached: number; compliance_pct: number | null };
-  needs_attention: RequestRow[];
-  open_by_university: { university_code: string; total: number; by_status: Partial<Record<ChangeRequestStatus, number>> }[];
-  weekly_trend: { week_start: string; created: number; resolved: number; breached: number; compliance_pct: number | null }[];
+  waiting_on: Partial<Record<WaitingOn, number>>;
+  open_edit_requests: number;
+  edit_sla: Record<"on_track" | "at_risk" | "breached", number>;
+  edit_sla_compliance: { completed: number; met: number; breached: number; compliance_pct: number | null };
+  needs_attention: AttentionRow[];
+  by_university: { university_code: string; total: number; by_status: Partial<Record<RolloutStatus, number>> }[];
+  weekly_trend: { week_start: string; requested: number; returned: number; breached: number; compliance_pct: number | null }[];
   heatmap: Heatmap;
 }
 
@@ -286,7 +260,7 @@ export interface Notification {
   title: string;
   actor: UserBrief;
   rollout: string | null;
-  change_request: string | null;
+  course: string | null;
   read_at: string | null;
   created_at: string;
 }

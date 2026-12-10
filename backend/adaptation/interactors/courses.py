@@ -1,13 +1,16 @@
 from django.db import IntegrityError, transaction
 from django.db.models import Max
 
-from adaptation.constants.enums import AuditEntityType, RolloutStatus
+from adaptation.constants.enums import (
+    CSI_EDITABLE_STATUSES,
+    CSI_HEAD_REVIEW_STATUSES,
+    AuditEntityType,
+)
 from adaptation.constants.permissions import Permission
 from adaptation.domain import access_policy as policy
 from adaptation.domain.access_policy import Actor
 from adaptation.domain.audit import record_audit
 from adaptation.exceptions import DomainError
-from adaptation.interactors.rollouts import reopen_for_review
 from adaptation.models import Course, CourseRollout, CourseVersion, Program
 from adaptation.storages.artifact_storage import ArtifactStorageService
 
@@ -73,7 +76,12 @@ def _create_version(actor: Actor, *, course: Course, rollout: CourseRollout | No
 @transaction.atomic
 def upload_base_version(actor: Actor, course: Course, *, artifact_url: str = "",
                         artifact_file=None, notes: str = "") -> CourseVersion:
-    """Add the next base version (v1, v2, …); rollouts already shared keep theirs."""
+    """Add the next base version (v1, v2, …).
+
+    Rollouts still in the CSI Head's first review that have no university-specific version
+    move to the new base, so the Head reviews the updated document. Rollouts already with a
+    university keep theirs and are flagged as behind.
+    """
     policy.require(actor, Permission.MANAGE_COURSES)
     course = Course.objects.select_for_update().get(pk=course.pk)
     version = _create_version(
@@ -85,20 +93,40 @@ def upload_base_version(actor: Actor, course: Course, *, artifact_url: str = "",
         entity_type=AuditEntityType.COURSE_VERSION,
         actor_user=actor.user,
         event_type="base_version_uploaded",
+        course=course,
         after={"course": course.code, "version": version.label},
     )
+    in_first_review = CourseRollout.objects.filter(
+        course=course, status__in=CSI_HEAD_REVIEW_STATUSES, sent_to_university_at__isnull=True,
+    ).exclude(versions__isnull=False)
+    for rollout in in_first_review.select_for_update():
+        previous = rollout.current_version.label
+        rollout.base_version = version
+        rollout.current_version = version
+        rollout.save(update_fields=["base_version", "current_version", "updated_at"])
+        record_audit(
+            entity_type=AuditEntityType.COURSE_VERSION,
+            actor_user=actor.user,
+            event_type="base_version_applied",
+            rollout=rollout,
+            before={"current_version": previous},
+            after={"current_version": version.label},
+        )
     return version
 
 
 @transaction.atomic
 def upload_rollout_version(actor: Actor, rollout: CourseRollout, *, artifact_url: str = "",
                            artifact_file=None, notes: str = "") -> CourseVersion:
-    """Add the university's next version and make it current; an approval no longer applies."""
+    """Add the university's next version; it reaches them only after the CSI Head approves."""
     policy.require(actor, Permission.MANAGE_COURSES)
     rollout = CourseRollout.objects.select_for_update().get(pk=rollout.pk)
-    if rollout.status == RolloutStatus.LIVE:
-        raise DomainError("This rollout is live; its version can no longer change.",
-                          code="rollout_live")
+    if rollout.status not in CSI_EDITABLE_STATUSES:
+        raise DomainError(
+            f"This rollout is '{rollout.get_status_display()}'. A new version can be uploaded "
+            "only while it is with CSI (in the Head's review or after edits are requested).",
+            code="rollout_not_editable",
+        )
     version = _create_version(
         actor, course=rollout.course, rollout=rollout,
         siblings=CourseVersion.objects.filter(rollout=rollout),
@@ -115,7 +143,4 @@ def upload_rollout_version(actor: Actor, rollout: CourseRollout, *, artifact_url
         before={"current_version": previous_version.label},
         after={"current_version": version.label},
     )
-    if rollout.status == RolloutStatus.APPROVED:
-        rollout = reopen_for_review(rollout, actor.user,
-                                    cause=f"New version {version.label} uploaded")
     return version

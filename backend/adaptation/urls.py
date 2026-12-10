@@ -1,7 +1,6 @@
 from django.urls import path
 
 from adaptation.views.auth import api_wrapper as auth
-from adaptation.views.change_requests import api_wrapper as change_requests
 from adaptation.views.communications import api_wrapper as communications
 from adaptation.views.courses import api_wrapper as courses
 from adaptation.views.dashboards import api_wrapper as dashboards
@@ -29,13 +28,10 @@ urlpatterns = [
     path("versions/<uuid:pk>/document/", courses.VersionDocumentView.as_view(),
          name="version-document"),
     path("rollouts/", rollouts.RolloutListView.as_view()),
+    path("rollouts/bulk-transition/", rollouts.RolloutBulkTransitionView.as_view()),
     path("rollouts/<uuid:pk>/", rollouts.RolloutDetailView.as_view()),
     path("rollouts/<uuid:pk>/transition/", rollouts.RolloutTransitionView.as_view()),
     path("rollouts/<uuid:pk>/versions/", rollouts.RolloutVersionListView.as_view()),
-    path("change-requests/", change_requests.ChangeRequestListView.as_view()),
-    path("change-requests/<uuid:pk>/", change_requests.ChangeRequestDetailView.as_view()),
-    path("change-requests/<uuid:pk>/transition/",
-         change_requests.ChangeRequestTransitionView.as_view()),
     path("communications/", communications.CommunicationListView.as_view()),
     path("communications/<uuid:pk>/attachment/",
          communications.CommunicationAttachmentView.as_view(), name="communication-attachment"),

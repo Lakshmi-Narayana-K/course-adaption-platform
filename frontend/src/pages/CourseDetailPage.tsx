@@ -6,6 +6,7 @@ import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { Course, CourseVersion, Rollout, Term, University } from "../api/types";
 import { useCan } from "../auth/AuthContext";
+import { ActivityPanel } from "../components/ActivityPanel";
 import { DocumentViewer } from "../components/DocumentViewer";
 import { UniversityPicker } from "../components/UniversityPicker";
 import { VersionBadge, VersionTimeline } from "../components/VersionTimeline";
@@ -50,7 +51,7 @@ export function CourseDetailPage() {
             )}
             {can("manage_rollouts") && (
               <Button disabled={!latestBase} onClick={() => setSharing(true)} title={latestBase ? undefined : "Upload a base version first"}>
-                <Send className="h-4 w-4" /> Share with universities
+                <Send className="h-4 w-4" /> {can("approve_outgoing") ? "Send to universities" : "Raise for approval"}
               </Button>
             )}
           </>
@@ -64,7 +65,7 @@ export function CourseDetailPage() {
 
         <Card title={`Rollouts (${rollouts.data?.length ?? 0})`} className="lg:col-span-3">
           {rollouts.data?.length ? (
-            <Table headers={["University", "Term", "Status", "Current version", "Open requests"]}>
+            <Table headers={["University", "Term", "Status", "Current version"]}>
               {rollouts.data.map((rollout, index) => (
                 <motion.tr key={rollout.id} {...staggerIn(index)} className="hover:bg-gray-50">
                   <Td>
@@ -74,7 +75,7 @@ export function CourseDetailPage() {
                   </Td>
                   <Td>{rollout.term.code}</Td>
                   <Td>
-                    <StatusPill status={rollout.status} label={rollout.status_display} />
+                    <StatusPill status={rollout.status} />
                   </Td>
                   <Td>
                     <span className="flex flex-wrap items-center gap-1.5">
@@ -82,21 +83,28 @@ export function CourseDetailPage() {
                       {rollout.newer_base_version_number && <Badge tone="amber">Behind Base v{rollout.newer_base_version_number}</Badge>}
                     </span>
                   </Td>
-                  <Td>{rollout.open_request_count || "—"}</Td>
                 </motion.tr>
               ))}
             </Table>
           ) : (
-            <EmptyState>Not shared with any university yet.</EmptyState>
+            <EmptyState>Not raised for any university yet.</EmptyState>
           )}
         </Card>
       </div>
+
+      {can("view_internal") && (
+        <ActivityPanel
+          scope={{ course: courseId }}
+          title="Course discussion (CSI only)"
+          composerHint="Only CSI sees this discussion. Use a rollout's activity to talk with a university."
+        />
+      )}
 
       <DocumentViewer versions={baseVersions.data ?? []} openId={viewingId} onClose={() => setViewingId(null)} />
       <VersionUploadModal
         open={uploading}
         title={`Upload base version for ${course.data.code}`}
-        hint="Base versions are the NIAT curriculum. New shares start from the latest base. Rollouts already shared keep their own document and are flagged 'Behind' until CSI uploads a merged version."
+        hint="Base versions are the NIAT curriculum. New rollouts start from the latest base, and so do rollouts still in their first CSI Head review without their own version. Others are flagged 'Behind' until CSI uploads a merged version."
         endpoint={`/courses/${courseId}/versions/`}
         onClose={() => setUploading(false)}
         onSaved={() => void Promise.all([baseVersions.reload(), course.reload()])}
@@ -118,6 +126,8 @@ export function CourseDetailPage() {
 }
 
 function ShareModal({ course, existing, onClose, onShared }: { course: Course; existing: Rollout[]; onClose: () => void; onShared: () => void }) {
+  const can = useCan();
+  const headApproves = !can("approve_outgoing");
   const universities = useApi(() => api.get<University[]>("/universities/"), []);
   const terms = useApi(() => api.get<Term[]>("/terms/"), []);
   const [termId, setTermId] = useState("");
@@ -151,11 +161,12 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
   };
 
   return (
-    <Modal open title={`Share ${course.code} Base ${course.latest_base_version?.label ?? ""}`} onClose={onClose} wide>
+    <Modal open title={`${headApproves ? "Raise" : "Send"} ${course.code} Base ${course.latest_base_version?.label ?? ""}`} onClose={onClose} wide>
       <div className="space-y-3">
         <ErrorBanner message={error} />
         <p className="text-xs text-gray-500">
-          Each university gets its own rollout, starting from the latest base version ({formatDateTime(course.latest_base_version?.created_at)}), owned by that university's CSI coordinator.
+          Each university gets its own rollout, starting from the latest base version ({formatDateTime(course.latest_base_version?.created_at)}), owned by that university's CSI coordinator.{" "}
+          {headApproves ? "The CSI Head approves before any university sees it." : "As CSI Head, yours go straight to the universities for review."}
         </p>
         <Field label="Term">
           <Select
@@ -180,7 +191,8 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
             Cancel
           </Button>
           <Button busy={busy} disabled={!activeTerm || !selected.length} onClick={share}>
-            {selected.length > 1 ? `Share with ${selected.length} universities` : "Share"}
+            {headApproves ? "Raise for approval" : "Send to universities"}
+            {selected.length > 1 ? ` (${selected.length})` : ""}
           </Button>
         </div>
       </div>

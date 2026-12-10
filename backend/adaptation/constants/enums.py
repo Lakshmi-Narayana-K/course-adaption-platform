@@ -2,14 +2,18 @@ from django.db import models
 
 
 class Role(models.TextChoices):
-    CSI_COORDINATOR = "csi_coordinator", "CSI Coordinator"
-    CSI_HEAD = "csi_head", "CSI Head"
-    UNIVERSITY_USER = "university_user", "University"
-    LEADERSHIP = "leadership", "Leadership"
+    """Every sector has an Admin and Members; the platform admin monitors everything."""
+
+    CSI_ADMIN = "csi_admin", "CSI Head (Admin)"
+    CSI_MEMBER = "csi_member", "CSI Coordinator (Member)"
+    UNIVERSITY_ADMIN = "university_admin", "Academic Head (University Admin)"
+    UNIVERSITY_MEMBER = "university_member", "University Member"
+    PLATFORM_ADMIN = "platform_admin", "Platform Admin"
 
 
-INTERNAL_ROLES = frozenset({Role.CSI_COORDINATOR, Role.CSI_HEAD, Role.LEADERSHIP})
-CSI_ROLES = frozenset({Role.CSI_COORDINATOR, Role.CSI_HEAD})
+CSI_ROLES = frozenset({Role.CSI_ADMIN, Role.CSI_MEMBER})
+UNIVERSITY_ROLES = frozenset({Role.UNIVERSITY_ADMIN, Role.UNIVERSITY_MEMBER})
+INTERNAL_ROLES = CSI_ROLES | {Role.PLATFORM_ADMIN}
 
 
 class ContactDesignation(models.TextChoices):
@@ -22,57 +26,43 @@ class ContactDesignation(models.TextChoices):
 
 
 class RolloutStatus(models.TextChoices):
-    PENDING_APPROVAL = "pending_approval", "Awaiting CSI Head"
-    SENT_BACK = "sent_back", "Sent Back"
-    SHARED = "shared", "Shared"
-    IN_REVIEW = "in_review", "In Review"
-    APPROVED = "approved", "Approved"
+    AWAITING_CSI_HEAD = "awaiting_csi_head", "Awaiting CSI Head approval"
+    CHANGES_REQUESTED_BY_CSI_HEAD = "csi_head_changes_requested", "Changes requested by CSI Head"
+    AWAITING_UNIVERSITY_REVIEW = "awaiting_university_review", "Awaiting university review"
+    EDITS_REQUESTED_BY_UNIVERSITY = "university_edits_requested", "Edits requested by university"
+    APPROVED_BY_UNIVERSITY = "approved_by_university", "Approved by university"
     LIVE = "live", "Live"
 
 
-# Not yet released to the university: hidden from university users entirely.
-UNRELEASED_ROLLOUT_STATUSES = frozenset({RolloutStatus.PENDING_APPROVAL, RolloutStatus.SENT_BACK})
-
-
-class RequestType(models.TextChoices):
-    SYLLABUS_ADDITION = "syllabus_addition", "Syllabus Addition"
-    SYLLABUS_EDIT = "syllabus_edit", "Syllabus Edit"
-    SYLLABUS_DELETION = "syllabus_deletion", "Syllabus Deletion"
-    MODULE_SUBJECT_CHANGE = "module_subject_change", "Module / Subject Change"
-    HOURS_CHANGE = "hours_change", "Hours / Slot Change"
-    CLARIFICATION = "clarification", "Clarification"
-    OTHER = "other", "Other"
-
-
-class ChangeRequestStatus(models.TextChoices):
-    OPEN = "open", "Open"
-    PENDING_APPROVAL = "pending_approval", "Awaiting CSI Head"
-    REJECTION_PENDING = "rejection_pending", "Rejection Awaiting CSI Head"
-    SENT_FOR_REVIEW = "sent_for_review", "Sent For Review"
-    RESOLVED = "resolved", "Resolved"
-    REJECTED = "rejected", "Rejected"
-
-
-TERMINAL_REQUEST_STATUSES = frozenset({ChangeRequestStatus.RESOLVED, ChangeRequestStatus.REJECTED})
-# CSI-internal steps; universities keep seeing the request as Open until the Head decides.
-AWAITING_HEAD_REQUEST_STATUSES = frozenset({
-    ChangeRequestStatus.PENDING_APPROVAL, ChangeRequestStatus.REJECTION_PENDING,
+# CSI-internal review: universities never see these steps or what is being reviewed.
+CSI_HEAD_REVIEW_STATUSES = frozenset({
+    RolloutStatus.AWAITING_CSI_HEAD, RolloutStatus.CHANGES_REQUESTED_BY_CSI_HEAD,
 })
-SLA_PAUSED_REQUEST_STATUSES = frozenset({ChangeRequestStatus.SENT_FOR_REVIEW})
+# CSI may upload a new version only while the document is with CSI.
+CSI_EDITABLE_STATUSES = CSI_HEAD_REVIEW_STATUSES | {RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY}
 
 
-class Priority(models.TextChoices):
-    LOW = "low", "Low"
-    MEDIUM = "medium", "Medium"
-    HIGH = "high", "High"
-    URGENT = "urgent", "Urgent"
+class WaitingOn(models.TextChoices):
+    CSI_HEAD = "csi_head", "CSI Head"
+    CSI_TEAM = "csi_team", "CSI Coordinator"
+    UNIVERSITY = "university", "University"
+    NOBODY = "nobody", "Nobody"
+
+
+WAITING_ON_BY_STATUS = {
+    RolloutStatus.AWAITING_CSI_HEAD: WaitingOn.CSI_HEAD,
+    RolloutStatus.CHANGES_REQUESTED_BY_CSI_HEAD: WaitingOn.CSI_TEAM,
+    RolloutStatus.AWAITING_UNIVERSITY_REVIEW: WaitingOn.UNIVERSITY,
+    RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY: WaitingOn.CSI_TEAM,
+    RolloutStatus.APPROVED_BY_UNIVERSITY: WaitingOn.CSI_HEAD,
+    RolloutStatus.LIVE: WaitingOn.NOBODY,
+}
 
 
 class SlaStatus(models.TextChoices):
     ON_TRACK = "on_track", "On Track"
     AT_RISK = "at_risk", "At Risk"
     BREACHED = "breached", "Breached"
-    PAUSED = "paused", "Paused"
     MET = "met", "Met"
 
 
@@ -89,12 +79,12 @@ class CommunicationChannel(models.TextChoices):
 
 
 class Visibility(models.TextChoices):
-    INTERNAL = "internal", "Internal"
-    EXTERNAL = "external", "External"
+    INTERNAL = "internal", "CSI only"
+    EXTERNAL = "external", "Shared with the university"
 
 
 class AuditEntityType(models.TextChoices):
     ROLLOUT = "rollout", "Rollout"
-    CHANGE_REQUEST = "change_request", "Change Request"
+    COURSE = "course", "Course"
     COURSE_VERSION = "course_version", "Course Version"
     COMMUNICATION = "communication", "Communication"

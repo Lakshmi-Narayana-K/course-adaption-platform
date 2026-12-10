@@ -1,19 +1,8 @@
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 
 from adaptation.constants.permissions import Permission, has_permission
-from adaptation.constants.workflows import (
-    CHANGE_REQUEST_TRANSITIONS,
-    ROLLOUT_TRANSITIONS,
-    Transition,
-)
-from adaptation.exceptions import (
-    DomainError,
-    InvalidTransitionError,
-    PermissionDeniedError,
-    TransitionGuardError,
-)
-
-GuardFn = Callable[[object], None]
+from adaptation.constants.workflows import ROLLOUT_TRANSITIONS, Transition
+from adaptation.exceptions import DomainError, InvalidTransitionError, PermissionDeniedError
 
 
 class StateMachine:
@@ -42,15 +31,7 @@ class StateMachine:
             return transition.approved_state
         return transition.to_state
 
-    def validate(
-        self,
-        *,
-        entity,
-        action: str,
-        role: str,
-        reason: str = "",
-        guards: dict[str, GuardFn] | None = None,
-    ) -> Transition:
+    def validate(self, *, entity, action: str, role: str, reason: str = "") -> Transition:
         transition = self.get(action)
         if entity.status not in transition.from_states:
             raise InvalidTransitionError(
@@ -63,13 +44,7 @@ class StateMachine:
             raise DomainError(
                 f"A reason is required for '{transition.label}'.", code="reason_required"
             )
-        if transition.guard:
-            guard = (guards or {}).get(transition.guard)
-            if guard is None:
-                raise TransitionGuardError(f"Guard '{transition.guard}' is not registered.")
-            guard(entity)
         return transition
 
 
 rollout_state_machine = StateMachine(ROLLOUT_TRANSITIONS)
-change_request_state_machine = StateMachine(CHANGE_REQUEST_TRANSITIONS)

@@ -7,7 +7,7 @@ Every API request is resolved to an ``Actor``. What a role may do comes from
 from dataclasses import dataclass
 from uuid import UUID
 
-from adaptation.constants.enums import CommunicationEntryType, Role
+from adaptation.constants.enums import UNIVERSITY_ROLES, CommunicationEntryType
 from adaptation.constants.permissions import ROLE_PERMISSIONS, Permission, has_permission
 from adaptation.exceptions import PermissionDeniedError
 
@@ -21,7 +21,7 @@ class Actor:
 
     @property
     def is_university_scoped(self) -> bool:
-        return self.role == Role.UNIVERSITY_USER
+        return self.role in UNIVERSITY_ROLES
 
     @property
     def permissions(self) -> list[str]:
@@ -39,7 +39,7 @@ def build_actor(user) -> Actor:
     profile = getattr(user, "profile", None)
     if profile is None:
         raise PermissionDeniedError("Your account has no platform role assigned.")
-    if profile.role == Role.UNIVERSITY_USER:
+    if profile.role in UNIVERSITY_ROLES:
         if profile.university_id is None:
             raise PermissionDeniedError("Your account is not linked to a university.")
         if not profile.university.portal_login_enabled:
@@ -69,9 +69,9 @@ def ensure_on_behalf_of_allowed(actor: Actor, on_behalf_of: str) -> None:
 
 def ensure_can_post_communication(actor: Actor, *, entry_type: str) -> None:
     if entry_type == CommunicationEntryType.COMMENT:
-        require(actor, Permission.COMMENT_EXTERNAL)
+        require(actor, Permission.COMMENT)
     else:
-        require(actor, Permission.COMMENT_INTERNAL)
+        require(actor, Permission.LOG_INTERACTION)
 
 
 def can_view_internal(actor: Actor) -> bool:

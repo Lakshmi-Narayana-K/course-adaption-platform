@@ -1,36 +1,28 @@
 from django.db import transaction
 from django.utils import timezone
 
-from adaptation.constants.enums import TERMINAL_REQUEST_STATUSES, AuditEntityType, RolloutStatus
+from adaptation.constants.enums import AuditEntityType, RolloutStatus
 from adaptation.constants.permissions import Permission
-from adaptation.constants.workflows import ROLLOUT_REOPENABLE_STATUSES
 from adaptation.domain import access_policy as policy
 from adaptation.domain.access_policy import Actor
 from adaptation.domain.audit import record_audit, snapshot
 from adaptation.domain.state_machine import rollout_state_machine
-from adaptation.exceptions import DomainError, TransitionGuardError
-from adaptation.interactors.common import seconds_since
+from adaptation.exceptions import DomainError
+from adaptation.interactors.common import edit_sla_snapshot, edits_due_at, seconds_since
+from adaptation.interactors.communications import post_communication
 from adaptation.models import Course, CourseRollout, Term, University
 
 APPROVAL_FIELDS = ("approved_by", "approved_at", "approval_note", "approval_on_behalf_of")
 
-
-def open_change_request_count(rollout: CourseRollout) -> int:
-    return rollout.change_requests.exclude(status__in=TERMINAL_REQUEST_STATUSES).count()
-
-
-def _guard_no_open_requests(rollout: CourseRollout) -> None:
-    if open_change_request_count(rollout):
-        raise TransitionGuardError(
-            "Resolve or reject every open change request before approving."
-        )
-
-
-ROLLOUT_GUARDS = {"no_open_requests": _guard_no_open_requests}
+# A reason given with these actions is also posted to the rollout's timeline.
+REASON_PREFIXES = {
+    "request_changes": "CSI Head requested changes: ",
+    "request_edits": "Requested edits: ",
+}
 
 
 @transaction.atomic
-def share_course(
+def raise_for_approval(
     actor: Actor,
     *,
     course: Course,
@@ -38,60 +30,52 @@ def share_course(
     universities: list[University],
     coordinator=None,
 ) -> list[CourseRollout]:
-    """Share the course's latest base version with each university for a term."""
+    """Create one rollout per university from the course's latest base version.
+
+    A coordinator's rollouts wait for the CSI Head; the Head's own go straight to the university.
+    """
     policy.require(actor, Permission.MANAGE_COURSES)
     base_version = (
         course.versions.filter(rollout__isnull=True).order_by("-version_number").first()
     )
     if base_version is None:
-        raise DomainError("Upload a base version of the course before sharing it.")
+        raise DomainError("Upload a base version of the course before raising it for approval.")
     if term.program_id != course.program_id:
         raise DomainError("The term belongs to a different program than the course.")
     if not universities:
         raise DomainError("Select at least one university.")
 
     now = timezone.now()
-    approved = actor.can(Permission.APPROVE_OUTGOING)
-    status = RolloutStatus.SHARED if approved else RolloutStatus.PENDING_APPROVAL
+    sends_directly = actor.can(Permission.APPROVE_OUTGOING)
+    status = (RolloutStatus.AWAITING_UNIVERSITY_REVIEW if sends_directly
+              else RolloutStatus.AWAITING_CSI_HEAD)
     created: list[CourseRollout] = []
     for university in universities:
         if university.program_id != course.program_id:
             raise DomainError(f"{university.code} belongs to a different program.")
-        rollout = _resubmittable_rollout(course=course, term=term, university=university)
-        from_status = rollout.status if rollout else ""
-        if rollout is None:
-            rollout = CourseRollout(university=university, course=course, term=term,
-                                    current_version=base_version)
-        elif not rollout.versions.exists():
-            rollout.current_version = base_version
-        rollout.coordinator = coordinator or university.default_coordinator or actor.user
-        rollout.base_version = base_version
-        rollout.status = status
-        rollout.status_changed_at = now
-        rollout.shared_by = actor.user
-        rollout.shared_at = now
-        rollout.save()
+        if CourseRollout.objects.filter(university=university, course=course, term=term).exists():
+            raise DomainError(
+                f"{course.code} is already raised for {university.code} in {term.code}."
+            )
+        rollout = CourseRollout.objects.create(
+            university=university, course=course, term=term,
+            coordinator=coordinator or university.default_coordinator or actor.user,
+            base_version=base_version, current_version=base_version,
+            released_version=base_version if sends_directly else None,
+            status=status, status_changed_at=now,
+            raised_by=actor.user, raised_at=now,
+            sent_to_university_at=now if sends_directly else None,
+        )
         record_audit(
             entity_type=AuditEntityType.ROLLOUT,
             actor_user=actor.user,
-            event_type="shared" if approved else "share_requested",
+            event_type="sent_to_university" if sends_directly else "raised_for_approval",
             rollout=rollout,
-            from_status=from_status,
             to_status=status,
             after={"version": base_version.label, "term": term.code},
         )
         created.append(rollout)
     return created
-
-
-def _resubmittable_rollout(*, course: Course, term: Term,
-                           university: University) -> CourseRollout | None:
-    """A share the CSI Head sent back may be submitted again; any other existing one blocks."""
-    existing = CourseRollout.objects.filter(university=university, course=course,
-                                            term=term).first()
-    if existing is None or existing.status == RolloutStatus.SENT_BACK:
-        return existing
-    raise DomainError(f"{course.code} is already shared with {university.code} for {term.code}.")
 
 
 def _move(rollout: CourseRollout, *, to_status: str, actor_user, event_type: str,
@@ -117,6 +101,19 @@ def _move(rollout: CourseRollout, *, to_status: str, actor_user, event_type: str
     return rollout
 
 
+def _release_to_university(rollout: CourseRollout, now) -> dict:
+    """Bookkeeping when a version reaches the university; returns extra audit data."""
+    extra = {"released_version": rollout.current_version.label}
+    rollout.released_version = rollout.current_version
+    rollout.sent_to_university_at = rollout.sent_to_university_at or now
+    snapshot_ = edit_sla_snapshot(rollout)
+    if snapshot_ is not None:
+        extra["edit_sla_met"] = snapshot_.remaining_seconds >= 0
+        rollout.edits_requested_at = None
+        rollout.edits_due_at = None
+    return extra
+
+
 @transaction.atomic
 def transition_rollout(
     actor: Actor,
@@ -130,12 +127,22 @@ def transition_rollout(
     policy.ensure_university_access(actor, rollout.university_id)
     policy.ensure_on_behalf_of_allowed(actor, on_behalf_of)
     transition = rollout_state_machine.validate(
-        entity=rollout, action=action, role=actor.role, reason=note, guards=ROLLOUT_GUARDS
+        entity=rollout, action=action, role=actor.role, reason=note
     )
+    if (transition.permission == Permission.REVIEW_ROLLOUT and not actor.is_university_scoped
+            and not on_behalf_of.strip()):
+        raise DomainError(
+            "Say which university contact you are recording this decision for.",
+            code="on_behalf_of_required",
+        )
     now = timezone.now()
     to_status = rollout_state_machine.target(transition, actor.role)
-    if to_status == RolloutStatus.SHARED:
-        rollout.shared_at = now
+    extra = {"note": note} if note else {}
+    if to_status == RolloutStatus.AWAITING_UNIVERSITY_REVIEW:
+        extra.update(_release_to_university(rollout, now))
+    if action == "request_edits":
+        rollout.edits_requested_at = now
+        rollout.edits_due_at = edits_due_at(now)
     if action == "approve":
         rollout.approved_by = actor.user
         rollout.approved_at = now
@@ -143,27 +150,22 @@ def transition_rollout(
         rollout.approval_on_behalf_of = on_behalf_of
     if action == "go_live":
         rollout.live_at = now
-    return _move(rollout, to_status=to_status, actor_user=actor.user,
-                 event_type=f"status_changed:{action}", on_behalf_of=on_behalf_of,
-                 extra_after={"note": note} if note else None)
+    rollout = _move(rollout, to_status=to_status, actor_user=actor.user,
+                    event_type=f"status_changed:{action}", on_behalf_of=on_behalf_of,
+                    extra_after=extra)
+    if action in REASON_PREFIXES:
+        post_communication(actor, rollout=rollout, body=f"{REASON_PREFIXES[action]}{note}",
+                           on_behalf_of=on_behalf_of, reason_for=action)
+    return rollout
 
 
-def reopen_for_review(rollout: CourseRollout, actor_user, *, cause: str) -> CourseRollout:
-    """System move back to In Review when a request is raised or an approved version is replaced."""
-    rollout = CourseRollout.objects.select_for_update().get(pk=rollout.pk)
-    if rollout.status == RolloutStatus.IN_REVIEW:
-        return rollout
-    if rollout.status not in ROLLOUT_REOPENABLE_STATUSES:
-        raise DomainError(
-            f"This rollout is '{rollout.get_status_display()}', so it can't be changed now.",
-            code="rollout_live",
-        )
-    rollout.approved_by = None
-    rollout.approved_at = None
-    rollout.approval_note = ""
-    rollout.approval_on_behalf_of = ""
-    return _move(rollout, to_status=RolloutStatus.IN_REVIEW, actor_user=actor_user,
-                 event_type="status_changed:reopened", extra_after={"cause": cause})
+@transaction.atomic
+def bulk_transition(actor: Actor, rollouts: list[CourseRollout], *, action: str,
+                    note: str = "") -> list[CourseRollout]:
+    """The CSI Head approving or returning a whole course's rollouts in one go."""
+    if not rollouts:
+        raise DomainError("Select at least one rollout.")
+    return [transition_rollout(actor, rollout, action=action, note=note) for rollout in rollouts]
 
 
 @transaction.atomic

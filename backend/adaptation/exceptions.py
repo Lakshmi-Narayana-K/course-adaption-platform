@@ -18,10 +18,6 @@ class InvalidTransitionError(DomainError):
     code = "invalid_transition"
 
 
-class TransitionGuardError(DomainError):
-    code = "transition_guard_failed"
-
-
 class PermissionDeniedError(Exception):
     """Raised when the actor's role or scope does not allow the operation (HTTP 403)."""
 

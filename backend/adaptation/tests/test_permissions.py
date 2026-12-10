@@ -7,24 +7,23 @@ from adaptation.exceptions import PermissionDeniedError
 from adaptation.interactors import communications
 
 
-def test_role_table_is_the_v1_contract():
-    assert ROLE_PERMISSIONS[Role.CSI_HEAD] == frozenset(Permission)
-    assert ROLE_PERMISSIONS[Role.CSI_COORDINATOR] == (
+def test_role_table_is_the_admin_member_contract():
+    assert ROLE_PERMISSIONS[Role.CSI_ADMIN] == frozenset(Permission)
+    assert ROLE_PERMISSIONS[Role.CSI_MEMBER] == (
         frozenset(Permission) - {Permission.APPROVE_OUTGOING}
     )
-    assert ROLE_PERMISSIONS[Role.UNIVERSITY_USER] == {
-        Permission.APPROVE_ROLLOUT, Permission.RAISE_REQUEST, Permission.REVIEW_REQUEST,
-        Permission.COMMENT_EXTERNAL,
-    }
-    assert ROLE_PERMISSIONS[Role.LEADERSHIP] == {Permission.VIEW_DASHBOARD,
-                                                  Permission.VIEW_INTERNAL}
+    assert ROLE_PERMISSIONS[Role.UNIVERSITY_ADMIN] == {Permission.REVIEW_ROLLOUT,
+                                                       Permission.COMMENT}
+    assert ROLE_PERMISSIONS[Role.UNIVERSITY_MEMBER] == {Permission.COMMENT}
+    assert ROLE_PERMISSIONS[Role.PLATFORM_ADMIN] == {Permission.VIEW_DASHBOARD,
+                                                     Permission.VIEW_INTERNAL}
 
 
 def test_me_returns_the_permission_list(world):
     data = world.client(world.univ_a).get("/api/v1/auth/me/").data
-    assert data["role"] == Role.UNIVERSITY_USER
+    assert data["role"] == Role.UNIVERSITY_ADMIN
     assert data["university"]["code"] == "UA"
-    assert set(data["permissions"]) == ROLE_PERMISSIONS[Role.UNIVERSITY_USER]
+    assert set(data["permissions"]) == ROLE_PERMISSIONS[Role.UNIVERSITY_ADMIN]
 
 
 def test_accounts_without_role_or_portal_are_rejected(world):
@@ -33,17 +32,24 @@ def test_accounts_without_role_or_portal_are_rejected(world):
     assert world.client(world.univ_c).get("/api/v1/rollouts/").status_code == 403
 
 
-def test_university_users_only_see_their_own_university(world):
-    own = world.share(world.uni_a)
-    other = world.share(world.uni_b)
-    client = world.client(world.univ_a)
+def test_universities_only_see_their_own_released_rollouts(world):
+    own = world.send(world.uni_a)
+    world.raise_rollout(world.uni_a.__class__.objects.create(
+        program=world.program, code="UD", name="Uni UD", portal_login_enabled=True))
+    other = world.send(world.uni_b)
+    client = world.client(world.member_a)
 
     assert [r["id"] for r in client.get("/api/v1/rollouts/").data] == [str(own.pk)]
     assert client.get(f"/api/v1/rollouts/{other.pk}/").status_code == 404
     assert [u["code"] for u in client.get("/api/v1/universities/").data] == ["UA"]
     assert {c["university_code"] for c in client.get("/api/v1/contacts/").data} == {"UA"}
-    other_request = world.change_request(other)
-    assert client.get(f"/api/v1/change-requests/{other_request.pk}/").status_code == 404
+
+
+def test_rollouts_awaiting_the_csi_head_are_invisible_to_the_university(world):
+    rollout = world.raise_rollout()
+    client = world.client(world.univ_a)
+    assert client.get("/api/v1/rollouts/").data == []
+    assert client.get(f"/api/v1/rollouts/{rollout.pk}/").status_code == 404
 
 
 @pytest.mark.parametrize(
@@ -60,59 +66,94 @@ def test_university_users_cannot_use_internal_endpoints(world, method, path, pay
     assert response.status_code == 403
 
 
-def test_leadership_is_read_only(world):
-    rollout = world.share()
-    client = world.client(world.leader)
+def test_platform_admin_monitors_everything_but_changes_nothing(world):
+    rollout = world.raise_rollout()
+    communications.post_communication(world.actor(world.csi), course=world.course,
+                                      body="Internal course note")
+    client = world.client(world.platform)
     assert client.get("/api/v1/dashboard/").status_code == 200
+    assert [r["id"] for r in client.get("/api/v1/rollouts/").data] == [str(rollout.pk)]
     assert client.get(f"/api/v1/rollouts/{rollout.pk}/").data["available_actions"] == []
-    assert client.post("/api/v1/change-requests/", {
-        "rollout_id": str(rollout.pk), "request_type": "other", "description": "x",
-    }, format="json").status_code == 403
+    assert [c["body"] for c in client.get(
+        f"/api/v1/communications/?course={world.course.pk}").data] == ["Internal course note"]
     assert client.post(f"/api/v1/rollouts/{rollout.pk}/transition/",
-                       {"action": "approve"}, format="json").status_code == 403
+                       {"action": "approve_and_send"}, format="json").status_code == 403
     assert client.post("/api/v1/communications/", {
         "rollout_id": str(rollout.pk), "body": "hi",
     }, format="json").status_code == 403
 
 
 def test_available_actions_follow_the_permission_table(world):
-    rollout = world.share()
+    rollout = world.send()
     actions = {
         user.username: [a["action"] for a in world.client(user).get(
             f"/api/v1/rollouts/{rollout.pk}/").data["available_actions"]]
-        for user in (world.csi, world.head, world.univ_a)
+        for user in (world.csi, world.head, world.univ_a, world.member_a)
     }
-    assert actions == {"csi": ["approve"], "head": ["approve"], "univ_a": ["approve"]}
+    assert actions == {
+        "csi": ["approve", "request_edits"], "head": ["approve", "request_edits"],
+        "univ_a": ["approve", "request_edits"], "member_a": [],
+    }
+    csi_actions = world.client(world.csi).get(
+        f"/api/v1/rollouts/{rollout.pk}/").data["available_actions"]
+    assert all(a["needs_on_behalf_of"] for a in csi_actions)
 
 
-def test_universities_comment_but_cannot_log_interactions(world):
-    rollout = world.share()
-    univ = world.actor(world.univ_a)
+def test_university_members_comment_but_cannot_log_interactions(world):
+    rollout = world.send()
+    member = world.actor(world.member_a)
     with pytest.raises(PermissionDeniedError):
-        communications.post_communication(univ, rollout=rollout, body="call",
+        communications.post_communication(member, rollout=rollout, body="call",
                                           entry_type="interaction_log", channel="call")
-    response = world.client(world.univ_a).post("/api/v1/communications/", {
+    response = world.client(world.member_a).post("/api/v1/communications/", {
         "rollout_id": str(rollout.pk), "body": "Looks good",
     }, format="json")
     assert response.status_code == 201
     assert response.data["visibility"] == "external"
+    titles = set(world.head.notifications.values_list("title", flat=True))
+    assert "UA commented on PY101 Python" in titles
 
 
-def test_every_logged_interaction_is_shared_with_the_university(world):
-    rollout = world.share()
+def test_csi_talk_during_the_head_review_stays_internal(world):
+    rollout = world.send()
     csi = world.actor(world.csi)
-    communications.post_communication(csi, rollout=rollout, body="hello")
-    communications.post_communication(csi, rollout=rollout, body="Call: dean agreed",
-                                      entry_type="interaction_log", channel="call")
+    communications.post_communication(csi, rollout=rollout, body="Shared with UA")
+    world.act(rollout, world.univ_a, "request_edits", "Shorter labs")
+    communications.post_communication(csi, rollout=rollout, body="Working on it")
+    world.version(rollout)
+    world.act(rollout, world.csi, "submit_to_csi_head")
+    communications.post_communication(csi, rollout=rollout, body="Head, please check v1")
+
     bodies = [entry["body"] for entry in world.client(world.univ_a).get(
         f"/api/v1/communications/?rollout={rollout.pk}").data]
-    assert bodies == ["hello", "Call: dean agreed"]
+    assert bodies == ["Shared with UA", "Requested edits: Shorter labs", "Working on it"]
+    internal = [entry["body"] for entry in world.client(world.head).get(
+        f"/api/v1/communications/?rollout={rollout.pk}").data if entry["visibility"] == "internal"]
+    assert internal == ["Head, please check v1"]
     audit = world.client(world.univ_a).get(f"/api/v1/audit-logs/?rollout={rollout.pk}").data
     assert audit and all(entry["after_data"] == {} for entry in audit)
+    assert "status_changed:submit_to_csi_head" not in {entry["event_type"] for entry in audit}
+
+
+def test_course_discussion_is_csi_only(world):
+    world.send()
+    response = world.client(world.csi).post("/api/v1/communications/", {
+        "course_id": str(world.course.pk), "body": "Should we split module 4?",
+    }, format="json")
+    assert response.status_code == 201
+    assert response.data["visibility"] == "internal"
+    assert response.data["rollout"] is None
+    assert world.client(world.univ_a).get(
+        f"/api/v1/communications/?course={world.course.pk}").data == []
+    assert world.client(world.univ_a).post("/api/v1/communications/", {
+        "course_id": str(world.course.pk), "body": "x",
+    }, format="json").status_code == 403
+    titles = set(world.head.notifications.values_list("title", flat=True))
+    assert "Csi commented on the PY101 Python discussion" in titles
 
 
 def test_only_csi_can_act_on_behalf_of_a_university(world):
-    rollout = world.share()
+    rollout = world.send()
     response = world.client(world.univ_a).post(f"/api/v1/rollouts/{rollout.pk}/transition/", {
         "action": "approve", "on_behalf_of": "Dean A",
     }, format="json")

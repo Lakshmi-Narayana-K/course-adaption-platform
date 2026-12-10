@@ -3,8 +3,8 @@ from datetime import date
 from django.conf import settings
 from django.utils import timezone
 
-from adaptation.domain.sla import SlaSnapshot, compute_sla
-from adaptation.models import ChangeRequest, WorkingDayHoliday
+from adaptation.domain.sla import SlaSnapshot, add_working_days, compute_sla
+from adaptation.models import CourseRollout, WorkingDayHoliday
 
 
 def holidays() -> set[date]:
@@ -15,13 +15,13 @@ def seconds_since(moment) -> int:
     return max(0, int((timezone.now() - moment).total_seconds()))
 
 
-def sla_snapshot(change_request: ChangeRequest, now=None) -> SlaSnapshot:
-    return compute_sla(
-        status=change_request.status,
-        sla_due_at=change_request.sla_due_at,
-        paused_total_sec=change_request.sla_paused_total_sec,
-        paused_at=change_request.sla_paused_at,
-        status_changed_at=change_request.status_changed_at,
-        now=now or timezone.now(),
-        at_risk_hours=settings.SLA_AT_RISK_HOURS,
-    )
+def edits_due_at(requested_at):
+    return add_working_days(requested_at, settings.SLA_DEFAULT_WORKING_DAYS, holidays())
+
+
+def edit_sla_snapshot(rollout: CourseRollout, now=None) -> SlaSnapshot | None:
+    """The open edit request's SLA, or None when the university isn't waiting on CSI."""
+    if rollout.edits_due_at is None:
+        return None
+    return compute_sla(due_at=rollout.edits_due_at, now=now or timezone.now(),
+                       at_risk_hours=settings.SLA_AT_RISK_HOURS)

@@ -1,20 +1,16 @@
 """Scoped querysets: the only way views read data.
 
 Out-of-scope rows are filtered out, so lookups for another university's data
-return 404 and never reveal that the record exists.
+return 404 and never reveal that the record exists. Universities see a rollout only
+once the CSI Head has sent it to them, and only the versions the Head released.
 """
 
-from django.db.models import OuterRef, Q, QuerySet, Subquery
+from django.db.models import F, OuterRef, Q, QuerySet, Subquery
 
-from adaptation.constants.enums import (
-    AWAITING_HEAD_REQUEST_STATUSES,
-    UNRELEASED_ROLLOUT_STATUSES,
-    Visibility,
-)
+from adaptation.constants.enums import CSI_HEAD_REVIEW_STATUSES, Visibility
 from adaptation.domain.access_policy import Actor, can_view_internal
 from adaptation.models import (
     AuditLog,
-    ChangeRequest,
     CommunicationEntry,
     Course,
     CourseRollout,
@@ -25,8 +21,7 @@ from adaptation.models import (
     UniversityContact,
 )
 
-CSI_INTERNAL_STATUSES = UNRELEASED_ROLLOUT_STATUSES | AWAITING_HEAD_REQUEST_STATUSES
-SEND_BACK_EVENTS = ("status_changed:send_back", "status_changed:send_back_share")
+HEAD_SEND_BACK_EVENTS = ("status_changed:request_changes",)
 
 
 def _program_filter(actor: Actor, queryset: QuerySet, path: str = "program_id") -> QuerySet:
@@ -49,9 +44,8 @@ def contacts(actor: Actor) -> QuerySet:
 
 
 def _released_rollouts(actor: Actor) -> QuerySet:
-    return CourseRollout.objects.filter(university_id=actor.university_id).exclude(
-        status__in=UNRELEASED_ROLLOUT_STATUSES
-    )
+    return CourseRollout.objects.filter(university_id=actor.university_id,
+                                        sent_to_university_at__isnull=False)
 
 
 def terms(actor: Actor) -> QuerySet:
@@ -67,15 +61,14 @@ def rollouts(actor: Actor) -> QuerySet:
     ).order_by("-version_number")
     queryset = CourseRollout.objects.select_related(
         "university", "course", "term", "coordinator", "base_version", "current_version",
-        "shared_by", "approved_by",
+        "released_version", "raised_by", "approved_by",
     ).annotate(
         latest_base_version_number=Subquery(latest_base.values("version_number")[:1]),
         latest_base_created_at=Subquery(latest_base.values("created_at")[:1]),
     )
     if actor.is_university_scoped:
-        return queryset.filter(university_id=actor.university_id).exclude(
-            status__in=UNRELEASED_ROLLOUT_STATUSES
-        )
+        return queryset.filter(university_id=actor.university_id,
+                               sent_to_university_at__isnull=False)
     return _program_filter(actor, queryset, "course__program_id")
 
 
@@ -93,45 +86,38 @@ def course_versions(actor: Actor) -> QuerySet:
     if actor.is_university_scoped:
         released = _released_rollouts(actor)
         return queryset.filter(
-            Q(rollout__in=released) | Q(id__in=released.values("base_version_id"))
+            Q(id__in=released.values("base_version_id"))
+            | Q(id__in=released.values("released_version_id"))
+            | Q(rollout__in=released, rollout__released_version__rollout=F("rollout"),
+                version_number__lte=F("rollout__released_version__version_number"))
         )
     return _program_filter(actor, queryset, "course__program_id")
 
 
-def change_requests(actor: Actor) -> QuerySet:
-    queryset = ChangeRequest.objects.select_related(
-        "rollout", "university", "course", "term", "owner", "created_by", "resolved_in_version",
-    )
-    if actor.is_university_scoped:
-        return queryset.filter(university_id=actor.university_id)
-    return _program_filter(actor, queryset, "course__program_id")
-
-
 def communications(actor: Actor) -> QuerySet:
-    queryset = (
-        CommunicationEntry.objects.filter(rollout__in=rollouts(actor))
-        .select_related("author", "change_request")
-        .prefetch_related("contacts")
-    )
+    queryset = CommunicationEntry.objects.select_related("author").prefetch_related("contacts")
     if not can_view_internal(actor):
-        return queryset.filter(visibility=Visibility.EXTERNAL)
-    return queryset
+        return queryset.filter(rollout__in=rollouts(actor), visibility=Visibility.EXTERNAL)
+    return queryset.filter(
+        Q(rollout__in=rollouts(actor)) | Q(rollout__isnull=True, course__in=courses(actor))
+    )
 
 
 def audit_logs(actor: Actor) -> QuerySet:
+    """Universities don't see the CSI Head's review steps, only their outcome."""
     queryset = AuditLog.objects.select_related("actor")
     if actor.is_university_scoped:
-        return queryset.filter(
-            Q(rollout__in=_released_rollouts(actor))
-            | Q(change_request__university_id=actor.university_id)
-        ).exclude(
-            Q(to_status__in=CSI_INTERNAL_STATUSES)
-            | Q(from_status__in=CSI_INTERNAL_STATUSES, event_type__in=SEND_BACK_EVENTS)
+        return queryset.filter(rollout__in=_released_rollouts(actor)).exclude(
+            Q(to_status__in=CSI_HEAD_REVIEW_STATUSES)
+            | Q(event_type__in=HEAD_SEND_BACK_EVENTS)
+            | Q(event_type="comment_posted", after_data__visibility=Visibility.INTERNAL)
+            | Q(event_type="version_uploaded")
+            | Q(event_type="base_version_applied")
         )
     return queryset
 
 
 def notifications(actor: Actor) -> QuerySet:
     return Notification.objects.filter(recipient=actor.user).select_related(
-        "audit_log__actor__profile", "rollout", "change_request"
+        "audit_log__actor__profile", "rollout", "course"
     )

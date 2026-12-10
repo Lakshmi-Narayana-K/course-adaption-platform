@@ -6,12 +6,9 @@ from django.db.models import Q
 
 from adaptation.constants.enums import (
     AuditEntityType,
-    ChangeRequestStatus,
     CommunicationChannel,
     CommunicationEntryType,
     ContactDesignation,
-    Priority,
-    RequestType,
     Role,
     RolloutStatus,
     Visibility,
@@ -224,10 +221,18 @@ class CourseRollout(TimeStampedModel):
     current_version = models.ForeignKey(
         CourseVersion, on_delete=models.PROTECT, related_name="current_rollouts"
     )
+    # The version the CSI Head last released to the university; drafts after it stay CSI-only.
+    released_version = models.ForeignKey(
+        CourseVersion, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="released_rollouts",
+    )
     status = models.CharField(
-        max_length=30, choices=RolloutStatus.choices, default=RolloutStatus.SHARED
+        max_length=30, choices=RolloutStatus.choices, default=RolloutStatus.AWAITING_CSI_HEAD
     )
     status_changed_at = models.DateTimeField()
+    # Edit SLA: runs from the university's edit request until the revision is back with them.
+    edits_requested_at = models.DateTimeField(null=True, blank=True)
+    edits_due_at = models.DateTimeField(null=True, blank=True)
     approved_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -239,10 +244,11 @@ class CourseRollout(TimeStampedModel):
     approval_note = models.TextField(blank=True)
     approval_on_behalf_of = models.CharField(max_length=255, blank=True)
     live_at = models.DateTimeField(null=True, blank=True)
-    shared_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="shared_rollouts"
+    raised_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="raised_rollouts"
     )
-    shared_at = models.DateTimeField()
+    raised_at = models.DateTimeField()
+    sent_to_university_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-updated_at"]
@@ -257,75 +263,17 @@ class CourseRollout(TimeStampedModel):
 
 
 # --------------------------------------------------------------------------- #
-# Change requests & communication
+# Communication
 # --------------------------------------------------------------------------- #
 
 
-class ChangeRequest(TimeStampedModel):
-    reference_code = models.CharField(max_length=20, unique=True)
-    rollout = models.ForeignKey(
-        CourseRollout, on_delete=models.PROTECT, related_name="change_requests"
-    )
-    university = models.ForeignKey(
-        University, on_delete=models.PROTECT, related_name="change_requests"
-    )
-    course = models.ForeignKey(Course, on_delete=models.PROTECT, related_name="change_requests")
-    term = models.ForeignKey(Term, on_delete=models.PROTECT, related_name="change_requests")
-    resolved_in_version = models.ForeignKey(
-        CourseVersion,
-        on_delete=models.PROTECT,
-        null=True,
-        blank=True,
-        related_name="resolved_change_requests",
-    )
-    request_type = models.CharField(max_length=40, choices=RequestType.choices)
-    target_module_or_topic = models.CharField(max_length=255, blank=True)
-    description = models.TextField()
-    priority = models.CharField(max_length=10, choices=Priority.choices, default=Priority.MEDIUM)
-    status = models.CharField(
-        max_length=30, choices=ChangeRequestStatus.choices, default=ChangeRequestStatus.OPEN
-    )
-    status_changed_at = models.DateTimeField()
-    resolution_reason = models.TextField(blank=True)
-    owner = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="owned_change_requests",
-    )
-    created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_change_requests"
-    )
-    on_behalf_of = models.CharField(max_length=255, blank=True)
-    sla_working_days = models.PositiveSmallIntegerField(default=2)
-    sla_due_at = models.DateTimeField()
-    sla_paused_at = models.DateTimeField(null=True, blank=True)
-    sla_paused_total_sec = models.PositiveIntegerField(default=0)
-
-    class Meta:
-        ordering = ["-created_at"]
-        indexes = [
-            models.Index(fields=["status"]),
-            models.Index(fields=["university", "status"]),
-        ]
-
-    def __str__(self) -> str:
-        return self.reference_code
-
-
 class CommunicationEntry(TimeStampedModel):
-    """Unified timeline of platform comments and logged offline interactions."""
+    """Comments and logged offline interactions on a rollout, or CSI-only course discussion."""
 
-    change_request = models.ForeignKey(
-        ChangeRequest,
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
-        related_name="communications",
-    )
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="communications")
     rollout = models.ForeignKey(
-        CourseRollout, on_delete=models.CASCADE, related_name="communications"
+        CourseRollout, on_delete=models.CASCADE, null=True, blank=True,
+        related_name="communications",
     )
     entry_type = models.CharField(
         max_length=20,
@@ -381,12 +329,8 @@ class AuditLog(models.Model):
         blank=True,
         related_name="audit_logs",
     )
-    change_request = models.ForeignKey(
-        ChangeRequest,
-        on_delete=models.PROTECT,
-        null=True,
-        blank=True,
-        related_name="audit_logs",
+    course = models.ForeignKey(
+        Course, on_delete=models.PROTECT, null=True, blank=True, related_name="audit_logs"
     )
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="audit_logs"
@@ -438,9 +382,8 @@ class Notification(models.Model):
         CourseRollout, on_delete=models.CASCADE, null=True, blank=True,
         related_name="notifications",
     )
-    change_request = models.ForeignKey(
-        ChangeRequest, on_delete=models.CASCADE, null=True, blank=True,
-        related_name="notifications",
+    course = models.ForeignKey(
+        Course, on_delete=models.CASCADE, null=True, blank=True, related_name="notifications"
     )
     read_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

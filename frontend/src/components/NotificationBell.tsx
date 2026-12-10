@@ -48,7 +48,7 @@ export function NotificationBell() {
   const openItem = async (item: Notification) => {
     setOpen(false);
     if (!item.read_at) await markRead([item.id]);
-    navigate(item.change_request ? `/requests/${item.change_request}` : `/rollouts/${item.rollout}`);
+    navigate(item.rollout ? `/rollouts/${item.rollout}` : `/courses/${item.course}`);
   };
 
   return (

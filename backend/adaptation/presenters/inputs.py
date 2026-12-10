@@ -5,9 +5,6 @@ from rest_framework import serializers
 from adaptation.constants.enums import (
     CommunicationChannel,
     CommunicationEntryType,
-    Priority,
-    RequestType,
-    Visibility,
 )
 
 
@@ -29,7 +26,7 @@ class VersionInput(serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True, default="")
 
 
-class ShareCourseInput(serializers.Serializer):
+class RaiseForApprovalInput(serializers.Serializer):
     course_id = serializers.UUIDField()
     term_id = serializers.UUIDField()
     university_ids = serializers.ListField(child=serializers.UUIDField(), allow_empty=False)
@@ -40,37 +37,25 @@ class TransitionInput(serializers.Serializer):
     action = serializers.CharField()
     reason = serializers.CharField(required=False, allow_blank=True, default="")
     on_behalf_of = serializers.CharField(required=False, allow_blank=True, default="")
-    resolved_in_version_id = serializers.UUIDField(required=False, allow_null=True)
+
+
+class BulkTransitionInput(serializers.Serializer):
+    rollout_ids = serializers.ListField(child=serializers.UUIDField(), allow_empty=False)
+    action = serializers.CharField()
+    reason = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class RolloutUpdateInput(serializers.Serializer):
     coordinator_id = serializers.IntegerField(required=False, allow_null=True)
 
 
-class ChangeRequestInput(serializers.Serializer):
-    rollout_id = serializers.UUIDField()
-    request_type = serializers.ChoiceField(choices=RequestType.choices)
-    description = serializers.CharField()
-    target_module_or_topic = serializers.CharField(required=False, allow_blank=True, default="")
-    priority = serializers.ChoiceField(choices=Priority.choices, default=Priority.MEDIUM)
-    owner_id = serializers.IntegerField(required=False, allow_null=True)
-    on_behalf_of = serializers.CharField(required=False, allow_blank=True, default="")
-
-
-class ChangeRequestUpdateInput(serializers.Serializer):
-    owner_id = serializers.IntegerField(required=False, allow_null=True)
-    priority = serializers.ChoiceField(choices=Priority.choices, required=False)
-    target_module_or_topic = serializers.CharField(required=False, allow_blank=True)
-
-
 class CommunicationInput(serializers.Serializer):
     rollout_id = serializers.UUIDField(required=False, allow_null=True)
-    change_request_id = serializers.UUIDField(required=False, allow_null=True)
+    course_id = serializers.UUIDField(required=False, allow_null=True)
     entry_type = serializers.ChoiceField(choices=CommunicationEntryType.choices,
                                          default=CommunicationEntryType.COMMENT)
     channel = serializers.ChoiceField(choices=CommunicationChannel.choices,
                                       default=CommunicationChannel.PLATFORM)
-    visibility = serializers.ChoiceField(choices=Visibility.choices, required=False)
     body = serializers.CharField()
     occurred_at = serializers.DateTimeField(required=False, allow_null=True)
     participants_text = serializers.CharField(required=False, allow_blank=True, default="")
@@ -81,6 +66,6 @@ class CommunicationInput(serializers.Serializer):
     on_behalf_of = serializers.CharField(required=False, allow_blank=True, default="")
 
     def validate(self, attrs):
-        if not attrs.get("rollout_id") and not attrs.get("change_request_id"):
-            raise serializers.ValidationError("Provide rollout_id or change_request_id.")
+        if not attrs.get("rollout_id") and not attrs.get("course_id"):
+            raise serializers.ValidationError("Provide rollout_id or course_id.")
         return attrs

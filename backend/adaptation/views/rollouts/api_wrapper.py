@@ -1,4 +1,3 @@
-from django.db.models import Count, Q
 from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
@@ -10,12 +9,12 @@ from adaptation.api_support.base import (
     get_scoped_or_404,
     query_list,
 )
-from adaptation.constants.enums import TERMINAL_REQUEST_STATUSES
 from adaptation.interactors import courses as course_interactors
 from adaptation.interactors import rollouts as rollout_interactors
 from adaptation.presenters.inputs import (
+    BulkTransitionInput,
+    RaiseForApprovalInput,
     RolloutUpdateInput,
-    ShareCourseInput,
     TransitionInput,
     VersionInput,
 )
@@ -27,17 +26,9 @@ from adaptation.presenters.serializers import (
 from adaptation.storages import scoped_queries
 
 
-def _annotated_rollouts(actor):
-    return scoped_queries.rollouts(actor).annotate(
-        open_request_count=Count(
-            "change_requests", filter=~Q(change_requests__status__in=TERMINAL_REQUEST_STATUSES)
-        )
-    )
-
-
 class RolloutListView(ActorAPIView):
     def get(self, request):
-        rollouts = _annotated_rollouts(self.actor)
+        rollouts = scoped_queries.rollouts(self.actor)
         filters = {
             "university_id__in": query_list(request, "university"),
             "course_id__in": query_list(request, "course"),
@@ -50,11 +41,11 @@ class RolloutListView(ActorAPIView):
         return Response(RolloutListSerializer(rollouts, many=True, context=self.context()).data)
 
     def post(self, request):
-        """Share a course's latest base version with one or more universities for a term."""
-        payload = ShareCourseInput(data=request.data)
+        """Raise a course's latest base version for one or more universities in a term."""
+        payload = RaiseForApprovalInput(data=request.data)
         payload.is_valid(raise_exception=True)
         data = payload.validated_data
-        created = rollout_interactors.share_course(
+        created = rollout_interactors.raise_for_approval(
             self.actor,
             course=get_scoped_or_404(scoped_queries.courses(self.actor), data["course_id"]),
             term=get_scoped_or_404(scoped_queries.terms(self.actor), data["term_id"]),
@@ -68,7 +59,7 @@ class RolloutListView(ActorAPIView):
 
 class RolloutDetailView(ActorAPIView):
     def get(self, request, pk):
-        rollout = get_scoped_or_404(_annotated_rollouts(self.actor), pk)
+        rollout = get_scoped_or_404(scoped_queries.rollouts(self.actor), pk)
         return Response(RolloutDetailSerializer(rollout, context=self.context()).data)
 
     def patch(self, request, pk):
@@ -93,6 +84,21 @@ class RolloutTransitionView(ActorAPIView):
             on_behalf_of=data["on_behalf_of"],
         )
         return Response(RolloutDetailSerializer(rollout, context=self.context()).data)
+
+
+class RolloutBulkTransitionView(ActorAPIView):
+    """Apply one action (e.g. the Head approving a whole course) to several rollouts."""
+
+    def post(self, request):
+        payload = BulkTransitionInput(data=request.data)
+        payload.is_valid(raise_exception=True)
+        data = payload.validated_data
+        rollouts = rollout_interactors.bulk_transition(
+            self.actor,
+            get_scoped_list_or_404(scoped_queries.rollouts(self.actor), data["rollout_ids"]),
+            action=data["action"], note=data["reason"],
+        )
+        return Response(RolloutListSerializer(rollouts, many=True, context=self.context()).data)
 
 
 class RolloutVersionListView(ActorAPIView):

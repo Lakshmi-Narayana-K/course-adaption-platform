@@ -3,16 +3,16 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { Rollout, Term, University } from "../api/types";
+import type { Rollout, RolloutStatus, Term, University } from "../api/types";
 import { useAuth, useCan } from "../auth/AuthContext";
 import { VersionBadge } from "../components/VersionTimeline";
-import { Card, EmptyState, ErrorBanner, PageHeader, Select, Spinner, StatusPill, Table, Td } from "../components/ui";
+import { Card, EmptyState, ErrorBanner, PageHeader, Select, SlaPill, Spinner, STATUS_LABELS, StatusPill, Table, Td } from "../components/ui";
 import { formatDateTime, labelFor } from "../lib/format";
 import { EASE_OUT, staggerIn } from "../lib/motion";
 import { useApi } from "../lib/useApi";
 
-const STATUS_TABS = ["", "shared", "in_review", "approved", "live"];
-const CSI_STATUS_TABS = ["", "pending_approval", "sent_back", ...STATUS_TABS.slice(1)];
+const STATUS_TABS: (RolloutStatus | "")[] = ["", "awaiting_university_review", "university_edits_requested", "approved_by_university", "live"];
+const CSI_STATUS_TABS: (RolloutStatus | "")[] = ["", "awaiting_csi_head", "csi_head_changes_requested", ...STATUS_TABS.slice(1)];
 
 export function RolloutsPage() {
   const { meta } = useAuth();
@@ -33,7 +33,14 @@ export function RolloutsPage() {
 
   return (
     <div>
-      <PageHeader title="Rollouts" subtitle="Each course shared with a university for a term: CSI Head approves → Shared → In Review → Approved → Live." />
+      <PageHeader
+        title="Rollouts"
+        subtitle={
+          can("view_internal")
+            ? "Each course raised for a university and term: CSI Head approval, then university review, approval and Live."
+            : "Courses CSI has sent you for review this term."
+        }
+      />
       <Card>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex rounded-md border border-gray-200 bg-white p-0.5" role="tablist" aria-label="Rollout status">
@@ -47,7 +54,7 @@ export function RolloutsPage() {
                 className={`relative rounded-sm px-3 py-1 text-sm ${status === value ? "text-white" : "text-gray-600 hover:bg-gray-50"}`}
               >
                 {status === value && <motion.span layoutId="rollout-status-tab" className="absolute inset-0 rounded-sm bg-blue-500" transition={{ duration: 0.25, ease: EASE_OUT }} />}
-                <span className="relative">{value ? labelFor(meta, "RolloutStatus", value) : "All"}</span>
+                <span className="relative">{value ? STATUS_LABELS[value] : "All"}</span>
               </button>
             ))}
           </div>
@@ -74,7 +81,7 @@ export function RolloutsPage() {
         {rollouts.loading && !rollouts.data ? (
           <Spinner />
         ) : rollouts.data?.length ? (
-          <Table headers={["University", "Course", "Term", "Status", "Current version", "Open requests", "Coordinator", "Updated"]}>
+          <Table headers={["University", "Course", "Term", "Status", "Waiting on", "Current version", "Coordinator", "Updated"]}>
             {rollouts.data.map((rollout, index) => (
               <motion.tr key={rollout.id} {...staggerIn(index)} className="hover:bg-gray-50">
                 <Td className="font-medium">{rollout.university.code}</Td>
@@ -85,12 +92,17 @@ export function RolloutsPage() {
                 </Td>
                 <Td>{rollout.term.code}</Td>
                 <Td>
-                  <StatusPill status={rollout.status} label={rollout.status_display} />
+                  <StatusPill status={rollout.status} />
+                </Td>
+                <Td>
+                  <span className="flex flex-col items-start gap-1">
+                    {labelFor(meta, "WaitingOn", rollout.waiting_on)}
+                    {rollout.edit_sla && can("view_internal") && <SlaPill status={rollout.edit_sla.status} />}
+                  </span>
                 </Td>
                 <Td>
                   <VersionBadge version={rollout.current_version} />
                 </Td>
-                <Td>{rollout.open_request_count || "—"}</Td>
                 <Td>{rollout.coordinator?.full_name ?? "—"}</Td>
                 <Td className="text-xs text-gray-500">{formatDateTime(rollout.updated_at)}</Td>
               </motion.tr>

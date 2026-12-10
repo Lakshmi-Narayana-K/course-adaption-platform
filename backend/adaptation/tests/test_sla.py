@@ -4,15 +4,9 @@ from zoneinfo import ZoneInfo
 import pytest
 from freezegun import freeze_time
 
-from adaptation.constants.enums import ChangeRequestStatus, SlaStatus
-from adaptation.domain.sla import (
-    active_turnaround_seconds,
-    add_working_days,
-    apply_pause_bookkeeping,
-    compute_sla,
-)
-from adaptation.interactors import change_requests as cr_ops
-from adaptation.interactors.common import sla_snapshot
+from adaptation.constants.enums import SlaStatus
+from adaptation.domain.sla import add_working_days, compute_sla
+from adaptation.interactors.common import edit_sla_snapshot
 from adaptation.models import WorkingDayHoliday
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -28,67 +22,33 @@ def test_add_working_days_skips_holidays():
     assert add_working_days(FRIDAY, 2, holidays) == datetime(2026, 7, 15, 10, 0, tzinfo=IST)
 
 
-def _sla(status, *, due_in_hours, now=FRIDAY, paused_total_sec=0, paused_at=None):
-    return compute_sla(
-        status=status, sla_due_at=now + timedelta(hours=due_in_hours),
-        paused_total_sec=paused_total_sec, paused_at=paused_at,
-        status_changed_at=now, now=now, at_risk_hours=8,
-    )
-
-
 @pytest.mark.parametrize(
-    ("status", "due_in_hours", "expected"),
+    ("due_in_hours", "finished", "expected"),
     [
-        (ChangeRequestStatus.OPEN, 24, SlaStatus.ON_TRACK),
-        (ChangeRequestStatus.OPEN, 6, SlaStatus.AT_RISK),
-        (ChangeRequestStatus.OPEN, -1, SlaStatus.BREACHED),
-        (ChangeRequestStatus.SENT_FOR_REVIEW, 24, SlaStatus.PAUSED),
-        (ChangeRequestStatus.RESOLVED, 1, SlaStatus.MET),
-        (ChangeRequestStatus.REJECTED, -1, SlaStatus.BREACHED),
+        (24, False, SlaStatus.ON_TRACK),
+        (6, False, SlaStatus.AT_RISK),
+        (-1, False, SlaStatus.BREACHED),
+        (1, True, SlaStatus.MET),
+        (-1, True, SlaStatus.BREACHED),
     ],
 )
-def test_compute_sla_statuses(status, due_in_hours, expected):
-    assert _sla(status, due_in_hours=due_in_hours).status == expected
+def test_compute_sla_statuses(due_in_hours, finished, expected):
+    snapshot = compute_sla(due_at=FRIDAY + timedelta(hours=due_in_hours), now=FRIDAY,
+                           at_risk_hours=8, finished_at=FRIDAY if finished else None)
+    assert snapshot.status == expected
 
 
-def test_paused_time_extends_the_due_time():
-    snapshot = _sla(ChangeRequestStatus.SENT_FOR_REVIEW, due_in_hours=-5,
-                    paused_at=FRIDAY - timedelta(hours=10))
-    assert snapshot.status == SlaStatus.PAUSED
-    assert snapshot.paused_seconds == 10 * 3600
-
-
-def test_pause_bookkeeping_accumulates_and_clears():
-    total, paused_at = apply_pause_bookkeeping(
-        old_status=ChangeRequestStatus.OPEN, new_status=ChangeRequestStatus.SENT_FOR_REVIEW,
-        paused_total_sec=0, paused_at=None, now=FRIDAY,
-    )
-    assert (total, paused_at) == (0, FRIDAY)
-    total, paused_at = apply_pause_bookkeeping(
-        old_status=ChangeRequestStatus.SENT_FOR_REVIEW, new_status=ChangeRequestStatus.OPEN,
-        paused_total_sec=total, paused_at=paused_at, now=FRIDAY + timedelta(hours=3),
-    )
-    assert (total, paused_at) == (3 * 3600, None)
-
-
-def test_active_turnaround_excludes_paused_time():
-    assert active_turnaround_seconds(created_at=FRIDAY, completed_at=FRIDAY + timedelta(hours=5),
-                                     paused_total_sec=3600) == 4 * 3600
-
-
-def test_request_sla_is_two_working_days_and_pauses_while_with_university(world):
+def test_edit_sla_runs_two_working_days_including_the_heads_review(world):
     WorkingDayHoliday.objects.create(date=date(2026, 7, 13), name="Holiday")
-    rollout = world.share()
+    rollout = world.send()
     with freeze_time(FRIDAY):
-        cr = world.change_request(rollout)
-    assert cr.sla_due_at == datetime(2026, 7, 15, 10, 0, tzinfo=IST)
+        rollout = world.act(rollout, world.univ_a, "request_edits", "Shorter labs")
+    assert rollout.edits_due_at == datetime(2026, 7, 15, 10, 0, tzinfo=IST)
 
+    world.version(rollout)
     with freeze_time(FRIDAY + timedelta(hours=1)):
-        cr = world.send_for_review(cr)
-    assert cr.sla_paused_at is not None
+        rollout = world.act(rollout, world.csi, "submit_to_csi_head")
     with freeze_time(FRIDAY + timedelta(days=10)):
-        assert sla_snapshot(cr).status == SlaStatus.PAUSED
-        cr = cr_ops.transition_change_request(world.actor(world.univ_a), cr,
-                                              action="request_changes", reason="Need more")
-        assert cr.sla_paused_total_sec == int(timedelta(days=10, hours=-1).total_seconds())
-        assert sla_snapshot(cr).status == SlaStatus.ON_TRACK
+        assert edit_sla_snapshot(rollout).status == SlaStatus.BREACHED
+        rollout = world.act(rollout, world.head, "approve_and_send")
+    assert edit_sla_snapshot(rollout) is None

@@ -1,4 +1,4 @@
-import { BookOpen, ClipboardList, Gauge, Inbox, Layers, LogOut, Users } from "lucide-react";
+import { BookOpen, Gauge, Inbox, Layers, LogOut, Users } from "lucide-react";
 import { motion } from "motion/react";
 import type { ComponentType } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
@@ -22,9 +22,15 @@ interface NavSection {
   items: NavItem[];
 }
 
-const sameForAll = (text: string): Record<Role, string> => ({ csi_coordinator: text, csi_head: text, university_user: text, leadership: text });
+const sameForAll = (text: string): Record<Role, string> => ({
+  csi_admin: text,
+  csi_member: text,
+  university_admin: text,
+  university_member: text,
+  platform_admin: text,
+});
 
-/** Sidebar follows the work: a course document is uploaded, rolled out to a university, then adapted through change requests. */
+/** Sidebar follows the work: a course document is uploaded, raised for the CSI Head, then reviewed by each university. */
 const NAV: NavSection[] = [
   {
     title: "Overview",
@@ -41,19 +47,25 @@ const NAV: NavSection[] = [
         to: "/courses",
         label: "Courses",
         icon: BookOpen,
-        hint: { csi_coordinator: "Upload the course document", csi_head: "Upload or share a course", university_user: "Courses shared with you", leadership: "NIAT course documents" },
+        hint: {
+          csi_admin: "Upload, discuss, send to universities",
+          csi_member: "Upload and raise for approval",
+          university_admin: "Courses sent to you",
+          university_member: "Courses sent to you",
+          platform_admin: "NIAT course documents",
+        },
       },
       {
         to: "/rollouts",
         label: "Rollouts",
         icon: Layers,
-        hint: { csi_coordinator: "Share, then the CSI Head approves", csi_head: "Approve shares, mark Live", university_user: "Review and approve your course", leadership: "Each university's progress" },
-      },
-      {
-        to: "/requests",
-        label: "Change Requests",
-        icon: ClipboardList,
-        hint: { csi_coordinator: "Update the document, send for review", csi_head: "Approve what goes to universities", university_user: "Ask for changes, review updates", leadership: "Requests and their SLAs" },
+        hint: {
+          csi_admin: "Approve, mark Live",
+          csi_member: "Revise and resubmit",
+          university_admin: "Approve or request edits",
+          university_member: "Review and comment",
+          platform_admin: "Each university's progress",
+        },
       },
     ],
   },

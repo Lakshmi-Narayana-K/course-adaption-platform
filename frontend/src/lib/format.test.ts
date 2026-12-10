@@ -3,10 +3,10 @@ import { formatDuration, humanize, labelFor, timeSince } from "./format";
 
 const meta = {
   enums: { RolloutStatus: [{ value: "in_review", label: "In Review" }] },
-  terminal_request_statuses: [],
+  csi_head_review_statuses: [],
   permissions: [],
-  role_permissions: { csi_coordinator: [], csi_head: [], university_user: [], leadership: [] },
-  workflows: { rollout: [], change_request: [] },
+  role_permissions: { csi_admin: [], csi_member: [], university_admin: [], university_member: [], platform_admin: [] },
+  workflows: { rollout: [] },
 } as Meta;
 
 describe("format helpers", () => {

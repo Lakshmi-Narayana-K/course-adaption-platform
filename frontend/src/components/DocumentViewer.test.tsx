@@ -8,7 +8,7 @@ const renderAsync = vi.fn(async (_blob: Blob, container: HTMLElement) => {
 });
 vi.mock("docx-preview", () => ({ renderAsync: (...args: Parameters<typeof renderAsync>) => renderAsync(...args) }));
 
-const author = { id: 1, username: "csi", full_name: "Priya Sharma", email: "", role: "csi_coordinator" as const };
+const author = { id: 1, username: "csi", full_name: "Priya Sharma", email: "", role: "csi_member" as const };
 
 function version(label: string, overrides: Partial<CourseVersion> = {}): CourseVersion {
   return {

@@ -1,169 +1,156 @@
-import pytest
+from datetime import timedelta
 
-from adaptation.constants.enums import ChangeRequestStatus, RolloutStatus, Visibility
-from adaptation.exceptions import (
-    DomainError,
-    InvalidTransitionError,
-    PermissionDeniedError,
-    TransitionGuardError,
-)
-from adaptation.interactors import change_requests as cr_ops
+import pytest
+from django.utils import timezone
+
+from adaptation.constants.enums import RolloutStatus, Visibility
+from adaptation.exceptions import DomainError, InvalidTransitionError, PermissionDeniedError
 from adaptation.interactors import courses as course_ops
 from adaptation.interactors import rollouts as rollout_ops
-from adaptation.models import AuditLog, CommunicationEntry, Course
+from adaptation.models import AuditLog, CommunicationEntry, CourseRollout, Notification
+from adaptation.tests.conftest import gdoc
 
 
-def _rollout_move(world, user, rollout, action, **extra):
-    return rollout_ops.transition_rollout(world.actor(user), rollout, action=action, **extra)
+def _unread_titles(user):
+    return sorted(Notification.objects.filter(recipient=user, read_at__isnull=True)
+                  .values_list("title", flat=True))
 
 
-def _cr_move(world, user, change_request, action, **extra):
-    return cr_ops.transition_change_request(world.actor(user), change_request, action=action,
-                                            **extra)
+def test_coordinator_raises_for_the_csi_head_who_sends_it_on(world):
+    rollout = world.raise_rollout()
+    assert rollout.status == RolloutStatus.AWAITING_CSI_HEAD
+    assert rollout.released_version is None
+    assert rollout.raised_by == world.csi
+    assert "PY101 for UA (T1) is waiting for your approval" in _unread_titles(world.head)
+    with pytest.raises(PermissionDeniedError):
+        world.act(rollout, world.csi, "approve_and_send")
+
+    rollout = world.act(rollout, world.head, "approve_and_send")
+    assert rollout.status == RolloutStatus.AWAITING_UNIVERSITY_REVIEW
+    assert rollout.released_version == world.base
+    assert rollout.sent_to_university_at is not None
+    assert "PY101 for UA (T1) is waiting for your approval" not in _unread_titles(world.head)
+    assert _unread_titles(world.univ_a) == ["PY101 Python is ready for your review"]
+    assert _unread_titles(world.member_a) == ["PY101 Python is ready for your review"]
 
 
-# ------------------------------------------------------------------ rollouts
+def test_the_heads_own_rollouts_go_straight_to_the_university(world):
+    rollout = rollout_ops.raise_for_approval(world.actor(world.head), course=world.course,
+                                             term=world.term, universities=[world.uni_a])[0]
+    assert rollout.status == RolloutStatus.AWAITING_UNIVERSITY_REVIEW
+    assert rollout.released_version == world.base
+    with pytest.raises(DomainError, match="already raised"):
+        world.raise_rollout(world.uni_a)
 
 
-def test_sharing_needs_a_base_version(world):
-    empty = Course.objects.create(program=world.program, code="EMPTY", title="Empty")
-    with pytest.raises(DomainError, match="Upload a base version"):
-        rollout_ops.share_course(world.actor(world.csi), course=empty, term=world.term,
-                                 universities=[world.uni_a])
+def test_head_requests_changes_and_the_revision_comes_back_to_the_head(world):
+    rollout = world.raise_rollout()
+    with pytest.raises(DomainError):
+        world.act(rollout, world.head, "request_changes")
+    rollout = world.act(rollout, world.head, "request_changes", "Add a UA-specific lab")
+    assert rollout.status == RolloutStatus.CHANGES_REQUESTED_BY_CSI_HEAD
+    reason = CommunicationEntry.objects.get(rollout=rollout)
+    assert reason.body == "CSI Head requested changes: Add a UA-specific lab"
+    assert reason.visibility == Visibility.INTERNAL
+    assert _unread_titles(world.csi) == ["CSI Head requested changes on PY101 for UA (T1)"]
 
-
-def test_sharing_twice_for_the_same_term_is_rejected(world):
-    world.share()
-    with pytest.raises(DomainError, match="already shared"):
-        world.share()
-
-
-def test_university_can_approve_a_shared_course_as_is(world):
-    rollout = _rollout_move(world, world.univ_a, world.share(), "approve", note="As-is")
-    assert rollout.status == RolloutStatus.APPROVED
-    assert rollout.approved_by == world.univ_a
-    assert rollout.approval_note == "As-is"
-
-
-def test_raising_a_request_moves_the_rollout_into_review(world):
-    rollout = world.share()
-    world.change_request(rollout, user=world.univ_a)
-    rollout.refresh_from_db()
-    assert rollout.status == RolloutStatus.IN_REVIEW
-
-
-def test_approval_waits_for_open_requests(world):
-    rollout = world.share()
-    change_request = world.change_request(rollout)
-    with pytest.raises(TransitionGuardError, match="open change request"):
-        _rollout_move(world, world.univ_a, rollout, "approve")
-    _cr_move(world, world.univ_a, world.send_for_review(change_request), "accept")
-    assert _rollout_move(world, world.univ_a, rollout, "approve").status == RolloutStatus.APPROVED
-
-
-def test_a_new_request_or_version_reopens_an_approved_rollout(world):
-    rollout = _rollout_move(world, world.univ_a, world.share(), "approve")
     world.version(rollout)
-    rollout.refresh_from_db()
-    assert rollout.status == RolloutStatus.IN_REVIEW
-    assert rollout.approved_by is None
-
-    rollout = _rollout_move(world, world.univ_a, rollout, "approve")
-    world.change_request(rollout, user=world.univ_a)
-    rollout.refresh_from_db()
-    assert rollout.status == RolloutStatus.IN_REVIEW
-    assert AuditLog.objects.filter(rollout=rollout,
-                                   event_type="status_changed:reopened").count() == 2
+    rollout = world.act(rollout, world.csi, "submit_to_csi_head")
+    assert rollout.status == RolloutStatus.AWAITING_CSI_HEAD
+    assert rollout.released_version is None
+    assert world.client(world.univ_a).get(f"/api/v1/rollouts/{rollout.pk}/").status_code == 404
+    rollout = world.act(rollout, world.head, "approve_and_send")
+    assert rollout.released_version.label == "v1"
 
 
-def test_only_the_csi_head_marks_a_rollout_live_and_live_is_frozen(world):
-    rollout = _rollout_move(world, world.univ_a, world.share(), "approve")
-    for user in (world.univ_a, world.csi):
-        with pytest.raises(PermissionDeniedError):
-            _rollout_move(world, user, rollout, "go_live")
-    rollout = _rollout_move(world, world.head, rollout, "go_live")
-    assert rollout.status == RolloutStatus.LIVE
-    assert rollout.live_at is not None
-    with pytest.raises(DomainError, match="can't be changed now"):
-        world.change_request(rollout, user=world.univ_a)
-    with pytest.raises(DomainError, match="live"):
+def test_university_edits_go_back_through_the_csi_head(world):
+    rollout = world.send()
+    with pytest.raises(PermissionDeniedError):
+        world.act(rollout, world.member_a, "request_edits", "x")
+    rollout = world.act(rollout, world.univ_a, "request_edits", "Swap the AWS lab for Azure")
+    assert rollout.status == RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY
+    assert rollout.edits_due_at is not None
+    assert "UA requested edits on PY101 Python" in _unread_titles(world.csi)
+    assert "UA requested edits on PY101 Python" in _unread_titles(world.head)
+
+    world.version(rollout)
+    rollout = world.act(rollout, world.csi, "submit_to_csi_head")
+    assert rollout.status == RolloutStatus.AWAITING_CSI_HEAD
+    assert rollout.released_version == world.base
+    assert rollout.edits_due_at is not None
+    rollout = world.act(rollout, world.head, "approve_and_send")
+    assert rollout.released_version.label == "v1"
+    assert rollout.edits_due_at is None
+    released = AuditLog.objects.filter(rollout=rollout).latest("created_at")
+    assert released.after_data["edit_sla_met"] is True
+
+
+def test_a_heads_revision_is_sent_without_a_second_approval(world):
+    rollout = world.act(world.send(), world.univ_a, "request_edits", "Shorter module 3")
+    world.version(rollout)
+    rollout = world.act(rollout, world.head, "submit_to_csi_head")
+    assert rollout.status == RolloutStatus.AWAITING_UNIVERSITY_REVIEW
+    assert rollout.released_version.label == "v1"
+
+
+def test_a_late_revision_is_recorded_as_a_breached_edit_sla(world):
+    rollout = world.act(world.send(), world.univ_a, "request_edits", "More practice sets")
+    CourseRollout.objects.filter(pk=rollout.pk).update(
+        edits_due_at=timezone.now() - timedelta(hours=1))
+    world.version(rollout)
+    world.act(rollout, world.csi, "submit_to_csi_head")
+    world.act(rollout, world.head, "approve_and_send")
+    released = AuditLog.objects.filter(rollout=rollout).latest("created_at")
+    assert released.after_data["edit_sla_met"] is False
+
+
+def test_csi_records_university_decisions_only_on_behalf_of_someone(world):
+    rollout = world.send(world.uni_c)
+    with pytest.raises(DomainError, match="university contact") as error:
+        world.act(rollout, world.csi, "approve")
+    assert error.value.code == "on_behalf_of_required"
+    rollout = world.act(rollout, world.csi, "approve", on_behalf_of="Dean C")
+    assert rollout.approval_on_behalf_of == "Dean C"
+    with pytest.raises(PermissionDeniedError):
+        world.act(rollout, world.csi, "go_live")
+    assert world.act(rollout, world.head, "go_live").status == RolloutStatus.LIVE
+
+
+def test_versions_can_only_change_while_csi_owns_the_rollout(world):
+    rollout = world.send()
+    with pytest.raises(DomainError) as error:
         world.version(rollout)
-
-
-def test_go_live_requires_approval_first(world):
+    assert error.value.code == "rollout_not_editable"
     with pytest.raises(InvalidTransitionError):
-        _rollout_move(world, world.csi, world.share(), "go_live")
+        world.act(rollout, world.csi, "submit_to_csi_head")
 
 
-# ----------------------------------------------------------- change requests
+def test_a_new_base_applies_to_rollouts_still_in_their_first_head_review(world):
+    untouched = world.raise_rollout(world.uni_a)
+    adapted = world.raise_rollout(world.uni_b)
+    world.version(adapted)
+    sent = world.send(world.uni_c)
+    base_v2 = course_ops.upload_base_version(world.actor(world.csi), world.course,
+                                             artifact_url=gdoc("base-v2"))
+    for rollout in (untouched, adapted, sent):
+        rollout.refresh_from_db()
+    assert untouched.current_version == base_v2
+    assert adapted.current_version.label == "v1"
+    assert sent.current_version == world.base
 
 
-def test_request_happy_path_through_review(world):
-    rollout = world.share()
-    change_request = world.change_request(rollout, user=world.univ_a)
-    assert change_request.status == ChangeRequestStatus.OPEN
-    assert change_request.owner == world.csi
-
-    change_request = world.send_for_review(change_request)
-    assert change_request.status == ChangeRequestStatus.SENT_FOR_REVIEW
-    change_request = _cr_move(world, world.univ_a, change_request, "accept")
-    assert change_request.status == ChangeRequestStatus.RESOLVED
-    assert change_request.resolved_in_version.label == "v1"
+def test_head_bulk_actions_are_all_or_nothing(world):
+    first = world.raise_rollout(world.uni_a)
+    sent = world.send(world.uni_b)
+    with pytest.raises(InvalidTransitionError):
+        rollout_ops.bulk_transition(world.actor(world.head), [first, sent],
+                                    action="approve_and_send")
+    first.refresh_from_db()
+    assert first.status == RolloutStatus.AWAITING_CSI_HEAD
 
 
-def test_send_for_review_needs_a_version_from_this_rollout(world):
-    rollout = world.share()
-    other = world.share(world.uni_b)
-    change_request = world.change_request(rollout)
-    with pytest.raises(TransitionGuardError, match="Attach the updated version"):
-        _cr_move(world, world.csi, change_request, "send_for_review")
-    with pytest.raises(DomainError, match="this university's rollout"):
-        world.send_for_review(change_request, world.version(other))
-    with pytest.raises(DomainError, match="this university's rollout"):
-        world.send_for_review(change_request, world.base)
-
-
-def test_request_changes_reopens_and_needs_a_fresh_version(world):
-    change_request = world.send_for_review(world.change_request(world.share()))
-    with pytest.raises(DomainError, match="reason is required"):
-        _cr_move(world, world.univ_a, change_request, "request_changes")
-    change_request = _cr_move(world, world.univ_a, change_request, "request_changes",
-                              reason="Add examples")
-    assert change_request.status == ChangeRequestStatus.OPEN
-    assert change_request.resolved_in_version is None
-    feedback = CommunicationEntry.objects.get(change_request=change_request)
-    assert feedback.body == "Requested more changes: Add examples"
-    assert feedback.visibility == Visibility.EXTERNAL
-    assert feedback.author == world.univ_a
-
-
-def test_reject_needs_a_reason_and_is_csi_only(world):
-    change_request = world.change_request(world.share(), user=world.univ_a)
-    with pytest.raises(PermissionDeniedError):
-        _cr_move(world, world.univ_a, change_request, "reject", reason="no")
-    with pytest.raises(DomainError, match="reason is required"):
-        _cr_move(world, world.csi, change_request, "reject")
-    change_request = _cr_move(world, world.csi, change_request, "reject", reason="Out of scope")
-    assert change_request.status == ChangeRequestStatus.REJECTION_PENDING
-    assert change_request.resolution_reason == "Out of scope"
-    change_request = _cr_move(world, world.head, change_request, "approve_rejection")
-    assert change_request.status == ChangeRequestStatus.REJECTED
-
-
-def test_university_cannot_work_requests_or_upload_versions(world):
-    rollout = world.share()
-    change_request = world.change_request(rollout, user=world.univ_a)
-    with pytest.raises(PermissionDeniedError):
-        _cr_move(world, world.univ_a, change_request, "send_for_review",
-                 resolved_in_version=world.version(rollout))
-    with pytest.raises(PermissionDeniedError):
-        course_ops.upload_rollout_version(world.actor(world.univ_a), rollout,
-                                          artifact_url="https://example.com/x")
-    with pytest.raises(PermissionDeniedError):
-        cr_ops.update_change_request(world.actor(world.univ_a), change_request,
-                                     {"priority": "high"})
-
-
-def test_university_cannot_assign_an_owner(world):
-    change_request = world.change_request(world.share(), user=world.univ_a, owner=world.leader)
-    assert change_request.owner == world.csi
+def test_a_reason_comment_does_not_double_notify(world):
+    world.act(world.send(), world.univ_a, "request_edits", "Fix module order")
+    titles = _unread_titles(world.csi) + _unread_titles(world.head)
+    assert titles.count("UA requested edits on PY101 Python") == 2
+    assert not any("commented" in title for title in titles)

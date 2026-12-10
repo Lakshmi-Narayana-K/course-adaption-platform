@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { CourseVersion } from "../api/types";
 import { VersionBadge, VersionTimeline } from "./VersionTimeline";
 
-const author = { id: 1, username: "csi", full_name: "Priya Sharma", email: "", role: "csi_coordinator" as const };
+const author = { id: 1, username: "csi", full_name: "Priya Sharma", email: "", role: "csi_member" as const };
 
 function version(label: string, overrides: Partial<CourseVersion> = {}): CourseVersion {
   return {

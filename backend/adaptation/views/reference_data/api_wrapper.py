@@ -6,7 +6,7 @@ from adaptation.api_support.base import ActorAPIView, get_scoped_or_404, query_l
 from adaptation.constants import enums
 from adaptation.constants.enums import CSI_ROLES, ContactDesignation
 from adaptation.constants.permissions import ROLE_PERMISSIONS, Permission
-from adaptation.constants.workflows import CHANGE_REQUEST_TRANSITIONS, ROLLOUT_TRANSITIONS
+from adaptation.constants.workflows import ROLLOUT_TRANSITIONS
 from adaptation.domain import access_policy as policy
 from adaptation.exceptions import DomainError
 from adaptation.models import Program, UniversityContact
@@ -20,8 +20,8 @@ from adaptation.presenters.serializers import (
 from adaptation.storages import scoped_queries
 
 META_ENUMS = (
-    "Role", "ContactDesignation", "RolloutStatus", "RequestType", "ChangeRequestStatus",
-    "Priority", "SlaStatus", "CommunicationEntryType", "CommunicationChannel", "Visibility",
+    "Role", "ContactDesignation", "RolloutStatus", "WaitingOn", "SlaStatus",
+    "CommunicationEntryType", "CommunicationChannel", "Visibility",
 )
 
 
@@ -47,13 +47,10 @@ class MetaView(ActorAPIView):
     def get(self, request):
         return Response({
             "enums": {name: _choices(getattr(enums, name)) for name in META_ENUMS},
-            "terminal_request_statuses": sorted(enums.TERMINAL_REQUEST_STATUSES),
+            "csi_head_review_statuses": sorted(enums.CSI_HEAD_REVIEW_STATUSES),
             "permissions": _choices(Permission),
             "role_permissions": {role: sorted(perms) for role, perms in ROLE_PERMISSIONS.items()},
-            "workflows": {
-                "rollout": _workflow(ROLLOUT_TRANSITIONS),
-                "change_request": _workflow(CHANGE_REQUEST_TRANSITIONS),
-            },
+            "workflows": {"rollout": _workflow(ROLLOUT_TRANSITIONS)},
         })
 
 

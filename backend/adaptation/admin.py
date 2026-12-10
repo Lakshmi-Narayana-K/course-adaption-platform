@@ -2,7 +2,6 @@ from django.contrib import admin
 
 from adaptation.models import (
     AuditLog,
-    ChangeRequest,
     CommunicationEntry,
     Course,
     CourseRollout,
@@ -92,17 +91,9 @@ class CourseRolloutAdmin(admin.ModelAdmin):
     search_fields = ("university__code", "course__code")
 
 
-@admin.register(ChangeRequest)
-class ChangeRequestAdmin(admin.ModelAdmin):
-    list_display = ("reference_code", "university", "course", "term", "request_type", "status",
-                    "owner", "priority", "sla_due_at")
-    list_filter = ("status", "request_type", "priority", "university", "term")
-    search_fields = ("reference_code", "description", "target_module_or_topic")
-
-
 @admin.register(CommunicationEntry)
 class CommunicationEntryAdmin(admin.ModelAdmin):
-    list_display = ("rollout", "change_request", "entry_type", "channel", "visibility", "author")
+    list_display = ("course", "rollout", "entry_type", "channel", "visibility", "author")
     list_filter = ("entry_type", "channel", "visibility")
 
 
@@ -126,4 +117,4 @@ class AuditLogAdmin(admin.ModelAdmin):
 class NotificationAdmin(admin.ModelAdmin):
     list_display = ("created_at", "recipient", "title", "read_at")
     list_filter = ("read_at",)
-    raw_id_fields = ("recipient", "audit_log", "rollout", "change_request")
+    raw_id_fields = ("recipient", "audit_log", "rollout", "course")

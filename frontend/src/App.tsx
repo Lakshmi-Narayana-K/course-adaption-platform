@@ -6,8 +6,6 @@ import { useAuth } from "./auth/AuthContext";
 import { Layout } from "./components/Layout";
 import { Spinner } from "./components/ui";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
-import { ChangeRequestDetailPage } from "./pages/ChangeRequestDetailPage";
-import { ChangeRequestsPage } from "./pages/ChangeRequestsPage";
 import { ContactsPage } from "./pages/ContactsPage";
 import { CourseDetailPage } from "./pages/CourseDetailPage";
 import { CoursesPage } from "./pages/CoursesPage";
@@ -45,8 +43,6 @@ export function App() {
             {canApprove && <Route path="/approvals" element={<ApprovalsPage />} />}
             <Route path="/rollouts" element={<RolloutsPage />} />
             <Route path="/rollouts/:rolloutId" element={<RolloutDetailPage />} />
-            <Route path="/requests" element={<ChangeRequestsPage />} />
-            <Route path="/requests/:requestId" element={<ChangeRequestDetailPage />} />
             <Route path="/courses" element={<CoursesPage />} />
             <Route path="/courses/:courseId" element={<CourseDetailPage />} />
             {canViewInternal && <Route path="/contacts" element={<ContactsPage />} />}

@@ -38,7 +38,7 @@ describe("api client", () => {
 
   it("formats field validation errors", async () => {
     mockFetch(400, { description: ["This field is required."] });
-    const error = await api.post("/change-requests/", {}).catch((err: ApiError) => err);
+    const error = await api.post("/rollouts/", {}).catch((err: ApiError) => err);
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).message).toBe("description: This field is required.");
   });

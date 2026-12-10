@@ -1,15 +1,16 @@
 import { motion } from "motion/react";
 import { Link } from "react-router-dom";
 
-import type { Heatmap as HeatmapData } from "../api/types";
-import { humanize } from "../lib/format";
-import { EmptyState } from "./ui";
+import type { Heatmap as HeatmapData, RolloutStatus } from "../api/types";
+import { EmptyState, STATUS_LABELS } from "./ui";
 
-const CELL_TONES: Record<string, string> = {
-  shared: "bg-gray-200 text-gray-700",
-  in_review: "bg-amber-200 text-amber-900",
-  approved: "bg-blue-200 text-blue-900",
-  live: "bg-emerald-300 text-emerald-900",
+const CELLS: Record<RolloutStatus, { label: string; tone: string }> = {
+  awaiting_csi_head: { label: "With CSI Head", tone: "bg-violet-200 text-violet-900" },
+  csi_head_changes_requested: { label: "Head asked changes", tone: "bg-orange-200 text-orange-900" },
+  awaiting_university_review: { label: "University review", tone: "bg-sky-200 text-sky-900" },
+  university_edits_requested: { label: "Edits requested", tone: "bg-amber-200 text-amber-900" },
+  approved_by_university: { label: "Approved", tone: "bg-blue-200 text-blue-900" },
+  live: { label: "Live", tone: "bg-emerald-300 text-emerald-900" },
 };
 
 /** University x Course grid for one term; each cell is a rollout coloured by status. */
@@ -45,17 +46,18 @@ export function Heatmap({ heatmap }: { heatmap: HeatmapData }) {
                         <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.25, delay: (row + column) * 0.03 }}>
                           <Link
                             to={`/rollouts/${cell.rollout_id}`}
-                            title={`${humanize(cell.status)} · ${cell.version_label} · ${cell.open_requests} open requests`}
-                            className={`flex h-14 w-28 flex-col justify-center rounded-sm px-2 transition-shadow hover:ring-2 hover:ring-blue-400 ${CELL_TONES[cell.status] ?? "bg-gray-100"}`}
+                            title={`${STATUS_LABELS[cell.status]} · ${cell.version_label} · ${cell.edit_rounds} edit rounds`}
+                            className={`flex h-14 w-32 flex-col justify-center rounded-sm px-2 transition-shadow hover:ring-2 hover:ring-blue-400 ${CELLS[cell.status].tone}`}
                           >
-                            <span className="font-medium">{humanize(cell.status)}</span>
+                            <span className="font-medium">{CELLS[cell.status].label}</span>
                             <span className="opacity-80">
-                              {cell.version_label} · {cell.open_requests} open
+                              {cell.version_label}
+                              {cell.edit_rounds > 0 && ` · ${cell.edit_rounds} edit round${cell.edit_rounds > 1 ? "s" : ""}`}
                             </span>
                           </Link>
                         </motion.div>
                       ) : (
-                        <div className="flex h-14 w-28 items-center justify-center rounded-sm border border-dashed border-gray-200 text-gray-300">—</div>
+                        <div className="flex h-14 w-32 items-center justify-center rounded-sm border border-dashed border-gray-200 text-gray-300">—</div>
                       )}
                     </td>
                   );
@@ -66,9 +68,9 @@ export function Heatmap({ heatmap }: { heatmap: HeatmapData }) {
         </table>
       </div>
       <div className="flex flex-wrap gap-2 text-xs">
-        {Object.entries(CELL_TONES).map(([status, tone]) => (
+        {Object.entries(CELLS).map(([status, { label, tone }]) => (
           <span key={status} className={`rounded-sm px-1.5 py-0.5 ${tone}`}>
-            {humanize(status)}
+            {label}
           </span>
         ))}
       </div>

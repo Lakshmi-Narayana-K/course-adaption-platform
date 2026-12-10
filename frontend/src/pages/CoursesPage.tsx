@@ -21,7 +21,7 @@ export function CoursesPage() {
     <div>
       <PageHeader
         title="Courses"
-        subtitle={can("view_internal") ? "NIAT base courses and their document versions." : "Courses shared with your university."}
+        subtitle={can("view_internal") ? "NIAT base courses and their document versions." : "Courses CSI has sent to your university."}
         actions={
           can("manage_courses") && (
             <Button onClick={() => setCreating(true)}>

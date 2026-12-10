@@ -2,7 +2,7 @@ import { AlertTriangle, ChevronDown, Loader2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 
-import type { SlaStatus } from "../api/types";
+import type { RolloutStatus, SlaStatus } from "../api/types";
 import { humanize } from "../lib/format";
 import { Collapse, EASE_OUT } from "../lib/motion";
 import { cx } from "../lib/tremor/cx";
@@ -91,24 +91,28 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
   );
 }
 
-const STATUS_TONES: Record<string, string> = {
-  pending_approval: "bg-violet-50 text-violet-800 ring-violet-600/30",
-  rejection_pending: "bg-violet-50 text-violet-800 ring-violet-600/30",
-  sent_back: "bg-orange-50 text-orange-800 ring-orange-600/30",
-  shared: "bg-gray-50 text-gray-700 ring-gray-500/30",
-  in_review: "bg-amber-50 text-amber-800 ring-amber-600/30",
-  approved: "bg-blue-50 text-blue-800 ring-blue-600/30",
+const STATUS_TONES: Record<RolloutStatus, string> = {
+  awaiting_csi_head: "bg-violet-50 text-violet-800 ring-violet-600/30",
+  csi_head_changes_requested: "bg-orange-50 text-orange-800 ring-orange-600/30",
+  awaiting_university_review: "bg-sky-50 text-sky-800 ring-sky-600/30",
+  university_edits_requested: "bg-amber-50 text-amber-800 ring-amber-600/30",
+  approved_by_university: "bg-blue-50 text-blue-800 ring-blue-600/30",
   live: "bg-emerald-50 text-emerald-800 ring-emerald-600/30",
-  open: "bg-amber-50 text-amber-800 ring-amber-600/30",
-  sent_for_review: "bg-sky-50 text-sky-800 ring-sky-600/30",
-  resolved: "bg-emerald-50 text-emerald-800 ring-emerald-600/30",
-  rejected: "bg-rose-50 text-rose-800 ring-rose-600/30",
+};
+
+export const STATUS_LABELS: Record<RolloutStatus, string> = {
+  awaiting_csi_head: "Awaiting CSI Head approval",
+  csi_head_changes_requested: "Changes requested by CSI Head",
+  awaiting_university_review: "Awaiting university review",
+  university_edits_requested: "Edits requested by university",
+  approved_by_university: "Approved by university",
+  live: "Live",
 };
 
 export function StatusPill({ status, label }: { status: string; label?: string }) {
   return (
-    <TremorBadge variant="neutral" className={cx("py-0.5", STATUS_TONES[status])}>
-      {label ?? humanize(status)}
+    <TremorBadge variant="neutral" className={cx("py-0.5", STATUS_TONES[status as RolloutStatus])}>
+      {label ?? STATUS_LABELS[status as RolloutStatus] ?? humanize(status)}
     </TremorBadge>
   );
 }
@@ -117,7 +121,6 @@ const SLA_VARIANTS: Record<SlaStatus, BadgeProps["variant"]> = {
   on_track: "success",
   at_risk: "warning",
   breached: "error",
-  paused: "neutral",
   met: "default",
 };
 
@@ -125,7 +128,6 @@ const SLA_LABELS: Record<SlaStatus, string> = {
   on_track: "On track",
   at_risk: "At risk",
   breached: "Breached",
-  paused: "Paused",
   met: "Met",
 };
 

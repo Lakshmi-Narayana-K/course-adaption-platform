@@ -1,96 +1,87 @@
-"""Read-only aggregations for the shared CSI / Leadership dashboard."""
+"""Read-only aggregations for the shared CSI / Platform Admin dashboard."""
 
 from collections import Counter, defaultdict
 from datetime import timedelta
 
 from django.utils import timezone
 
-from adaptation.constants.enums import (
-    TERMINAL_REQUEST_STATUSES,
-    ChangeRequestStatus,
-    SlaStatus,
-)
+from adaptation.constants.enums import WAITING_ON_BY_STATUS, SlaStatus
 from adaptation.constants.permissions import Permission
 from adaptation.domain import access_policy as policy
 from adaptation.domain.access_policy import Actor
-from adaptation.interactors.common import sla_snapshot
+from adaptation.interactors.common import edit_sla_snapshot
 from adaptation.storages import scoped_queries
 
 WEEKLY_TREND_WEEKS = 12
 ATTENTION_STATUSES = (SlaStatus.BREACHED, SlaStatus.AT_RISK)
+EDIT_REQUESTED_EVENT = "status_changed:request_edits"
 
 
-def _request_row(change_request, snapshot) -> dict:
+def _attention_row(rollout, snapshot) -> dict:
+    coordinator = rollout.coordinator
     return {
-        "id": change_request.pk,
-        "reference_code": change_request.reference_code,
-        "university_code": change_request.university.code,
-        "course_code": change_request.course.code,
-        "term_code": change_request.term.code,
-        "request_type": change_request.request_type,
-        "status": change_request.status,
-        "priority": change_request.priority,
-        "owner_name": (change_request.owner.get_full_name() or change_request.owner.username)
-        if change_request.owner else "",
+        "rollout_id": rollout.pk,
+        "university_code": rollout.university.code,
+        "course_code": rollout.course.code,
+        "term_code": rollout.term.code,
+        "status": rollout.status,
+        "coordinator_name": (coordinator.get_full_name() or coordinator.username)
+        if coordinator else "",
         "sla_status": snapshot.status,
-        "sla_due_at": snapshot.effective_due_at,
-        "updated_at": change_request.updated_at,
+        "sla_due_at": snapshot.due_at,
     }
 
 
-def _sla_summary(snapshots) -> dict:
-    counts = Counter(snapshot.status for snapshot in snapshots)
-    return {status.value: counts.get(status.value, 0) for status in SlaStatus}
+def _week_of(moment):
+    day = timezone.localdate(moment)
+    return day - timedelta(days=day.weekday())
 
 
-def _sla_compliance(change_requests, now) -> dict:
-    finished = [cr for cr in change_requests if cr.status == ChangeRequestStatus.RESOLVED]
-    met = sum(1 for cr in finished if sla_snapshot(cr, now).status == SlaStatus.MET)
+def _edit_turnarounds(actor: Actor):
+    """Audit events that closed an edit request (revision back with the university)."""
+    return scoped_queries.audit_logs(actor).filter(after_data__has_key="edit_sla_met")
+
+
+def _sla_compliance(closed) -> dict:
+    met = sum(1 for log in closed if log.after_data["edit_sla_met"])
     return {
-        "resolved": len(finished),
+        "completed": len(closed),
         "met": met,
-        "breached": len(finished) - met,
-        "compliance_pct": round(100 * met / len(finished), 1) if finished else None,
+        "breached": len(closed) - met,
+        "compliance_pct": round(100 * met / len(closed), 1) if closed else None,
     }
 
 
-def _weekly_trend(change_requests, now) -> list[dict]:
-    """Requests created and resolved per Monday-starting week, oldest first."""
-    current_week = timezone.localdate(now)
-    current_week -= timedelta(days=current_week.weekday())
+def _weekly_trend(actor: Actor, closed, now) -> list[dict]:
+    """Edit requests raised and revisions returned per Monday-starting week, oldest first."""
+    current_week = _week_of(now)
     buckets = {
-        current_week - timedelta(weeks=offset): {"created": 0, "resolved": 0, "met": 0}
+        current_week - timedelta(weeks=offset): {"requested": 0, "returned": 0, "met": 0}
         for offset in reversed(range(WEEKLY_TREND_WEEKS))
     }
-
-    def week_of(moment):
-        day = timezone.localdate(moment)
-        return day - timedelta(days=day.weekday())
-
-    for cr in change_requests:
-        created = buckets.get(week_of(cr.created_at))
-        if created:
-            created["created"] += 1
-        if cr.status != ChangeRequestStatus.RESOLVED:
-            continue
-        resolved = buckets.get(week_of(cr.status_changed_at))
-        if resolved:
-            resolved["resolved"] += 1
-            resolved["met"] += sla_snapshot(cr, now).status == SlaStatus.MET
+    for log in scoped_queries.audit_logs(actor).filter(event_type=EDIT_REQUESTED_EVENT):
+        bucket = buckets.get(_week_of(log.created_at))
+        if bucket:
+            bucket["requested"] += 1
+    for log in closed:
+        bucket = buckets.get(_week_of(log.created_at))
+        if bucket:
+            bucket["returned"] += 1
+            bucket["met"] += bool(log.after_data["edit_sla_met"])
     return [
         {
             "week_start": week,
-            "created": bucket["created"],
-            "resolved": bucket["resolved"],
-            "breached": bucket["resolved"] - bucket["met"],
-            "compliance_pct": round(100 * bucket["met"] / bucket["resolved"], 1)
-            if bucket["resolved"] else None,
+            "requested": bucket["requested"],
+            "returned": bucket["returned"],
+            "breached": bucket["returned"] - bucket["met"],
+            "compliance_pct": round(100 * bucket["met"] / bucket["returned"], 1)
+            if bucket["returned"] else None,
         }
         for week, bucket in buckets.items()
     ]
 
 
-def _term_heatmap(actor: Actor, term_id) -> dict:
+def _term_heatmap(actor: Actor, rollouts, term_id) -> dict:
     terms = scoped_queries.terms(actor)
     if term_id:
         term = terms.filter(pk=term_id).first()
@@ -99,15 +90,14 @@ def _term_heatmap(actor: Actor, term_id) -> dict:
         term = started.first() or terms.first()
     if term is None:
         return {"term": None, "universities": [], "courses": [], "cells": []}
-    rollouts = list(scoped_queries.rollouts(actor).filter(term=term))
-    open_counts = Counter(
-        scoped_queries.change_requests(actor)
-        .filter(term=term)
-        .exclude(status__in=TERMINAL_REQUEST_STATUSES)
+    in_term = [rollout for rollout in rollouts if rollout.term_id == term.pk]
+    edit_rounds = Counter(
+        scoped_queries.audit_logs(actor)
+        .filter(event_type=EDIT_REQUESTED_EVENT, rollout__term=term)
         .values_list("rollout_id", flat=True)
     )
-    universities = sorted({(r.university.code, r.university.name) for r in rollouts})
-    courses = sorted({(r.course.code, r.course.title) for r in rollouts})
+    universities = sorted({(r.university.code, r.university.name) for r in in_term})
+    courses = sorted({(r.course.code, r.course.title) for r in in_term})
     return {
         "term": {"id": term.pk, "code": term.code, "name": term.name},
         "universities": [{"code": code, "name": name} for code, name in universities],
@@ -118,10 +108,10 @@ def _term_heatmap(actor: Actor, term_id) -> dict:
                 "university_code": r.university.code,
                 "course_code": r.course.code,
                 "status": r.status,
-                "open_requests": open_counts.get(r.pk, 0),
+                "edit_rounds": edit_rounds.get(r.pk, 0),
                 "version_label": r.current_version.label,
             }
-            for r in rollouts
+            for r in in_term
         ],
     }
 
@@ -129,32 +119,30 @@ def _term_heatmap(actor: Actor, term_id) -> dict:
 def dashboard(actor: Actor, *, term_id=None) -> dict:
     policy.require(actor, Permission.VIEW_DASHBOARD)
     now = timezone.now()
-    all_requests = list(scoped_queries.change_requests(actor))
-    open_requests = [cr for cr in all_requests if cr.status not in TERMINAL_REQUEST_STATUSES]
-    snapshots = {cr.pk: sla_snapshot(cr, now) for cr in open_requests}
+    rollouts = list(scoped_queries.rollouts(actor))
+    snapshots = {r.pk: snap for r in rollouts if (snap := edit_sla_snapshot(r, now))}
+    closed = list(_edit_turnarounds(actor))
 
     by_university: dict[str, Counter] = defaultdict(Counter)
-    for cr in open_requests:
-        by_university[cr.university.code][cr.status] += 1
+    for rollout in rollouts:
+        by_university[rollout.university.code][rollout.status] += 1
     attention = sorted(
-        (cr for cr in open_requests if snapshots[cr.pk].status in ATTENTION_STATUSES),
-        key=lambda cr: snapshots[cr.pk].effective_due_at,
+        (r for r in rollouts if r.pk in snapshots and snapshots[r.pk].status in ATTENTION_STATUSES),
+        key=lambda r: snapshots[r.pk].due_at,
     )
+    edit_sla = Counter(snapshot.status for snapshot in snapshots.values())
     return {
-        "open_requests": len(open_requests),
-        "waiting_on_university": sum(
-            1 for cr in open_requests if cr.status == ChangeRequestStatus.SENT_FOR_REVIEW
-        ),
-        "rollouts_by_status": dict(
-            Counter(scoped_queries.rollouts(actor).values_list("status", flat=True))
-        ),
-        "sla_summary": _sla_summary(snapshots.values()),
-        "sla_compliance": _sla_compliance(all_requests, now),
-        "needs_attention": [_request_row(cr, snapshots[cr.pk]) for cr in attention],
-        "open_by_university": [
+        "rollouts_by_status": dict(Counter(r.status for r in rollouts)),
+        "waiting_on": dict(Counter(WAITING_ON_BY_STATUS[r.status] for r in rollouts)),
+        "open_edit_requests": len(snapshots),
+        "edit_sla": {status: edit_sla.get(status, 0)
+                     for status in (SlaStatus.ON_TRACK, SlaStatus.AT_RISK, SlaStatus.BREACHED)},
+        "edit_sla_compliance": _sla_compliance(closed),
+        "needs_attention": [_attention_row(r, snapshots[r.pk]) for r in attention],
+        "by_university": [
             {"university_code": code, "total": sum(counter.values()), "by_status": dict(counter)}
             for code, counter in sorted(by_university.items())
         ],
-        "weekly_trend": _weekly_trend(all_requests, now),
-        "heatmap": _term_heatmap(actor, term_id),
+        "weekly_trend": _weekly_trend(actor, closed, now),
+        "heatmap": _term_heatmap(actor, rollouts, term_id),
     }

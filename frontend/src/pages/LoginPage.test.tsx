@@ -5,7 +5,7 @@ import { afterEach, vi } from "vitest";
 import { AuthProvider } from "../auth/AuthContext";
 import { LoginPage } from "./LoginPage";
 
-const me = { id: 1, username: "demo_csi", full_name: "Priya Sharma", email: "", role: "csi_coordinator", role_display: "CSI Coordinator", program: null, university: null, permissions: ["manage_courses"] };
+const me = { id: 1, username: "demo_csi", full_name: "Priya Sharma", email: "", role: "csi_member", role_display: "CSI Coordinator (Member)", program: null, university: null, permissions: ["manage_courses"] };
 
 function respond(body: unknown, status = 200) {
   return Promise.resolve({ status, ok: status < 400, json: () => Promise.resolve(body) });
@@ -20,7 +20,7 @@ describe("LoginPage", () => {
         return respond({ password: "demo1234", users: [{ username: "demo_csi", full_name: "Priya Sharma", role_display: "CSI & Infra Coordinator", university_code: null }] });
       }
       if (url.endsWith("/auth/login/")) return respond({ token: "tok", user: me });
-      if (url.endsWith("/meta/")) return respond({ enums: {}, terminal_request_statuses: [], workflows: { rollout: [], change_request: [] } });
+      if (url.endsWith("/meta/")) return respond({ enums: {}, csi_head_review_statuses: [], workflows: { rollout: [] } });
       return respond({}, 404);
     });
     vi.stubGlobal("fetch", fetchMock);

@@ -6,15 +6,12 @@ from adaptation.constants.enums import Role
 
 
 class Permission(models.TextChoices):
-    MANAGE_COURSES = "manage_courses", "Create courses, upload versions and share them"
+    MANAGE_COURSES = "manage_courses", "Create courses, upload versions and raise them for approval"
     MANAGE_ROLLOUTS = "manage_rollouts", "Assign rollout coordinators"
-    APPROVE_OUTGOING = "approve_outgoing", "Approve what is sent to universities and go live"
-    APPROVE_ROLLOUT = "approve_rollout", "Approve a rollout"
-    RAISE_REQUEST = "raise_request", "Raise a change request"
-    WORK_REQUEST = "work_request", "Send a request for review, reject or reassign it"
-    REVIEW_REQUEST = "review_request", "Accept or ask for more changes on a request"
-    COMMENT_EXTERNAL = "comment_external", "Post comments"
-    COMMENT_INTERNAL = "comment_internal", "Log calls, emails and meetings"
+    APPROVE_OUTGOING = "approve_outgoing", "Approve what goes to universities and mark it live"
+    REVIEW_ROLLOUT = "review_rollout", "Approve a course or request edits"
+    COMMENT = "comment", "Post comments"
+    LOG_INTERACTION = "log_interaction", "Log calls, emails and meetings"
     ACT_ON_BEHALF = "act_on_behalf", "Record actions on behalf of a university"
     MANAGE_CONTACTS = "manage_contacts", "Add and edit university contacts"
     VIEW_DASHBOARD = "view_dashboard", "View the dashboard"
@@ -22,15 +19,11 @@ class Permission(models.TextChoices):
 
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
-    Role.CSI_HEAD: frozenset(Permission),
-    Role.CSI_COORDINATOR: frozenset(Permission) - {Permission.APPROVE_OUTGOING},
-    Role.UNIVERSITY_USER: frozenset({
-        Permission.APPROVE_ROLLOUT,
-        Permission.RAISE_REQUEST,
-        Permission.REVIEW_REQUEST,
-        Permission.COMMENT_EXTERNAL,
-    }),
-    Role.LEADERSHIP: frozenset({Permission.VIEW_DASHBOARD, Permission.VIEW_INTERNAL}),
+    Role.CSI_ADMIN: frozenset(Permission),
+    Role.CSI_MEMBER: frozenset(Permission) - {Permission.APPROVE_OUTGOING},
+    Role.UNIVERSITY_ADMIN: frozenset({Permission.REVIEW_ROLLOUT, Permission.COMMENT}),
+    Role.UNIVERSITY_MEMBER: frozenset({Permission.COMMENT}),
+    Role.PLATFORM_ADMIN: frozenset({Permission.VIEW_DASHBOARD, Permission.VIEW_INTERNAL}),
 }
 
 

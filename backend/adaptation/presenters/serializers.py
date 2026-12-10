@@ -4,16 +4,16 @@ from django.urls import reverse
 from rest_framework import serializers
 
 from adaptation.constants.enums import (
-    AWAITING_HEAD_REQUEST_STATUSES,
-    UNRELEASED_ROLLOUT_STATUSES,
-    ChangeRequestStatus,
+    CSI_HEAD_REVIEW_STATUSES,
+    UNIVERSITY_ROLES,
+    WAITING_ON_BY_STATUS,
+    RolloutStatus,
 )
+from adaptation.constants.permissions import Permission
 from adaptation.domain.access_policy import can_view_internal
-from adaptation.domain.state_machine import change_request_state_machine, rollout_state_machine
-from adaptation.interactors.common import sla_snapshot
-from adaptation.interactors.rollouts import open_change_request_count
+from adaptation.domain.state_machine import rollout_state_machine
+from adaptation.interactors.common import edit_sla_snapshot
 from adaptation.models import (
-    ChangeRequest,
     CommunicationEntry,
     Course,
     CourseRollout,
@@ -24,11 +24,10 @@ from adaptation.models import (
     UniversityContact,
 )
 
+# A Head approval reaches the university simply as "CSI sent it for your review".
 HEAD_APPROVAL_EVENTS_AS_SEEN_BY_UNIVERSITY = {
-    "status_changed:approve_share": "shared",
-    "status_changed:resubmit_share": "shared",
-    "status_changed:approve_send": "status_changed:send_for_review",
-    "status_changed:approve_rejection": "status_changed:reject",
+    "status_changed:approve_and_send": "sent_to_university",
+    "status_changed:submit_to_csi_head": "sent_to_university",
 }
 
 
@@ -62,8 +61,17 @@ def _available_actions(machine, status: str, actor) -> list[dict]:
             "to_state": target,
             "requires_reason": transition.requires_reason,
             "needs_head_approval": transition.approved_state not in (None, target),
+            "needs_on_behalf_of": transition.permission == Permission.REVIEW_ROLLOUT
+            and actor.role not in UNIVERSITY_ROLES,
         })
     return actions
+
+
+def sla_brief(snapshot) -> dict | None:
+    if snapshot is None:
+        return None
+    return {"status": snapshot.status, "due_at": snapshot.due_at,
+            "remaining_seconds": snapshot.remaining_seconds}
 
 
 def version_brief(version: CourseVersion | None, university_code: str | None = None) -> dict | None:
@@ -162,16 +170,17 @@ class RolloutListSerializer(serializers.ModelSerializer):
     base_version = serializers.SerializerMethodField()
     current_version = serializers.SerializerMethodField()
     status_display = serializers.CharField(source="get_status_display", read_only=True)
-    open_request_count = serializers.SerializerMethodField()
+    waiting_on = serializers.SerializerMethodField()
+    edit_sla = serializers.SerializerMethodField()
     newer_base_version_number = serializers.SerializerMethodField()
 
     class Meta:
         model = CourseRollout
         fields = [
             "id", "university", "course", "term", "coordinator", "base_version",
-            "current_version", "status", "status_display", "status_changed_at",
-            "open_request_count", "newer_base_version_number", "shared_at", "approved_at",
-            "live_at", "updated_at",
+            "current_version", "status", "status_display", "status_changed_at", "waiting_on",
+            "edit_sla", "edits_requested_at", "newer_base_version_number", "raised_at",
+            "sent_to_university_at", "approved_at", "live_at", "updated_at",
         ]
 
     def get_university(self, obj):
@@ -193,9 +202,22 @@ class RolloutListSerializer(serializers.ModelSerializer):
     def get_current_version(self, obj):
         return version_brief(obj.current_version, obj.university.code)
 
-    def get_open_request_count(self, obj) -> int:
-        annotated = getattr(obj, "open_request_count", None)
-        return annotated if annotated is not None else open_change_request_count(obj)
+    def get_waiting_on(self, obj) -> str:
+        return WAITING_ON_BY_STATUS[obj.status]
+
+    def get_edit_sla(self, obj):
+        return sla_brief(edit_sla_snapshot(obj))
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if _is_university(self.context):
+            data["current_version"] = version_brief(instance.released_version,
+                                                    instance.university.code)
+            if instance.status in CSI_HEAD_REVIEW_STATUSES:
+                masked = RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY
+                data.update(status=masked, status_display=masked.label,
+                            waiting_on=WAITING_ON_BY_STATUS[masked])
+        return data
 
     def get_newer_base_version_number(self, obj) -> int | None:
         """Latest base number when it's newer than the base this rollout started from and
@@ -216,101 +238,53 @@ class RolloutListSerializer(serializers.ModelSerializer):
 
 class RolloutDetailSerializer(RolloutListSerializer):
     approved_by = serializers.SerializerMethodField()
-    shared_by = serializers.SerializerMethodField()
+    raised_by = serializers.SerializerMethodField()
+    released_version = serializers.SerializerMethodField()
     available_actions = serializers.SerializerMethodField()
     versions = serializers.SerializerMethodField()
 
     class Meta(RolloutListSerializer.Meta):
         fields = RolloutListSerializer.Meta.fields + [
-            "approved_by", "approval_note", "approval_on_behalf_of", "shared_by",
-            "available_actions", "versions",
+            "approved_by", "approval_note", "approval_on_behalf_of", "raised_by",
+            "released_version", "available_actions", "versions",
         ]
 
     def get_approved_by(self, obj):
         return user_brief(obj.approved_by)
 
-    def get_shared_by(self, obj):
-        return user_brief(obj.shared_by)
+    def get_raised_by(self, obj):
+        return user_brief(obj.raised_by)
+
+    def get_released_version(self, obj):
+        return version_brief(obj.released_version, obj.university.code)
 
     def get_available_actions(self, obj):
         return _available_actions(rollout_state_machine, obj.status, self.context.get("actor"))
 
     def get_versions(self, obj):
-        """Newest first, ending with the base version the rollout started from."""
+        """Newest first, ending with the base version the rollout started from.
+
+        Universities see only what the CSI Head released to them."""
         own = obj.versions.select_related("course", "created_by").order_by("-version_number")
+        if _is_university(self.context):
+            released = obj.released_version
+            if released is None or released.is_base:
+                own = own.none()
+            else:
+                own = own.filter(version_number__lte=released.version_number)
         return CourseVersionSerializer([*own, obj.base_version], many=True,
                                        context=self.context).data
-
-
-class ChangeRequestSerializer(serializers.ModelSerializer):
-    university_code = serializers.CharField(source="university.code", read_only=True)
-    course_code = serializers.CharField(source="course.code", read_only=True)
-    course_title = serializers.CharField(source="course.title", read_only=True)
-    term_code = serializers.CharField(source="term.code", read_only=True)
-    rollout_status = serializers.CharField(source="rollout.status", read_only=True)
-    request_type_display = serializers.CharField(source="get_request_type_display",
-                                                 read_only=True)
-    status_display = serializers.CharField(source="get_status_display", read_only=True)
-    owner = serializers.SerializerMethodField()
-    created_by = serializers.SerializerMethodField()
-    resolved_in_version = serializers.SerializerMethodField()
-    sla = serializers.SerializerMethodField()
-    available_actions = serializers.SerializerMethodField()
-
-    class Meta:
-        model = ChangeRequest
-        fields = [
-            "id", "reference_code", "rollout", "rollout_status", "university",
-            "university_code", "course", "course_code", "course_title", "term", "term_code",
-            "request_type", "request_type_display", "target_module_or_topic", "description",
-            "priority", "status", "status_display", "status_changed_at", "resolution_reason",
-            "owner", "created_by", "on_behalf_of", "resolved_in_version", "sla",
-            "available_actions", "created_at", "updated_at",
-        ]
-
-    def get_owner(self, obj):
-        return user_brief(obj.owner)
-
-    def get_created_by(self, obj):
-        return user_brief(obj.created_by)
-
-    def get_resolved_in_version(self, obj):
-        return version_brief(obj.resolved_in_version, obj.university.code)
-
-    def get_sla(self, obj):
-        snapshot = sla_snapshot(obj)
-        return {
-            "status": snapshot.status,
-            "working_days": obj.sla_working_days,
-            "due_at": snapshot.effective_due_at,
-            "remaining_seconds": snapshot.remaining_seconds,
-            "paused_seconds": snapshot.paused_seconds,
-        }
-
-    def get_available_actions(self, obj):
-        return _available_actions(change_request_state_machine, obj.status,
-                                  self.context.get("actor"))
-
-    def to_representation(self, instance):
-        data = super().to_representation(instance)
-        if _is_university(self.context) and instance.status in AWAITING_HEAD_REQUEST_STATUSES:
-            data.update(status=ChangeRequestStatus.OPEN,
-                        status_display=ChangeRequestStatus.OPEN.label,
-                        resolution_reason="", resolved_in_version=None)
-        return data
 
 
 class CommunicationSerializer(serializers.ModelSerializer):
     author = serializers.SerializerMethodField()
     contacts = ContactSerializer(many=True, read_only=True)
     attachment_file_url = serializers.SerializerMethodField()
-    change_request_code = serializers.CharField(source="change_request.reference_code",
-                                                read_only=True, default=None)
 
     class Meta:
         model = CommunicationEntry
         fields = [
-            "id", "change_request", "change_request_code", "rollout", "entry_type", "channel",
+            "id", "course", "rollout", "entry_type", "channel",
             "visibility", "author", "on_behalf_of", "participants_text", "contacts",
             "occurred_at", "body", "attachment_url", "attachment_file_url", "attachment_name",
             "created_at",
@@ -327,7 +301,7 @@ class AuditLogSerializer(serializers.Serializer):
     id = serializers.UUIDField()
     entity_type = serializers.CharField()
     rollout = serializers.UUIDField(source="rollout_id")
-    change_request = serializers.UUIDField(source="change_request_id")
+    course = serializers.UUIDField(source="course_id")
     actor = serializers.SerializerMethodField()
     on_behalf_of = serializers.CharField()
     event_type = serializers.SerializerMethodField()
@@ -351,9 +325,7 @@ class AuditLogSerializer(serializers.Serializer):
         return obj.event_type
 
     def get_from_status(self, obj):
-        if self._hides_internal() and obj.from_status in AWAITING_HEAD_REQUEST_STATUSES:
-            return ChangeRequestStatus.OPEN
-        if self._hides_internal() and obj.from_status in UNRELEASED_ROLLOUT_STATUSES:
+        if self._hides_internal() and obj.from_status in CSI_HEAD_REVIEW_STATUSES:
             return ""
         return obj.from_status
 
@@ -369,7 +341,7 @@ class NotificationSerializer(serializers.Serializer):
     title = serializers.CharField()
     actor = serializers.SerializerMethodField()
     rollout = serializers.UUIDField(source="rollout_id")
-    change_request = serializers.UUIDField(source="change_request_id")
+    course = serializers.UUIDField(source="course_id")
     read_at = serializers.DateTimeField()
     created_at = serializers.DateTimeField()
 

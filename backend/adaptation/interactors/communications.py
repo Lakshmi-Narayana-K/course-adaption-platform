@@ -2,17 +2,28 @@ from django.db import transaction
 from django.utils import timezone
 
 from adaptation.constants.enums import (
+    CSI_HEAD_REVIEW_STATUSES,
     AuditEntityType,
     CommunicationChannel,
     CommunicationEntryType,
     Visibility,
 )
+from adaptation.constants.permissions import Permission
 from adaptation.domain import access_policy as policy
 from adaptation.domain.access_policy import Actor
 from adaptation.domain.audit import record_audit
 from adaptation.exceptions import DomainError
-from adaptation.models import ChangeRequest, CommunicationEntry, CourseRollout, UniversityContact
+from adaptation.models import CommunicationEntry, Course, CourseRollout, UniversityContact
 from adaptation.storages.artifact_storage import ArtifactStorageService
+
+
+def visibility_for(actor: Actor, rollout: CourseRollout | None) -> str:
+    """CSI talk during the Head's review, and course-level discussion, stays CSI-only."""
+    if actor.is_university_scoped:
+        return Visibility.EXTERNAL
+    if rollout is None or rollout.status in CSI_HEAD_REVIEW_STATUSES:
+        return Visibility.INTERNAL
+    return Visibility.EXTERNAL
 
 
 @transaction.atomic
@@ -21,7 +32,7 @@ def post_communication(
     *,
     body: str,
     rollout: CourseRollout | None = None,
-    change_request: ChangeRequest | None = None,
+    course: Course | None = None,
     entry_type: str = CommunicationEntryType.COMMENT,
     channel: str = CommunicationChannel.PLATFORM,
     occurred_at=None,
@@ -30,32 +41,42 @@ def post_communication(
     attachment_file=None,
     attachment_url: str = "",
     on_behalf_of: str = "",
+    reason_for: str = "",
 ) -> CommunicationEntry:
-    if change_request is not None:
-        rollout = change_request.rollout
-    if rollout is None:
-        raise DomainError("A message must belong to a rollout or a change request.")
+    if rollout is not None:
+        rollout.refresh_from_db(fields=["status"])
+        course = rollout.course
+    if course is None:
+        raise DomainError("A message must belong to a rollout or a course.")
     if not (body or "").strip():
         raise DomainError("Message body cannot be empty.", code="body_required")
 
-    policy.ensure_university_access(actor, rollout.university_id)
     policy.ensure_can_post_communication(actor, entry_type=entry_type)
     policy.ensure_on_behalf_of_allowed(actor, on_behalf_of)
+    if rollout is None:
+        policy.require(actor, Permission.VIEW_INTERNAL)
+    else:
+        policy.ensure_university_access(actor, rollout.university_id)
 
     contacts = contacts or []
+    if contacts and rollout is None:
+        raise DomainError("Contacts can only be tagged on a university's rollout.")
     if any(contact.university_id != rollout.university_id for contact in contacts):
         raise DomainError("Contacts must belong to the rollout's university.")
     if entry_type == CommunicationEntryType.COMMENT:
         channel = CommunicationChannel.PLATFORM
+    elif rollout is None:
+        raise DomainError("Calls, emails and meetings are logged on a university's rollout.")
     elif channel == CommunicationChannel.PLATFORM:
         raise DomainError("Interaction logs need an offline channel: call, email or meeting.")
 
+    visibility = visibility_for(actor, rollout)
     entry = CommunicationEntry(
-        change_request=change_request,
+        course=course,
         rollout=rollout,
         entry_type=entry_type,
         channel=channel,
-        visibility=Visibility.EXTERNAL,
+        visibility=visibility,
         author=actor.user,
         on_behalf_of=on_behalf_of,
         participants_text=participants_text,
@@ -68,15 +89,14 @@ def post_communication(
     entry.save()
     entry.contacts.set(contacts)
 
-    if change_request is not None:
-        change_request.save(update_fields=["updated_at"])
     record_audit(
         entity_type=AuditEntityType.COMMUNICATION,
         actor_user=actor.user,
         event_type=f"{entry_type}_posted",
         rollout=rollout,
-        change_request=change_request,
+        course=course,
         on_behalf_of=on_behalf_of,
-        after={"entry_id": str(entry.pk), "channel": channel},
+        after={"entry_id": str(entry.pk), "channel": channel, "visibility": visibility,
+               **({"reason_for": reason_for} if reason_for else {})},
     )
     return entry

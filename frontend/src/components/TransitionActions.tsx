@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
 import type { AvailableAction } from "../api/types";
 import { useCan } from "../auth/AuthContext";
@@ -11,19 +11,15 @@ export interface TransitionPayload {
   on_behalf_of: string;
 }
 
-const SECONDARY_ACTIONS = new Set(["reject", "request_changes", "send_back", "send_back_share"]);
+const SECONDARY_ACTIONS = new Set(["request_changes", "request_edits"]);
 
 /** Renders one button per allowed transition; asks for a reason when the workflow requires it. */
 export function TransitionActions({
   actions,
   onSubmit,
-  extraFields,
-  canConfirm,
 }: {
   actions: AvailableAction[];
   onSubmit: (payload: TransitionPayload) => Promise<void>;
-  extraFields?: (action: AvailableAction) => ReactNode;
-  canConfirm?: (action: AvailableAction) => boolean;
 }) {
   const can = useCan();
   const [pending, setPending] = useState<AvailableAction | null>(null);
@@ -55,7 +51,7 @@ export function TransitionActions({
     }
   };
 
-  const blocked = pending !== null && ((pending.requires_reason && !reason.trim()) || (canConfirm ? !canConfirm(pending) : false));
+  const blocked = pending !== null && ((pending.requires_reason && !reason.trim()) || (pending.needs_on_behalf_of && !onBehalfOf.trim()));
 
   return (
     <>
@@ -69,15 +65,14 @@ export function TransitionActions({
       <Modal open={pending !== null} title={pending?.label ?? ""} onClose={() => setPending(null)}>
         <div className="space-y-3">
           <ErrorBanner message={error} />
-          {pending?.needs_head_approval && (
-            <p className="rounded-md bg-violet-50 px-3 py-2 text-sm text-violet-800">This goes to the CSI Head for approval. The university is told only after the Head approves.</p>
+          {pending?.action === "submit_to_csi_head" && !can("approve_outgoing") && (
+            <p className="rounded-md bg-violet-50 px-3 py-2 text-sm text-violet-800">The CSI Head reviews this revision. The university sees it only after the Head approves.</p>
           )}
-          {pending && extraFields?.(pending)}
           <Field label={pending?.requires_reason ? "Reason (required)" : "Note (optional)"}>
             <TextArea value={reason} onChange={(event) => setReason(event.target.value)} />
           </Field>
-          {can("act_on_behalf") && (
-            <Field label="On behalf of (optional)" hint="When you are recording this for a university contact.">
+          {pending?.needs_on_behalf_of && (
+            <Field label="On behalf of (required)" hint="The university contact whose decision you are recording.">
               <Input value={onBehalfOf} onChange={(event) => setOnBehalfOf(event.target.value)} placeholder="e.g. Dean (CDU)" />
             </Field>
           )}

@@ -1,4 +1,4 @@
-"""Demo data covering every rollout status, change-request status and SLA state.
+"""Demo data covering every rollout status, a revision loop and every edit-SLA state.
 
 Everything is created through the interactors so the audit trail is realistic;
 a few timestamps are then shifted with queryset updates to simulate elapsed time.
@@ -14,23 +14,20 @@ from django.db.models import Q
 from django.utils import timezone
 
 from adaptation.constants.enums import (
-    AWAITING_HEAD_REQUEST_STATUSES,
-    UNRELEASED_ROLLOUT_STATUSES,
+    UNIVERSITY_ROLES,
     CommunicationChannel,
     CommunicationEntryType,
     ContactDesignation,
-    Priority,
-    RequestType,
     Role,
+    RolloutStatus,
 )
 from adaptation.domain.access_policy import build_actor
-from adaptation.interactors import change_requests as crs
 from adaptation.interactors import courses as course_ops
 from adaptation.interactors import rollouts as rollout_ops
 from adaptation.interactors.communications import post_communication
 from adaptation.management.demo_documents import build_course_document
 from adaptation.models import (
-    ChangeRequest,
+    CourseRollout,
     Notification,
     Program,
     Term,
@@ -54,6 +51,19 @@ UNIVERSITIES = [
     ("CDU", "Chaitanya Deemed University", "Warangal", False),
     ("SVU", "Sri Venkateswara University", "Tirupati", True),
 ]
+ACADEMIC_HEADS = {
+    "AUR": ("Meera", "Iyer"),
+    "MRU": ("Suresh", "Kumar"),
+    "SVU": ("Lakshmi", "Narayana"),
+}
+WAITING_ON_RECIPIENT = (
+    Q(recipient__profile__role=Role.CSI_ADMIN, rollout__status__in=(
+        RolloutStatus.AWAITING_CSI_HEAD, RolloutStatus.APPROVED_BY_UNIVERSITY))
+    | Q(recipient__profile__role=Role.CSI_MEMBER, rollout__status__in=(
+        RolloutStatus.CHANGES_REQUESTED_BY_CSI_HEAD, RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY))
+    | Q(recipient__profile__role__in=UNIVERSITY_ROLES,
+        rollout__status=RolloutStatus.AWAITING_UNIVERSITY_REVIEW)
+)
 
 
 class Command(BaseCommand):
@@ -76,10 +86,7 @@ class Command(BaseCommand):
         self._seed_users()
         self._seed_courses()
         self._seed_rollouts()
-        Notification.objects.exclude(
-            Q(rollout__status__in=UNRELEASED_ROLLOUT_STATUSES)
-            | Q(change_request__status__in=AWAITING_HEAD_REQUEST_STATUSES)
-        ).update(read_at=self.now)
+        Notification.objects.exclude(WAITING_ON_RECIPIENT).update(read_at=self.now)
         self.stdout.write(self.style.SUCCESS(
             f"Seeded demo data. Log in as any demo_* user with password '{DEMO_PASSWORD}'."
         ))
@@ -121,10 +128,10 @@ class Command(BaseCommand):
                     email=f"{designation}.{code.lower()}@example.edu",
                 )
 
-    def _user(self, username, first, last, role, *, university=None):
+    def _user(self, username, first, last, role, *, university=None, staff=False):
         user = get_user_model().objects.create_user(
             username=username, password=DEMO_PASSWORD, first_name=first, last_name=last,
-            email=f"{username}@example.com",
+            email=f"{username}@example.com", is_staff=staff, is_superuser=staff,
         )
         UserProfile.objects.create(
             user=user, role=role, university=university,
@@ -133,28 +140,26 @@ class Command(BaseCommand):
         return user
 
     def _seed_users(self):
-        self.csi = self._user("demo_csi", "Priya", "Sharma", Role.CSI_COORDINATOR)
-        self.csi2 = self._user("demo_csi2", "Karthik", "Rao", Role.CSI_COORDINATOR)
-        self.head = self._user("demo_csi_head", "Anitha", "Reddy", Role.CSI_HEAD)
-        self._user("demo_leadership", "Rahul", "Attuluri", Role.LEADERSHIP)
-        self.univ = {}
-        for code in ("AUR", "MRU", "SVU"):
-            university = self.universities[code]
-            user = self._user(f"demo_univ_{code.lower()}", "Academic", f"Team {code}",
-                              Role.UNIVERSITY_USER, university=university)
-            UniversityContact.objects.filter(
-                university=university, designation=ContactDesignation.ACADEMIC_TEAM
-            ).update(user=user, has_portal_login=True)
-            self.univ[code] = build_actor(user)
-        for code, coordinator in (("AUR", self.csi), ("MRU", self.csi), ("CDU", self.csi2),
-                                  ("SVU", self.csi2)):
-            University.objects.filter(pk=self.universities[code].pk).update(
-                default_coordinator=coordinator
-            )
-            self.universities[code].refresh_from_db()
+        self.head = self._user("demo_csi_head", "Anitha", "Reddy", Role.CSI_ADMIN)
+        self.csi = self._user("demo_csi", "Priya", "Sharma", Role.CSI_MEMBER)
+        self.csi2 = self._user("demo_csi2", "Karthik", "Rao", Role.CSI_MEMBER)
+        self._user("demo_platform_admin", "Rahul", "Attuluri", Role.PLATFORM_ADMIN, staff=True)
+        self.university_actors = {}
+        for code, (first, last) in ACADEMIC_HEADS.items():
+            user = self._user(f"demo_univ_{code.lower()}", first, last, Role.UNIVERSITY_ADMIN,
+                              university=self.universities[code])
+            self.university_actors[code] = build_actor(user)
+        self.aur_member = build_actor(self._user(
+            "demo_univ_aur_faculty", "Arjun", "Varma", Role.UNIVERSITY_MEMBER,
+            university=self.universities["AUR"],
+        ))
+        self.head_actor = build_actor(self.head)
         self.csi_actor = build_actor(self.csi)
         self.csi2_actor = build_actor(self.csi2)
-        self.head_actor = build_actor(self.head)
+
+    # ------------------------------------------------------------------ #
+    # Courses and base versions
+    # ------------------------------------------------------------------ #
 
     def _document(self, course, version_name, audience, changes, extra_modules):
         content = build_course_document(
@@ -195,20 +200,18 @@ class Command(BaseCommand):
     # Helpers
     # ------------------------------------------------------------------ #
 
-    def _share(self, university, course, *, term=None, actor=None, pending=False):
-        rollout = rollout_ops.share_course(
-            actor or self.csi_actor, course=self.courses[course], term=term or self.term,
-            universities=[self.universities[university]],
-        )[0]
-        if pending:
-            return rollout
-        return rollout_ops.transition_rollout(self.head_actor, rollout, action="approve_share")
+    def _raise(self, course, universities, *, actor=None):
+        return rollout_ops.raise_for_approval(
+            actor or self.csi_actor, course=self.courses[course], term=self.term,
+            universities=[self.universities[code] for code in universities],
+        )
 
-    def _request(self, rollout, actor, request_type, description, **extra):
-        return crs.create_change_request(actor, rollout=rollout, request_type=request_type,
-                                         description=description, **extra)
+    def _act(self, rollout, actor, action, reason="", on_behalf_of=""):
+        rollout.refresh_from_db()
+        return rollout_ops.transition_rollout(actor, rollout, action=action, note=reason,
+                                              on_behalf_of=on_behalf_of)
 
-    def _version(self, rollout, notes):
+    def _version(self, rollout, notes, actor=None):
         rollout.refresh_from_db()
         number = rollout.versions.count() + 1
         changes = self.rollout_changes.setdefault(rollout.pk, [])
@@ -219,178 +222,113 @@ class Command(BaseCommand):
             [*self.base_modules[rollout.course.code],
              (f"{university.name} additions", list(changes))],
         )
-        return course_ops.upload_rollout_version(self.csi_actor, rollout, notes=notes,
+        return course_ops.upload_rollout_version(actor or self.csi_actor, rollout, notes=notes,
                                                  artifact_file=document)
 
-    def _send(self, change_request, version, *, pending=False):
-        change_request = crs.transition_change_request(self.csi_actor, change_request,
-                                                       action="send_for_review",
-                                                       resolved_in_version=version)
-        if pending:
-            return change_request
-        return self._act(change_request, self.head_actor, "approve_send")
+    def _comment(self, actor, body, *, rollout=None, course=None):
+        return post_communication(
+            actor, rollout=rollout, course=course, body=body,
+            entry_type=CommunicationEntryType.COMMENT, channel=CommunicationChannel.PLATFORM,
+        )
 
-    def _act(self, change_request, actor, action, reason=""):
-        return crs.transition_change_request(actor, change_request, action=action,
-                                             reason=reason)
+    def _edits_due_in(self, rollout, hours):
+        CourseRollout.objects.filter(pk=rollout.pk).update(
+            edits_due_at=self.now + timedelta(hours=hours),
+            edits_requested_at=self.now - timedelta(days=2),
+        )
 
-    def _age(self, change_request, *, created_days_ago, due_in_hours=None,
-             finished_days_ago=None, updated_days_ago=None):
-        created = self.now - timedelta(days=created_days_ago)
-        fields = {
-            "created_at": created,
-            "sla_due_at": self.now + timedelta(hours=due_in_hours)
-            if due_in_hours is not None else created + timedelta(days=2),
-        }
-        if finished_days_ago is not None:
-            fields["status_changed_at"] = self.now - timedelta(days=finished_days_ago)
-        if updated_days_ago is not None:
-            fields["updated_at"] = self.now - timedelta(days=updated_days_ago)
-        ChangeRequest.objects.filter(pk=change_request.pk).update(**fields)
+    def _age(self, rollout, days):
+        CourseRollout.objects.filter(pk=rollout.pk).update(
+            status_changed_at=self.now - timedelta(days=days)
+        )
 
     # ------------------------------------------------------------------ #
-    # Rollouts
+    # Rollouts: one scenario per status
     # ------------------------------------------------------------------ #
 
     def _seed_rollouts(self):
-        aur, mru, svu = self.univ["AUR"], self.univ["MRU"], self.univ["SVU"]
+        aur, mru, svu = (self.university_actors[code] for code in ("AUR", "MRU", "SVU"))
 
-        # SHARED
-        self._share("AUR", "PY101")
-        self._share("SVU", "WEB301", term=self.next_term, actor=self.csi2_actor)
+        # PY101: Priya raised AUR + MRU together; both wait on the CSI Head (bulk demo).
+        py_aur, py_mru = self._raise("PY101", ["AUR", "MRU"])
+        self._comment(self.csi_actor, "Raised PY101 for AUR and MRU with the base curriculum; "
+                      "no university-specific changes needed this term.", course=py_aur.course)
 
-        # IN_REVIEW: every open-request state and SLA state
-        aur_dsa = self._share("AUR", "DSA201")
-        logged = self._request(aur_dsa, aur, RequestType.SYLLABUS_ADDITION,
-                               "Add a module on competitive programming basics.",
-                               target_module_or_topic="Graphs", priority=Priority.HIGH)
-        breached = self._request(aur_dsa, self.csi_actor, RequestType.SYLLABUS_EDIT,
-                                 "Replace Dynamic Programming examples with university-specific "
-                                 "problem sets.", target_module_or_topic="Dynamic Programming",
-                                 on_behalf_of="Program Manager (AUR)")
-        at_risk = self._request(aur_dsa, aur, RequestType.CLARIFICATION,
-                                "Clarify assessment weightage for the Trees module.",
-                                target_module_or_topic="Trees")
-        sent = self._request(aur_dsa, aur, RequestType.MODULE_SUBJECT_CHANGE,
-                             "Rename Arrays module to 'Linear Data Structures'.",
-                             target_module_or_topic="Arrays")
-        sent = self._send(sent, self._version(aur_dsa, "Renamed the Arrays module."))
-        rejected = self._request(aur_dsa, aur, RequestType.SYLLABUS_DELETION,
-                                 "Drop the Graphs module entirely.",
-                                 target_module_or_topic="Graphs")
-        rejected = self._act(rejected, self.csi_actor, "reject",
-                             reason="Graphs is a program-wide prerequisite for DSA202.")
-        self._act(rejected, self.head_actor, "approve_rejection")
-        post_communication(self.csi_actor, change_request=sent,
-                           body="v1 with the renamed module is ready for your review.")
-        post_communication(aur, change_request=sent,
-                           body="Thanks, our academic committee will review this week.")
-        post_communication(self.csi_actor, change_request=logged,
-                           body="Checking whether this fits in the existing Graphs slot.")
+        # DSA201 AUR: the Head asked for changes; Priya is revising.
+        dsa_aur, dsa_mru = self._raise("DSA201", ["AUR", "MRU"])
+        self._act(dsa_aur, self.head_actor, "request_changes",
+                  "AUR's placement cell wants a competitive programming module. "
+                  "Please add it before this goes out.")
+        self._version(dsa_aur, "Adds a competitive programming module for AUR.")
+        self._comment(self.csi_actor, "Uploaded v1 with the CP module. Checking the lab hours "
+                      "with Karthik before resubmitting.", rollout=dsa_aur)
+        self._age(dsa_aur, 1)
+
+        # DSA201 MRU: approved by the Head, waiting on MRU's Academic Head.
+        self._act(dsa_mru, self.head_actor, "approve_and_send")
+        self._age(dsa_mru, 2)
+
+        # WEB301: AUR requested edits (SLA at risk), MRU (breached), SVU revision with the Head.
+        web_aur, web_mru = self._raise("WEB301", ["AUR", "MRU"])
+        web_svu = self._raise("WEB301", ["SVU"], actor=self.csi2_actor)[0]
+        for rollout in (web_aur, web_mru, web_svu):
+            self._act(rollout, self.head_actor, "approve_and_send")
+        self._comment(self.aur_member, "Our students haven't done Docker before. Can the "
+                      "deployment module start with a containers primer?", rollout=web_aur)
+        self._act(web_aur, aur, "request_edits",
+                  "Add a one-week containers primer before the Deployment & CI module.")
+        self._edits_due_in(web_aur, 5)
+        self._comment(self.csi_actor, "Working on the primer with the content team; revised "
+                      "document coming tomorrow.", rollout=web_aur)
+        self._act(web_mru, mru, "request_edits",
+                  "Replace the AWS deployment lab with Azure; MRU has Azure credits only.")
+        self._edits_due_in(web_mru, -20)
+        self._act(web_svu, svu, "request_edits", "Split the React module into two weeks.")
+        self._version(web_svu, "Splits the React module into two weeks for SVU.",
+                      actor=self.csi2_actor)
+        self._act(web_svu, self.csi2_actor, "submit_to_csi_head")
+        self._comment(self.csi2_actor, "React split is done, Anitha. Ready for your sign-off.",
+                      rollout=web_svu)
+
+        # DB201: AUR approved (ready to go live); CDU approved on behalf (no portal).
+        db_aur = self._raise("DB201", ["AUR"])[0]
+        db_cdu = self._raise("DB201", ["CDU"], actor=self.csi2_actor)[0]
+        for rollout in (db_aur, db_cdu):
+            self._act(rollout, self.head_actor, "approve_and_send")
+        self._act(db_aur, aur, "approve", "Looks good. Approved for the odd semester.")
+        self._act(db_cdu, self.csi2_actor, "approve",
+                  "Dean confirmed approval on the review call.",
+                  on_behalf_of="Dean (CDU)")
+
+        # PY101 SVU: live after one edit round returned within SLA.
+        py_svu = self._raise("PY101", ["SVU"], actor=self.csi2_actor)[0]
+        self._act(py_svu, self.head_actor, "approve_and_send")
+        self._act(py_svu, svu, "request_edits", "Add a mini project on file handling.")
+        self._version(py_svu, "Adds a file-handling mini project for SVU.",
+                      actor=self.csi2_actor)
+        self._act(py_svu, self.csi2_actor, "submit_to_csi_head")
+        self._act(py_svu, self.head_actor, "approve_and_send")
+        self._act(py_svu, svu, "approve")
+        self._act(py_svu, self.head_actor, "go_live")
+        self._age(py_svu, 10)
+
+        # DSA201 SVU: live, but its edit round came back after the SLA.
+        dsa_svu = self._raise("DSA201", ["SVU"], actor=self.csi2_actor)[0]
+        self._act(dsa_svu, self.head_actor, "approve_and_send")
+        self._act(dsa_svu, svu, "request_edits", "Add graph algorithms practice sets.")
+        self._edits_due_in(dsa_svu, -30)
+        self._version(dsa_svu, "Adds graph algorithm practice sets for SVU.",
+                      actor=self.csi2_actor)
+        self._act(dsa_svu, self.csi2_actor, "submit_to_csi_head")
+        self._act(dsa_svu, self.head_actor, "approve_and_send")
+        self._act(dsa_svu, svu, "approve")
+        self._act(dsa_svu, self.head_actor, "go_live")
+        self._age(dsa_svu, 6)
+
         post_communication(
-            self.csi_actor, change_request=breached,
+            self.csi_actor, rollout=web_mru,
+            body="Called MRU's academic coordinator: Azure lab swap confirmed, content team "
+                 "is rebuilding the lab.",
             entry_type=CommunicationEntryType.INTERACTION_LOG, channel=CommunicationChannel.CALL,
-            participants_text="Program Manager (AUR), Priya Sharma",
-            contacts=[aur_dsa.university.contacts.get(designation=ContactDesignation.PM)],
-            body="Call: PM confirmed the new problem sets must align with their internal exams.",
-            occurred_at=self.now - timedelta(days=6),
+            occurred_at=self.now - timedelta(hours=6), participants_text="Academic Coordinator",
         )
-        self._age(logged, created_days_ago=0, due_in_hours=40)
-        self._age(breached, created_days_ago=8, due_in_hours=-100, updated_days_ago=6)
-        self._age(at_risk, created_days_ago=2, due_in_hours=4)
-        self._age(sent, created_days_ago=3)
-        self._age(rejected, created_days_ago=12, finished_days_ago=11)
-
-        # Waiting for the CSI Head
-        pending_send = self._request(aur_dsa, aur, RequestType.SYLLABUS_EDIT,
-                                     "Use C++ instead of Python for all code examples.",
-                                     target_module_or_topic="Sorting")
-        pending_send = self._send(pending_send,
-                                  self._version(aur_dsa, "Switched code examples to C++."),
-                                  pending=True)
-        self._age(pending_send, created_days_ago=1, due_in_hours=30)
-        self._share("MRU", "DB201", pending=True)
-        sent_back = self._share("SVU", "DB201", actor=self.csi2_actor, pending=True)
-        rollout_ops.transition_rollout(self.head_actor, sent_back, action="send_back_share",
-                                       note="SVU's DB lab is not ready this term; share next term.")
-
-        aur_db = self._share("AUR", "DB201")
-        self._request(aur_db, self.csi_actor, RequestType.HOURS_CHANGE,
-                      "Only 40 hours are allotted; the base course needs 48.",
-                      target_module_or_topic="Transactions", on_behalf_of="Dean (AUR)")
-
-        # IN_REVIEW: the university asked for more changes once
-        mru_web = self._share("MRU", "WEB301")
-        reworked = self._request(mru_web, mru, RequestType.SYLLABUS_ADDITION,
-                                 "Add a Next.js module after React.",
-                                 target_module_or_topic="React")
-        reworked = self._send(reworked, self._version(mru_web, "Added a Next.js module."))
-        reworked = self._act(reworked, mru, "request_changes",
-                             reason="Please add server components to the Next.js module.")
-        self._age(reworked, created_days_ago=5, due_in_hours=20)
-        dropped = self._request(mru_web, mru, RequestType.SYLLABUS_DELETION,
-                                "Remove the CSS layout module.", target_module_or_topic="CSS")
-        dropped = self._act(dropped, self.csi_actor, "reject",
-                            reason="CSS layout is required for the React module that follows.")
-        self._age(dropped, created_days_ago=1, due_in_hours=36)
-
-        cdu_dsa = self._share("CDU", "DSA201", actor=self.csi2_actor)
-        cdu_request = self._request(cdu_dsa, self.csi2_actor, RequestType.SYLLABUS_EDIT,
-                                    "University wants Graphs taught before Trees.",
-                                    on_behalf_of="Director (CDU)")
-        post_communication(
-            self.csi2_actor, change_request=cdu_request,
-            entry_type=CommunicationEntryType.INTERACTION_LOG,
-            channel=CommunicationChannel.MEETING, participants_text="Director (CDU), Karthik Rao",
-            body="Meeting: Director agreed to review the prerequisite order with faculty.",
-        )
-
-        # APPROVED as-is by the university
-        aur_web = self._share("AUR", "WEB301")
-        rollout_ops.transition_rollout(aur, aur_web, action="approve",
-                                       note="Adopting the base course as-is.")
-
-        # APPROVED after two requests and two versions (one resolved late)
-        mru_py = self._share("MRU", "PY101")
-        on_time = self._request(mru_py, mru, RequestType.SYLLABUS_ADDITION,
-                                "Add a data analysis module with pandas.",
-                                target_module_or_topic="Files & Exceptions")
-        late = self._request(mru_py, mru, RequestType.SYLLABUS_EDIT,
-                             "Extend OOP with design patterns.", target_module_or_topic="OOP")
-        first = self._version(mru_py, "Added a pandas module.")
-        self._act(self._send(on_time, first), mru, "accept")
-        second = self._version(mru_py, "Extended OOP with design patterns.")
-        self._act(self._send(late, second), mru, "accept")
-        self._age(on_time, created_days_ago=35, finished_days_ago=34)
-        self._age(late, created_days_ago=24, due_in_hours=-24 * 22, finished_days_ago=18)
-        rollout_ops.transition_rollout(mru, mru_py, action="approve",
-                                       note="Approved by the academic committee.")
-
-        # APPROVED on behalf of a university without portal access
-        cdu_py = self._share("CDU", "PY101", actor=self.csi2_actor)
-        rollout_ops.transition_rollout(self.csi2_actor, cdu_py, action="approve",
-                                       note="Dean confirmed over phone.",
-                                       on_behalf_of="Dean (CDU)")
-
-        # LIVE
-        svu_py = self._share("SVU", "PY101", actor=self.csi2_actor)
-        rollout_ops.transition_rollout(svu, svu_py, action="approve")
-        rollout_ops.transition_rollout(self.head_actor, svu_py, action="go_live")
-
-        svu_dsa = self._share("SVU", "DSA201", actor=self.csi2_actor)
-        scope = self._request(svu_dsa, svu, RequestType.CLARIFICATION,
-                              "Confirm the mid-term project scope.")
-        scope = self._send(scope, self._version(svu_dsa, "Clarified the mid-term project."))
-        self._act(scope, svu, "accept")
-        self._age(scope, created_days_ago=17, finished_days_ago=16)
-        rollout_ops.transition_rollout(svu, svu_dsa, action="approve")
-        rollout_ops.transition_rollout(self.head_actor, svu_dsa, action="go_live")
-
-        for weeks_ago, topic in ((9, "Trees"), (6, "Sorting"), (4, "Hashing")):
-            extra = self._request(mru_web, mru, RequestType.CLARIFICATION,
-                                  f"Clarify the {topic} lab rubric.",
-                                  target_module_or_topic=topic)
-            extra = self._send(extra, self._version(mru_web, f"Clarified the {topic} rubric."))
-            self._act(extra, mru, "accept")
-            self._age(extra, created_days_ago=weeks_ago * 7,
-                      finished_days_ago=weeks_ago * 7 - 1)

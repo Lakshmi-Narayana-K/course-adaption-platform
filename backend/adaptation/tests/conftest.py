@@ -5,9 +5,8 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.test import APIClient
 
-from adaptation.constants.enums import ContactDesignation, RequestType, Role
+from adaptation.constants.enums import ContactDesignation, Role
 from adaptation.domain.access_policy import build_actor
-from adaptation.interactors import change_requests as cr_ops
 from adaptation.interactors import courses as course_ops
 from adaptation.interactors import rollouts as rollout_ops
 from adaptation.management.demo_documents import build_course_document
@@ -26,12 +25,13 @@ class World:
         self.uni_b = self._university("UB", portal=True)
         self.uni_c = self._university("UC", portal=False)
 
-        self.csi = self._user("csi", Role.CSI_COORDINATOR)
-        self.head = self._user("head", Role.CSI_HEAD)
-        self.leader = self._user("leader", Role.LEADERSHIP)
-        self.univ_a = self._user("univ_a", Role.UNIVERSITY_USER, university=self.uni_a)
-        self.univ_b = self._user("univ_b", Role.UNIVERSITY_USER, university=self.uni_b)
-        self.univ_c = self._user("univ_c", Role.UNIVERSITY_USER, university=self.uni_c)
+        self.csi = self._user("csi", Role.CSI_MEMBER)
+        self.head = self._user("head", Role.CSI_ADMIN)
+        self.platform = self._user("platform", Role.PLATFORM_ADMIN)
+        self.univ_a = self._user("univ_a", Role.UNIVERSITY_ADMIN, university=self.uni_a)
+        self.member_a = self._user("member_a", Role.UNIVERSITY_MEMBER, university=self.uni_a)
+        self.univ_b = self._user("univ_b", Role.UNIVERSITY_ADMIN, university=self.uni_b)
+        self.univ_c = self._user("univ_c", Role.UNIVERSITY_ADMIN, university=self.uni_c)
         self.no_profile = get_user_model().objects.create_user(username="nobody", password="x")
 
         self.contact_a = UniversityContact.objects.create(
@@ -66,41 +66,27 @@ class World:
         client.force_authenticate(user)
         return client
 
-    def share(self, university=None, *, pending=False):
-        """Coordinator shares; the CSI Head approves unless ``pending``."""
-        rollout = rollout_ops.share_course(
+    def raise_rollout(self, university=None):
+        """Coordinator raises the course for the CSI Head's approval."""
+        return rollout_ops.raise_for_approval(
             self.actor(self.csi), course=self.course, term=self.term,
             universities=[university or self.uni_a],
         )[0]
-        if pending:
-            return rollout
-        return rollout_ops.transition_rollout(self.actor(self.head), rollout,
-                                              action="approve_share")
 
-    def change_request(self, rollout, *, user=None, request_type=RequestType.SYLLABUS_EDIT,
-                       **extra):
-        return cr_ops.create_change_request(
-            self.actor(user or self.csi), rollout=rollout, request_type=request_type,
-            description="Please change something.", **extra,
-        )
+    def send(self, university=None):
+        """Raised and approved by the CSI Head: waiting on the university."""
+        return self.act(self.raise_rollout(university), self.head, "approve_and_send")
+
+    def act(self, rollout, user, action, reason="", on_behalf_of=""):
+        rollout.refresh_from_db()
+        return rollout_ops.transition_rollout(self.actor(user), rollout, action=action,
+                                              note=reason, on_behalf_of=on_behalf_of)
 
     def version(self, rollout, url=None, artifact_file=None):
         return course_ops.upload_rollout_version(
             self.actor(self.csi), rollout, artifact_file=artifact_file,
             artifact_url="" if artifact_file else url or gdoc("adapted"),
         )
-
-    def send_for_review(self, change_request, version=None, *, pending=False):
-        """Coordinator sends; the CSI Head approves unless ``pending``."""
-        version = version or self.version(change_request.rollout)
-        change_request = cr_ops.transition_change_request(
-            self.actor(self.csi), change_request, action="send_for_review",
-            resolved_in_version=version,
-        )
-        if pending:
-            return change_request
-        return cr_ops.transition_change_request(self.actor(self.head), change_request,
-                                                action="approve_send")
 
 
 def gdoc(name: str) -> str:

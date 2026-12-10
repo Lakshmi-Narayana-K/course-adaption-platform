@@ -1,87 +1,90 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from django.core.management import call_command
 from django.utils import timezone
 from freezegun import freeze_time
 
-from adaptation.interactors import change_requests as cr_ops
-from adaptation.models import ChangeRequest, CourseRollout, Term
+from adaptation.models import CourseRollout, Term
 
 
-def _shift(cr, **fields):
-    ChangeRequest.objects.filter(pk=cr.pk).update(**fields)
+def _due_in(rollout, hours):
+    CourseRollout.objects.filter(pk=rollout.pk).update(
+        edits_due_at=timezone.now() + timedelta(hours=hours))
 
 
-def test_dashboard_summarises_requests_and_rollouts(world):
-    rollout = world.share()
-    world.share(world.uni_b)
-    on_track = world.change_request(rollout)
-    overdue = world.change_request(rollout)
-    at_risk = world.change_request(rollout)
-    waiting = world.send_for_review(world.change_request(rollout))
-    now = timezone.now()
-    _shift(overdue, sla_due_at=now - timedelta(hours=1))
-    _shift(at_risk, sla_due_at=now + timedelta(hours=2))
-
-    data = world.client(world.leader).get("/api/v1/dashboard/").data
-
-    assert data["open_requests"] == 4
-    assert data["waiting_on_university"] == 1
-    assert data["rollouts_by_status"] == {"in_review": 1, "shared": 1}
-    assert data["sla_summary"] == {"on_track": 1, "at_risk": 1, "breached": 1, "paused": 1,
-                                   "met": 0}
-    assert [row["reference_code"] for row in data["needs_attention"]] == [
-        overdue.reference_code, at_risk.reference_code,
-    ]
-    assert data["open_by_university"] == [
-        {"university_code": "UA", "total": 4, "by_status": {"open": 3, "sent_for_review": 1}},
-    ]
-    assert data["heatmap"]["cells"][0]["version_label"] == "v1"
-    assert on_track.reference_code not in {r["reference_code"] for r in data["needs_attention"]}
-    assert waiting.reference_code not in {r["reference_code"] for r in data["needs_attention"]}
+def _request_edits(world, rollout):
+    reviewer = {world.uni_a.pk: world.univ_a, world.uni_b.pk: world.univ_b}.get(
+        rollout.university_id)
+    if reviewer is None:
+        return world.act(rollout, world.csi, "request_edits", "Please adjust",
+                         on_behalf_of="Dean")
+    return world.act(rollout, reviewer, "request_edits", "Please adjust")
 
 
-def test_sla_compliance_counts_resolved_requests(world):
-    rollout = world.share()
-    met = world.change_request(rollout)
-    late = world.change_request(rollout)
-    for change_request in (met, late):
-        change_request = world.send_for_review(change_request)
-        cr_ops.transition_change_request(world.actor(world.univ_a), change_request,
-                                         action="accept")
-    _shift(late, sla_due_at=timezone.now() - timedelta(days=3))
+def test_dashboard_summarises_rollouts_and_open_edit_requests(world):
+    world.raise_rollout(world.uni_c)
+    on_track = _request_edits(world, world.send(world.uni_a))
+    breached = _request_edits(world, world.send(world.uni_b))
+    _due_in(breached, -1)
+
+    data = world.client(world.platform).get("/api/v1/dashboard/").data
+
+    assert data["rollouts_by_status"] == {"awaiting_csi_head": 1,
+                                          "university_edits_requested": 2}
+    assert data["waiting_on"] == {"csi_head": 1, "csi_team": 2}
+    assert data["open_edit_requests"] == 2
+    assert data["edit_sla"] == {"on_track": 1, "at_risk": 0, "breached": 1}
+    assert [row["rollout_id"] for row in data["needs_attention"]] == [breached.pk]
+    assert on_track.pk not in {row["rollout_id"] for row in data["needs_attention"]}
+    assert data["by_university"][0] == {
+        "university_code": "UA", "total": 1, "by_status": {"university_edits_requested": 1},
+    }
+    cells = {cell["university_code"]: cell for cell in data["heatmap"]["cells"]}
+    assert cells["UA"]["edit_rounds"] == 1
+    assert cells["UC"]["edit_rounds"] == 0
+
+
+def test_edit_sla_compliance_counts_returned_revisions(world):
+    met = _request_edits(world, world.send(world.uni_a))
+    late = _request_edits(world, world.send(world.uni_b))
+    _due_in(late, -72)
+    for rollout in (met, late):
+        world.version(rollout)
+        world.act(rollout, world.head, "submit_to_csi_head")
 
     data = world.client(world.csi).get("/api/v1/dashboard/").data
-    assert data["sla_compliance"] == {"resolved": 2, "met": 1, "breached": 1,
-                                      "compliance_pct": 50.0}
+    assert data["edit_sla_compliance"] == {"completed": 2, "met": 1, "breached": 1,
+                                           "compliance_pct": 50.0}
+    assert data["open_edit_requests"] == 0
 
 
-@freeze_time("2026-09-02 12:00")
 def test_weekly_trend_buckets_by_week(world):
-    rollout = world.share()
-    accepted = world.send_for_review(world.change_request(rollout))
-    cr_ops.transition_change_request(world.actor(world.univ_a), accepted, action="accept")
-    older = world.change_request(rollout)
-    ancient = world.change_request(rollout)
-    now = timezone.now()
-    _shift(older, created_at=now - timedelta(days=8))
-    _shift(ancient, created_at=now - timedelta(weeks=20))
+    now = datetime(2026, 9, 2, 12, 0)
+    with freeze_time(now - timedelta(days=8)):
+        older = _request_edits(world, world.send(world.uni_b))
+    with freeze_time(now - timedelta(weeks=20)):
+        _request_edits(world, world.send(world.uni_c.__class__.objects.create(
+            program=world.program, code="UD", name="Uni UD", portal_login_enabled=False)))
+    with freeze_time(now):
+        returned = _request_edits(world, world.send(world.uni_a))
+        world.version(returned)
+        world.act(returned, world.head, "submit_to_csi_head")
+        trend = world.client(world.platform).get("/api/v1/dashboard/").data["weekly_trend"]
 
-    trend = world.client(world.leader).get("/api/v1/dashboard/").data["weekly_trend"]
-
+    assert older.edits_due_at is not None
     assert len(trend) == 12
     assert trend[0]["week_start"] == date(2026, 6, 15)
-    assert trend[-1] == {"week_start": date(2026, 8, 31), "created": 1, "resolved": 1,
+    assert trend[-1] == {"week_start": date(2026, 8, 31), "requested": 1, "returned": 1,
                          "breached": 0, "compliance_pct": 100.0}
-    assert trend[-2]["created"] == 1
-    assert sum(week["created"] for week in trend) == 2
+    assert trend[-2]["requested"] == 1
+    assert sum(week["requested"] for week in trend) == 2
 
 
 @freeze_time("2026-09-01")
 def test_heatmap_defaults_to_the_running_term(world):
     upcoming = Term.objects.create(program=world.program, code="T2", name="Term 2",
                                    start_date=date(2027, 1, 5), end_date=date(2027, 5, 30))
-    world.share()
+    world.raise_rollout()
     client = world.client(world.csi)
     assert client.get("/api/v1/dashboard/").data["heatmap"]["term"]["code"] == "T1"
     explicit = client.get(f"/api/v1/dashboard/?term={upcoming.pk}").data["heatmap"]
@@ -92,9 +95,6 @@ def test_heatmap_defaults_to_the_running_term(world):
 def test_seed_command_covers_every_rollout_status(db):
     call_command("seed_demo_data")
     assert set(CourseRollout.objects.values_list("status", flat=True)) == {
-        "pending_approval", "sent_back", "shared", "in_review", "approved", "live",
-    }
-    assert set(ChangeRequest.objects.values_list("status", flat=True)) == {
-        "open", "pending_approval", "sent_for_review", "resolved", "rejection_pending",
-        "rejected",
+        "awaiting_csi_head", "csi_head_changes_requested", "awaiting_university_review",
+        "university_edits_requested", "approved_by_university", "live",
     }

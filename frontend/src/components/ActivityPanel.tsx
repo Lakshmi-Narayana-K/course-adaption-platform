@@ -10,42 +10,37 @@ import { EASE_OUT } from "../lib/motion";
 import { errorMessage, useApi } from "../lib/useApi";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Field, Input, Modal, Select, Spinner, TextArea } from "./ui";
 
-type Scope = { change_request: string } | { rollout: string; rollout_only: "true" };
+type Scope = { rollout: string } | { course: string };
 
 type TimelineItem = { kind: "message"; at: string; entry: Communication } | { kind: "event"; at: string; log: AuditLog };
 
 const EVENT_TEXT: Record<string, string> = {
-  shared: "shared the course with the university",
-  share_requested: "asked the CSI Head to approve sharing",
-  created: "raised this request",
-  updated: "updated the request",
+  raised_for_approval: "raised this for the CSI Head's approval",
+  sent_to_university: "sent the course to the university for review",
   version_uploaded: "uploaded a new version",
   base_version_uploaded: "uploaded a base version",
+  base_version_applied: "applied the new base version",
   rollout_updated: "updated the rollout",
-  "status_changed:approve_share": "approved sharing with the university",
-  "status_changed:send_back_share": "sent the share back to the coordinator",
-  "status_changed:approve": "approved the rollout",
+  "status_changed:approve_and_send": "approved and sent it to the university",
+  "status_changed:request_changes": "requested changes",
+  "status_changed:submit_to_csi_head": "submitted the revision to the CSI Head",
+  "status_changed:approve": "approved the course",
+  "status_changed:request_edits": "requested edits",
   "status_changed:go_live": "marked the rollout live",
-  "status_changed:reopened": "moved the rollout back to review",
-  "status_changed:send_for_review": "sent a version for review",
-  "status_changed:approve_send": "approved sending the version for review",
-  "status_changed:accept": "accepted the change",
-  "status_changed:request_changes": "requested more changes",
-  "status_changed:reject": "rejected the request",
-  "status_changed:approve_rejection": "approved the rejection",
-  "status_changed:send_back": "sent it back to the coordinator",
 };
 
+const REASON_EVENTS = new Set(["status_changed:request_changes", "status_changed:request_edits"]);
+
 /** One timeline of everything that happened: system events, comments and logged calls, emails and meetings. */
-export function ActivityPanel({ scope, universityId, rolloutId }: { scope: Scope; universityId: string; rolloutId: string }) {
+export function ActivityPanel({ scope, universityId, composerHint, title = "Activity" }: { scope: Scope; universityId?: string; composerHint: string; title?: string }) {
   const can = useCan();
   const scopeKey = JSON.stringify(scope);
   const communications = useApi(() => api.get<Communication[]>("/communications/", scope), [scopeKey]);
   const audit = useApi(() => api.get<AuditLog[]>("/audit-logs/", scope), [scopeKey]);
   const [logging, setLogging] = useState(false);
 
-  const canLogInteraction = can("comment_internal");
-  const target: Record<string, string> = "change_request" in scope ? { change_request_id: scope.change_request } : { rollout_id: scope.rollout };
+  const canLogInteraction = can("log_interaction") && "rollout" in scope && Boolean(universityId);
+  const target: Record<string, string> = "rollout" in scope ? { rollout_id: scope.rollout } : { course_id: scope.course };
   const timeline: TimelineItem[] = [
     ...(communications.data ?? []).map((entry) => ({ kind: "message" as const, at: entry.occurred_at, entry })),
     ...(audit.data ?? []).filter((log) => !log.event_type.endsWith("_posted")).map((log) => ({ kind: "event" as const, at: log.created_at, log })),
@@ -59,7 +54,7 @@ export function ActivityPanel({ scope, universityId, rolloutId }: { scope: Scope
 
   return (
     <Card
-      title="Activity"
+      title={title}
       actions={
         canLogInteraction && (
           <Button variant="secondary" onClick={() => setLogging(true)}>
@@ -81,16 +76,17 @@ export function ActivityPanel({ scope, universityId, rolloutId }: { scope: Scope
         ) : (
           <EmptyState>Nothing has happened here yet.</EmptyState>
         )}
-        {can("comment_external") && <Composer target={target} onPosted={refresh} />}
+        {can("comment") && <Composer target={target} hint={composerHint} onPosted={refresh} />}
       </div>
-      {logging && <InteractionModal target={target} universityId={universityId} rolloutId={rolloutId} onClose={() => setLogging(false)} onSaved={refresh} />}
+      {logging && universityId && <InteractionModal target={target} universityId={universityId} onClose={() => setLogging(false)} onSaved={refresh} />}
     </Card>
   );
 }
 
 function EventItem({ log }: { log: AuditLog }) {
   const { meta } = useAuth();
-  const statusEnum = log.entity_type === "change_request" ? "ChangeRequestStatus" : "RolloutStatus";
+  const statusEnum = "RolloutStatus";
+  const note = typeof log.after_data.note === "string" && !REASON_EVENTS.has(log.event_type) ? log.after_data.note : "";
   return (
     <motion.li layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease: EASE_OUT }} className="flex gap-3 border-l-2 border-gray-200 pl-3 text-sm">
       <History className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />
@@ -107,7 +103,7 @@ function EventItem({ log }: { log: AuditLog }) {
             {log.duration_in_previous_status_sec !== null && ` · ${formatDuration(log.duration_in_previous_status_sec)} in previous status`}
           </div>
         )}
-        {typeof log.after_data.reason === "string" && log.after_data.reason && <div className="text-xs text-gray-600">Reason: {log.after_data.reason}</div>}
+        {note && <div className="text-xs text-gray-600">Note: {note}</div>}
         <div className="text-xs text-gray-400">{formatDateTime(log.created_at)}</div>
       </div>
     </motion.li>
@@ -115,6 +111,7 @@ function EventItem({ log }: { log: AuditLog }) {
 }
 
 function CommunicationItem({ entry }: { entry: Communication }) {
+  const can = useCan();
   const isLog = entry.entry_type === "interaction_log";
   return (
     <motion.li
@@ -130,7 +127,7 @@ function CommunicationItem({ entry }: { entry: Communication }) {
         <span className="font-medium text-gray-800">{entry.author.full_name}</span>
         {entry.on_behalf_of && <span>on behalf of {entry.on_behalf_of}</span>}
         {isLog && <Badge tone="indigo">{entry.channel}</Badge>}
-        {entry.change_request_code && <Badge>{entry.change_request_code}</Badge>}
+        {entry.visibility === "internal" && can("view_internal") && <Badge tone="amber">CSI only</Badge>}
         <span>{formatDateTime(entry.occurred_at)}</span>
       </div>
       {(entry.participants_text || entry.contacts.length > 0) && (
@@ -161,7 +158,7 @@ function CommunicationItem({ entry }: { entry: Communication }) {
   );
 }
 
-function Composer({ target, onPosted }: { target: Record<string, string>; onPosted: () => void }) {
+function Composer({ target, hint, onPosted }: { target: Record<string, string>; hint: string; onPosted: () => void }) {
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -185,7 +182,7 @@ function Composer({ target, onPosted }: { target: Record<string, string>; onPost
       <ErrorBanner message={error} />
       <TextArea aria-label="Message" placeholder="Write a comment…" value={body} onChange={(event) => setBody(event.target.value)} />
       <div className="flex items-center justify-between">
-        <span className="text-xs text-gray-500">Everyone on this rollout sees comments.</span>
+        <span className="text-xs text-gray-500">{hint}</span>
         <Button busy={busy} disabled={!body.trim()} onClick={post}>
           Post
         </Button>
@@ -197,13 +194,11 @@ function Composer({ target, onPosted }: { target: Record<string, string>; onPost
 function InteractionModal({
   target,
   universityId,
-  rolloutId,
   onClose,
   onSaved,
 }: {
   target: Record<string, string>;
   universityId: string;
-  rolloutId: string;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -230,7 +225,6 @@ function InteractionModal({
         "/communications/",
         toFormData({
           ...target,
-          rollout_id: target.rollout_id ?? rolloutId,
           entry_type: "interaction_log",
           channel,
           occurred_at: new Date(occurredAt).toISOString(),

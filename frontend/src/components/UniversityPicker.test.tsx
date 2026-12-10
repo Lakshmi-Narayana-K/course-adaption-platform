@@ -12,7 +12,7 @@ function university(code: string, location: string, overrides: Partial<Universit
     code,
     location,
     portal_login_enabled: true,
-    default_coordinator: { id: 1, username: "csi", full_name: "Priya Sharma", email: "", role: "csi_coordinator" },
+    default_coordinator: { id: 1, username: "csi", full_name: "Priya Sharma", email: "", role: "csi_member" },
     ...overrides,
   };
 }

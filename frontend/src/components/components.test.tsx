@@ -6,7 +6,7 @@ import type { Permission } from "../api/types";
 import { TransitionActions } from "./TransitionActions";
 import { SlaPill, StatusPill } from "./ui";
 
-let permissions: Permission[] = ["act_on_behalf", "work_request"];
+let permissions: Permission[] = ["act_on_behalf", "manage_courses"];
 
 vi.mock("../auth/AuthContext", () => ({
   useCan: () => (permission: Permission) => permissions.includes(permission),
@@ -20,58 +20,51 @@ describe("pills", () => {
     expect(screen.getByText("SLA: Breached")).toBeInTheDocument();
   });
 
-  it("renders a status with a humanized fallback label", () => {
-    render(<StatusPill status="sent_for_review" />);
-    expect(screen.getByText("Sent For Review")).toBeInTheDocument();
+  it("renders the detailed rollout status label", () => {
+    render(<StatusPill status="university_edits_requested" />);
+    expect(screen.getByText("Edits requested by university")).toBeInTheDocument();
   });
 });
 
 describe("TransitionActions", () => {
   const actions = [
-    { action: "reject", label: "Reject", to_state: "rejection_pending", requires_reason: true, needs_head_approval: true },
-    { action: "send_for_review", label: "Send For Review", to_state: "sent_for_review", requires_reason: false, needs_head_approval: false },
+    { action: "request_edits", label: "Request Edits", to_state: "university_edits_requested", requires_reason: true, needs_on_behalf_of: true },
+    { action: "submit_to_csi_head", label: "Submit to CSI Head", to_state: "awaiting_csi_head", requires_reason: false, needs_on_behalf_of: false },
   ];
 
-  it("requires a reason before confirming a reason-gated action", async () => {
+  it("requires a reason and the contact when CSI records a university decision", async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(<TransitionActions actions={actions} onSubmit={onSubmit} />);
-    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    fireEvent.click(screen.getByRole("button", { name: "Request Edits" }));
     const confirm = screen.getByRole("button", { name: "Confirm" });
+    fireEvent.change(screen.getByLabelText("Reason (required)"), { target: { value: "Shorter labs" } });
     expect(confirm).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Reason (required)"), { target: { value: "Out of scope" } });
     fireEvent.change(screen.getByPlaceholderText("e.g. Dean (CDU)"), { target: { value: "Dean A" } });
     fireEvent.click(confirm);
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ action: "reject", reason: "Out of scope", on_behalf_of: "Dean A" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ action: "request_edits", reason: "Shorter labs", on_behalf_of: "Dean A" }));
   });
 
-  it("says when the action waits for the CSI Head", () => {
+  it("tells a coordinator the revision waits for the CSI Head", () => {
     render(<TransitionActions actions={actions} onSubmit={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
-    expect(screen.getByText(/goes to the CSI Head for approval/)).toBeInTheDocument();
-  });
-
-  it("blocks confirmation until extra fields are ready", () => {
-    render(<TransitionActions actions={actions} onSubmit={vi.fn()} extraFields={() => <p>Pick a version</p>} canConfirm={() => false} />);
-    fireEvent.click(screen.getByRole("button", { name: "Send For Review" }));
-    expect(screen.getByText("Pick a version")).toBeInTheDocument();
-    expect(screen.queryByText(/goes to the CSI Head/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Submit to CSI Head" }));
+    expect(screen.getByText(/The CSI Head reviews this revision/)).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("e.g. Dean (CDU)")).not.toBeInTheDocument();
   });
 
   it("shows backend errors inside the dialog", async () => {
-    const onSubmit = vi.fn().mockRejectedValue(new Error("Resolve or reject the open change requests before approving."));
+    const onSubmit = vi.fn().mockRejectedValue(new Error("Action 'Submit to CSI Head' is not allowed."));
     render(<TransitionActions actions={actions} onSubmit={onSubmit} />);
-    fireEvent.click(screen.getByRole("button", { name: "Send For Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit to CSI Head" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("open change requests");
+    expect(await screen.findByRole("alert")).toHaveTextContent("not allowed");
   });
 
-  it("hides on-behalf-of without the act_on_behalf permission", () => {
-    permissions = ["review_request"];
+  it("skips the CSI Head note for the Head", () => {
+    permissions = ["approve_outgoing", "manage_courses"];
     render(<TransitionActions actions={actions} onSubmit={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
-    expect(screen.queryByPlaceholderText("e.g. Dean (CDU)")).not.toBeInTheDocument();
-    permissions = ["act_on_behalf", "work_request"];
+    fireEvent.click(screen.getByRole("button", { name: "Submit to CSI Head" }));
+    expect(screen.queryByText(/The CSI Head reviews this revision/)).not.toBeInTheDocument();
+    permissions = ["act_on_behalf", "manage_courses"];
   });
 
   it("renders nothing when no actions are available", () => {
