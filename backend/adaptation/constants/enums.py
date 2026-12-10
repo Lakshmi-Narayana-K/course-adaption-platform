@@ -59,6 +59,15 @@ WAITING_ON_BY_STATUS = {
 }
 
 
+class ReviewStatus(models.TextChoices):
+    """CSI Head review of a base version or a course edit made by a coordinator."""
+
+    AWAITING_CSI_HEAD = "awaiting_csi_head", "Awaiting CSI Head approval"
+    APPROVED = "approved", "Approved"
+    CHANGES_REQUESTED = "changes_requested", "Changes requested by CSI Head"
+    SUPERSEDED = "superseded", "Superseded by a newer upload"
+
+
 class SlaStatus(models.TextChoices):
     ON_TRACK = "on_track", "On Track"
     AT_RISK = "at_risk", "At Risk"

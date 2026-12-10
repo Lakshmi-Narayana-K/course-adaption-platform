@@ -19,6 +19,8 @@ export type RolloutStatus =
   | "university_edits_requested"
   | "approved_by_university"
   | "live";
+/** The CSI Head's review of a coordinator's base version or course edit. */
+export type ReviewStatus = "awaiting_csi_head" | "approved" | "changes_requested" | "superseded";
 export type WaitingOn = "csi_head" | "csi_team" | "university" | "nobody";
 export type SlaStatus = "on_track" | "at_risk" | "breached" | "met";
 
@@ -102,6 +104,7 @@ export interface VersionBrief {
   label: string;
   is_base: boolean;
   university_code?: string | null;
+  review_status?: ReviewStatus;
   created_at: string;
 }
 
@@ -111,7 +114,28 @@ export interface Course {
   code: string;
   title: string;
   description: string;
+  /** The latest base version the CSI Head approved: what new rollouts start from. */
   latest_base_version: VersionBrief | null;
+  /** A coordinator's base version waiting for the CSI Head, or the latest one sent back (CSI only). */
+  pending_base_version: CourseVersion | null;
+  /** A coordinator's edit to the course details waiting for the CSI Head, or sent back (CSI only). */
+  pending_edit: CourseEditProposal | null;
+}
+
+export type CourseEditFields = Partial<Pick<Course, "code" | "title" | "description">>;
+
+export interface CourseEditProposal {
+  id: string;
+  course: string;
+  course_code: string;
+  proposed_data: CourseEditFields;
+  previous_data: CourseEditFields;
+  status: ReviewStatus;
+  proposed_by: UserBrief;
+  reviewed_by: UserBrief | null;
+  reviewed_at: string | null;
+  review_note: string;
+  created_at: string;
 }
 
 export interface CourseVersion {
@@ -129,6 +153,11 @@ export interface CourseVersion {
   notes: string;
   created_by: UserBrief;
   created_at: string;
+  review_status: ReviewStatus;
+  review_status_display: string;
+  reviewed_by: UserBrief | null;
+  reviewed_at: string | null;
+  review_note: string;
 }
 
 export interface AvailableAction {
@@ -136,8 +165,23 @@ export interface AvailableAction {
   label: string;
   to_state: string;
   requires_reason: boolean;
-  /** True when CSI records a university decision and must name the contact it is for. */
-  needs_on_behalf_of: boolean;
+}
+
+/**
+ * One round of changes someone asked for. A university round stays open until the CSI Head
+ * releases a revision ("with_csi_head" while the Head reviews it); a CSI Head round until the
+ * coordinator resubmits.
+ */
+export interface RequestRound {
+  id: string;
+  requested_by: "university" | "csi_head";
+  requested_by_user: UserBrief;
+  requested_at: string;
+  reason: string;
+  version: string | null;
+  state: "open" | "with_csi_head" | "addressed";
+  addressed_at: string | null;
+  addressed_version: string | null;
 }
 
 export interface Rollout {
@@ -173,6 +217,8 @@ export interface RolloutDetail extends Rollout {
   available_actions: AvailableAction[];
   /** Newest first, ending with the base version the rollout started from. */
   versions: CourseVersion[];
+  /** Newest first. */
+  requests: RequestRound[];
 }
 
 export interface EditSla {

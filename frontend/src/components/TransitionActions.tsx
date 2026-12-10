@@ -3,12 +3,11 @@ import { useState } from "react";
 import type { AvailableAction } from "../api/types";
 import { useCan } from "../auth/AuthContext";
 import { errorMessage } from "../lib/useApi";
-import { Button, ErrorBanner, Field, Input, Modal, TextArea } from "./ui";
+import { Button, ErrorBanner, Field, Modal, TextArea } from "./ui";
 
 export interface TransitionPayload {
   action: string;
   reason: string;
-  on_behalf_of: string;
 }
 
 const SECONDARY_ACTIONS = new Set(["request_changes", "request_edits"]);
@@ -24,7 +23,6 @@ export function TransitionActions({
   const can = useCan();
   const [pending, setPending] = useState<AvailableAction | null>(null);
   const [reason, setReason] = useState("");
-  const [onBehalfOf, setOnBehalfOf] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,7 +31,6 @@ export function TransitionActions({
   const open = (action: AvailableAction) => {
     setPending(action);
     setReason("");
-    setOnBehalfOf("");
     setError(null);
   };
 
@@ -42,7 +39,7 @@ export function TransitionActions({
     setBusy(true);
     setError(null);
     try {
-      await onSubmit({ action: pending.action, reason, on_behalf_of: onBehalfOf });
+      await onSubmit({ action: pending.action, reason });
       setPending(null);
     } catch (err) {
       setError(errorMessage(err));
@@ -51,7 +48,7 @@ export function TransitionActions({
     }
   };
 
-  const blocked = pending !== null && ((pending.requires_reason && !reason.trim()) || (pending.needs_on_behalf_of && !onBehalfOf.trim()));
+  const blocked = pending !== null && pending.requires_reason && !reason.trim();
 
   return (
     <>
@@ -71,11 +68,6 @@ export function TransitionActions({
           <Field label={pending?.requires_reason ? "Reason (required)" : "Note (optional)"}>
             <TextArea value={reason} onChange={(event) => setReason(event.target.value)} />
           </Field>
-          {pending?.needs_on_behalf_of && (
-            <Field label="On behalf of (required)" hint="The university contact whose decision you are recording.">
-              <Input value={onBehalfOf} onChange={(event) => setOnBehalfOf(event.target.value)} placeholder="e.g. Dean (CDU)" />
-            </Field>
-          )}
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setPending(null)}>
               Cancel

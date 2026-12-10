@@ -36,12 +36,12 @@ describe("Heatmap", () => {
     expect(screen.getAllByText("—")).toHaveLength(2);
   });
 
-  it("shows an empty state when the term has no rollouts", () => {
+  it("shows an empty state when the semester has no rollouts", () => {
     render(
       <MemoryRouter>
         <Heatmap heatmap={{ term: null, universities: [], courses: [], cells: [] }} />
       </MemoryRouter>,
     );
-    expect(screen.getByText("No rollouts for this term.")).toBeInTheDocument();
+    expect(screen.getByText("No rollouts for this semester.")).toBeInTheDocument();
   });
 });

@@ -2,7 +2,7 @@ import { Eye, FileText } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 
-import type { CourseVersion, VersionBrief } from "../api/types";
+import type { CourseVersion, ReviewStatus, VersionBrief } from "../api/types";
 import { documentFilename, documentKind } from "../lib/documents";
 import { formatDate, formatDateTime } from "../lib/format";
 import { Collapse, DisclosureButton, EASE_OUT } from "../lib/motion";
@@ -53,18 +53,42 @@ export function VersionBadge({ version }: { version: VersionBrief }) {
   );
 }
 
+const REVIEW_BADGES: Record<Exclude<ReviewStatus, "approved">, { label: string; className: string }> = {
+  awaiting_csi_head: { label: "Awaiting CSI Head approval", className: "bg-violet-100 text-violet-800" },
+  changes_requested: { label: "Changes requested by CSI Head", className: "bg-orange-100 text-orange-800" },
+  superseded: { label: "Replaced by a newer upload", className: "bg-gray-100 text-gray-600" },
+};
+
+function ReviewBadge({ status }: { status: ReviewStatus }) {
+  if (status === "approved") return null;
+  const badge = REVIEW_BADGES[status];
+  return <span className={cx("rounded-full px-2 py-0.5 text-xs font-medium", badge.className)}>{badge.label}</span>;
+}
+
 /**
- * Newest-first version history: the current version is shown in full, older versions
- * stay folded away until asked for, and each older entry expands to its details.
+ * Newest-first version history: the current (latest approved) version is shown in full, newer
+ * uploads still waiting on the CSI Head sit above it, and older versions stay folded away
+ * until asked for, each expanding to its details.
  */
 export function VersionTimeline({ versions, emptyText = "No versions yet.", onView }: { versions: CourseVersion[]; emptyText?: string; onView: (version: CourseVersion) => void }) {
   const [showOlder, setShowOlder] = useState(false);
   if (!versions.length) return <EmptyState>{emptyText}</EmptyState>;
-  const [current, ...older] = versions;
+  const currentIndex = Math.max(0, versions.findIndex((version) => version.review_status === "approved"));
+  const unapproved = versions.slice(0, currentIndex);
+  const current = versions[currentIndex];
+  const older = versions.slice(currentIndex + 1);
 
   return (
     <div>
       <div className="relative space-y-3 border-l-2 border-gray-100 pl-5">
+        <AnimatePresence initial={false}>
+          {unapproved.map((version) => (
+            <motion.div key={version.id} layout initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: EASE_OUT }} className="relative">
+              <span className="absolute -left-[26px] top-3.5 size-2 rounded-full bg-violet-400 ring-2 ring-white" />
+              <VersionDetails version={version} onView={onView} />
+            </motion.div>
+          ))}
+        </AnimatePresence>
         <AnimatePresence initial={false}>
           <motion.div
             key={current.id}
@@ -101,15 +125,26 @@ export function VersionTimeline({ versions, emptyText = "No versions yet.", onVi
 function VersionDetails({ version, current = false, onView }: { version: CourseVersion; current?: boolean; onView: (version: CourseVersion) => void }) {
   const kind = documentKind(version);
   return (
-    <div className={cx("rounded-lg border p-3", current ? "border-blue-200 bg-blue-50/40" : "border-gray-200")}>
+    <div
+      className={cx(
+        "rounded-lg border p-3",
+        current ? "border-blue-200 bg-blue-50/40" : version.review_status === "awaiting_csi_head" ? "border-dashed border-violet-300 bg-violet-50/30" : "border-gray-200",
+      )}
+    >
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-semibold text-gray-900">{versionName(version)}</span>
         {current && <span className="rounded-full bg-blue-600 px-2 py-0.5 text-xs font-medium text-white">Current</span>}
+        <ReviewBadge status={version.review_status} />
         <span className="text-xs text-gray-500">
           {version.created_by.full_name} · {formatDateTime(version.created_at)}
         </span>
       </div>
       {version.notes && <p className="mt-1.5 whitespace-pre-wrap text-sm text-gray-700">{version.notes}</p>}
+      {version.review_status === "changes_requested" && version.review_note && (
+        <p className="mt-1.5 rounded-md bg-orange-50 px-2 py-1 text-xs text-orange-900">
+          <span className="font-medium">CSI Head:</span> {version.review_note}
+        </p>
+      )}
       <div className="mt-2 flex items-center gap-3 text-xs text-gray-500">
         {kind !== "none" && (
           <Button variant={current ? "primary" : "secondary"} onClick={() => onView(version)}>
@@ -135,6 +170,7 @@ function OlderVersion({ version, onView }: { version: CourseVersion; onView: (ve
       >
         <span>
           <span className="font-medium text-gray-800">{versionName(version)}</span>
+          {version.review_status !== "approved" && <span className="ml-2 text-xs text-gray-400">{REVIEW_BADGES[version.review_status].label}</span>}
           <span className="ml-2 text-xs text-gray-500">
             {version.created_by.full_name} · {formatDate(version.created_at)}
           </span>

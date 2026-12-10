@@ -44,10 +44,10 @@ describe("UniversityPicker", () => {
     expect(screen.getByText("0 selected")).toBeInTheDocument();
   });
 
-  it("collapses universities already shared for the term", () => {
+  it("collapses universities already shared for the semester", () => {
     render(<Harness shared={["AUR", "SVU"]} />);
     expect(list().getAllByRole("checkbox")).toHaveLength(2);
-    fireEvent.click(screen.getByRole("button", { name: /2 already shared for this term/ }));
+    fireEvent.click(screen.getByRole("button", { name: /2 already shared for this semester/ }));
     expect(screen.getByText("AUR, SVU")).toBeInTheDocument();
   });
 

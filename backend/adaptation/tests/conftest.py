@@ -10,12 +10,20 @@ from adaptation.domain.access_policy import build_actor
 from adaptation.interactors import courses as course_ops
 from adaptation.interactors import rollouts as rollout_ops
 from adaptation.management.demo_documents import build_course_document
-from adaptation.models import Program, Term, University, UniversityContact, UserProfile
+from adaptation.models import (
+    Notification,
+    Program,
+    Term,
+    University,
+    UniversityContact,
+    UserProfile,
+)
 from adaptation.storages.artifact_storage import DOCX_CONTENT_TYPE
 
 
 class World:
-    """A small, fully wired organisation: two portal universities and one without portal."""
+    """A small, fully wired organisation: three universities with portals, and a PY101 base
+    version the CSI Head approved."""
 
     def __init__(self) -> None:
         self.program = Program.objects.create(code="NIAT", name="NIAT")
@@ -23,7 +31,7 @@ class World:
                                         start_date=date(2026, 7, 1), end_date=date(2026, 12, 1))
         self.uni_a = self._university("UA", portal=True)
         self.uni_b = self._university("UB", portal=True)
-        self.uni_c = self._university("UC", portal=False)
+        self.uni_c = self._university("UC", portal=True)
 
         self.csi = self._user("csi", Role.CSI_MEMBER)
         self.head = self._user("head", Role.CSI_ADMIN)
@@ -42,8 +50,8 @@ class World:
         )
         self.course = course_ops.create_course(self.actor(self.csi), program=self.program,
                                                data={"code": "PY101", "title": "Python"})
-        self.base = course_ops.upload_base_version(self.actor(self.csi), self.course,
-                                                   artifact_url=gdoc("base-v1"))
+        self.base = self.approved_base(gdoc("base-v1"))
+        Notification.objects.all().delete()
 
     def _university(self, code, *, portal):
         return University.objects.create(program=self.program, code=code, name=f"Uni {code}",
@@ -65,6 +73,14 @@ class World:
         client = APIClient()
         client.force_authenticate(user)
         return client
+
+    def approved_base(self, url=None, artifact_file=None):
+        """A coordinator's base upload that the CSI Head approved."""
+        version = course_ops.upload_base_version(
+            self.actor(self.csi), self.course, artifact_file=artifact_file,
+            artifact_url="" if artifact_file else url or gdoc("base"),
+        )
+        return course_ops.review_base_version(self.actor(self.head), version, action="approve")
 
     def raise_rollout(self, university=None):
         """Coordinator raises the course for the CSI Head's approval."""

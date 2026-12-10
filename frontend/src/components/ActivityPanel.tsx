@@ -1,6 +1,6 @@
-import { History, MessageSquare, Paperclip, Phone } from "lucide-react";
+import { History, MessageSquare, Paperclip, Phone, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api, downloadFile, toFormData } from "../api/client";
 import type { AuditLog, Communication, Contact } from "../api/types";
@@ -8,7 +8,7 @@ import { useAuth, useCan } from "../auth/AuthContext";
 import { formatDateTime, formatDuration, labelFor } from "../lib/format";
 import { EASE_OUT } from "../lib/motion";
 import { errorMessage, useApi } from "../lib/useApi";
-import { Badge, Button, Card, EmptyState, ErrorBanner, Field, Input, Modal, Select, Spinner, TextArea } from "./ui";
+import { Badge, Button, EmptyState, ErrorBanner, Field, Input, Modal, Select, Spinner, TextArea } from "./ui";
 
 type Scope = { rollout: string } | { course: string };
 
@@ -19,6 +19,12 @@ const EVENT_TEXT: Record<string, string> = {
   sent_to_university: "sent the course to the university for review",
   version_uploaded: "uploaded a new version",
   base_version_uploaded: "uploaded a base version",
+  base_version_submitted: "uploaded a base version for the CSI Head's approval",
+  base_version_approved: "approved the base version",
+  base_version_changes_requested: "requested changes on the base version",
+  course_edit_proposed: "proposed an edit to the course details",
+  course_edit_approved: "approved the course-details edit",
+  course_edit_changes_requested: "requested changes to the course-details edit",
   base_version_applied: "applied the new base version",
   rollout_updated: "updated the rollout",
   "status_changed:approve_and_send": "approved and sent it to the university",
@@ -29,10 +35,30 @@ const EVENT_TEXT: Record<string, string> = {
   "status_changed:go_live": "marked the rollout live",
 };
 
-const REASON_EVENTS = new Set(["status_changed:request_changes", "status_changed:request_edits"]);
+const REASON_EVENTS = new Set([
+  "status_changed:request_changes",
+  "status_changed:request_edits",
+  "base_version_changes_requested",
+  "course_edit_changes_requested",
+]);
 
-/** One timeline of everything that happened: system events, comments and logged calls, emails and meetings. */
-export function ActivityPanel({ scope, universityId, composerHint, title = "Activity" }: { scope: Scope; universityId?: string; composerHint: string; title?: string }) {
+/**
+ * One timeline of everything that happened: system events, comments and logged calls, emails
+ * and meetings. Fills its container: the timeline scrolls, the composer stays at the bottom.
+ */
+export function ActivityPanel({
+  scope,
+  universityId,
+  composerHint,
+  title = "Activity",
+  onClose,
+}: {
+  scope: Scope;
+  universityId?: string;
+  composerHint: string;
+  title?: string;
+  onClose?: () => void;
+}) {
   const can = useCan();
   const scopeKey = JSON.stringify(scope);
   const communications = useApi(() => api.get<Communication[]>("/communications/", scope), [scopeKey]);
@@ -46,6 +72,11 @@ export function ActivityPanel({ scope, universityId, composerHint, title = "Acti
     ...(audit.data ?? []).filter((log) => !log.event_type.endsWith("_posted")).map((log) => ({ kind: "event" as const, at: log.created_at, log })),
   ].sort((a, b) => a.at.localeCompare(b.at));
   const loading = (communications.loading && !communications.data) || (audit.loading && !audit.data);
+  const scroller = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
+  }, [timeline.length]);
 
   const refresh = () => {
     void communications.reload();
@@ -53,17 +84,23 @@ export function ActivityPanel({ scope, universityId, composerHint, title = "Acti
   };
 
   return (
-    <Card
-      title={title}
-      actions={
-        canLogInteraction && (
-          <Button variant="secondary" onClick={() => setLogging(true)}>
-            <Phone className="h-4 w-4" /> Log call, email or meeting
-          </Button>
-        )
-      }
-    >
-      <div className="space-y-4">
+    <section aria-label={title} className="flex h-full min-h-0 flex-col rounded-lg border border-gray-200 bg-white shadow-sm">
+      <header className="flex items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
+        <h2 className="text-sm font-semibold text-gray-900">{title}</h2>
+        <div className="flex items-center gap-1">
+          {canLogInteraction && (
+            <Button variant="ghost" onClick={() => setLogging(true)} title="Log a call, email or meeting">
+              <Phone className="h-4 w-4" /> Log
+            </Button>
+          )}
+          {onClose && (
+            <button type="button" aria-label="Close activity" onClick={onClose} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100">
+              <X className="size-4" />
+            </button>
+          )}
+        </div>
+      </header>
+      <div ref={scroller} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
         <ErrorBanner message={communications.error ?? audit.error} />
         {loading ? (
           <Spinner />
@@ -76,10 +113,10 @@ export function ActivityPanel({ scope, universityId, composerHint, title = "Acti
         ) : (
           <EmptyState>Nothing has happened here yet.</EmptyState>
         )}
-        {can("comment") && <Composer target={target} hint={composerHint} onPosted={refresh} />}
       </div>
+      {can("comment") && <Composer target={target} hint={composerHint} onPosted={refresh} />}
       {logging && universityId && <InteractionModal target={target} universityId={universityId} onClose={() => setLogging(false)} onSaved={refresh} />}
-    </Card>
+    </section>
   );
 }
 
@@ -178,7 +215,7 @@ function Composer({ target, hint, onPosted }: { target: Record<string, string>; 
   };
 
   return (
-    <div className="space-y-2 border-t border-gray-100 pt-3">
+    <div className="space-y-2 border-t border-gray-100 p-3">
       <ErrorBanner message={error} />
       <TextArea aria-label="Message" placeholder="Write a comment…" value={body} onChange={(event) => setBody(event.target.value)} />
       <div className="flex items-center justify-between">

@@ -21,6 +21,11 @@ function version(label: string, overrides: Partial<CourseVersion> = {}): CourseV
     notes: `Notes for ${label}`,
     created_by: author,
     created_at: "2026-12-01T10:00:00Z",
+    review_status: "approved",
+    review_status_display: "Approved",
+    reviewed_by: null,
+    reviewed_at: null,
+    review_note: "",
     ...overrides,
   };
 }
@@ -54,6 +59,27 @@ describe("VersionTimeline", () => {
     render(<VersionTimeline versions={versions} onView={onView} />);
     fireEvent.click(screen.getByRole("button", { name: "View document" }));
     expect(onView).toHaveBeenCalledWith(versions[0]);
+  });
+
+  it("keeps Current on the approved base while a newer upload waits for the CSI Head", () => {
+    const bases = [
+      version("v2", { id: "b2", rollout: null, is_base: true, review_status: "awaiting_csi_head" }),
+      version("v1", { id: "b1", rollout: null, is_base: true }),
+    ];
+    render(<VersionTimeline versions={bases} onView={vi.fn()} />);
+    expect(screen.getByText("Awaiting CSI Head approval")).toBeInTheDocument();
+    const current = screen.getByText("Current").parentElement as HTMLElement;
+    expect(within(current).getByText("Base v1")).toBeInTheDocument();
+  });
+
+  it("shows why the CSI Head sent a base version back", () => {
+    const bases = [
+      version("v2", { id: "b2", rollout: null, is_base: true, review_status: "changes_requested", review_note: "Add pytest" }),
+      version("v1", { id: "b1", rollout: null, is_base: true }),
+    ];
+    render(<VersionTimeline versions={bases} onView={vi.fn()} />);
+    expect(screen.getByText("Changes requested by CSI Head")).toBeInTheDocument();
+    expect(screen.getByText("Add pytest")).toBeInTheDocument();
   });
 
   it("renders an empty state without versions", () => {

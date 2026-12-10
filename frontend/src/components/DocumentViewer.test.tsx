@@ -26,6 +26,11 @@ function version(label: string, overrides: Partial<CourseVersion> = {}): CourseV
     notes: `Notes for ${label}`,
     created_by: author,
     created_at: "2026-12-01T10:00:00Z",
+    review_status: "approved",
+    review_status_display: "Approved",
+    reviewed_by: null,
+    reviewed_at: null,
+    review_note: "",
     ...overrides,
   };
 }

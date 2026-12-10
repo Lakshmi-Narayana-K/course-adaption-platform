@@ -9,10 +9,9 @@ from adaptation.tests.conftest import docx_upload, gdoc
 
 
 def test_base_and_rollout_versions_number_independently(world):
-    csi = world.actor(world.csi)
     rollout = world.raise_rollout()
     assert [world.version(rollout).label for _ in range(2)] == ["v1", "v2"]
-    base_v2 = course_ops.upload_base_version(csi, world.course, artifact_url=gdoc("2"))
+    base_v2 = world.approved_base(gdoc("2"))
     assert base_v2.label == "v2"
 
     rollout.refresh_from_db()
@@ -28,7 +27,10 @@ def test_rollout_flags_a_newer_base_until_a_later_version_is_uploaded(world):
     csi = world.client(world.csi)
     assert csi.get(url).data["newer_base_version_number"] is None
 
-    course_ops.upload_base_version(world.actor(world.csi), world.course, artifact_url=gdoc("2"))
+    pending = course_ops.upload_base_version(world.actor(world.csi), world.course,
+                                             artifact_url=gdoc("2"))
+    assert csi.get(url).data["newer_base_version_number"] is None
+    course_ops.review_base_version(world.actor(world.head), pending, action="approve")
     assert csi.get(url).data["newer_base_version_number"] == 2
     listed = csi.get("/api/v1/rollouts/", {"course": world.course.pk}).data
     assert listed[0]["newer_base_version_number"] == 2
@@ -53,7 +55,8 @@ def test_course_codes_are_stored_uppercase_without_spaces(world):
     assert course.code == "DS202"
     with pytest.raises(DomainError, match="already exists"):
         course_ops.create_course(csi, program=world.program, data={"code": "Ds202", "title": "x"})
-    assert course_ops.update_course(csi, course, {"code": "db 301"}).code == "DB301"
+    head = world.actor(world.head)
+    assert course_ops.update_course(head, course, {"code": "db 301"}).code == "DB301"
 
 
 def test_versions_need_a_link_or_file(world):

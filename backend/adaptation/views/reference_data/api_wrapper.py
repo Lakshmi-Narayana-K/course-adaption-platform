@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.db.models import Q
 from rest_framework import serializers, status
 from rest_framework.response import Response
 
@@ -9,7 +10,9 @@ from adaptation.constants.permissions import ROLE_PERMISSIONS, Permission
 from adaptation.constants.workflows import ROLLOUT_TRANSITIONS
 from adaptation.domain import access_policy as policy
 from adaptation.exceptions import DomainError
+from adaptation.interactors.semesters import create_semester
 from adaptation.models import Program, UniversityContact
+from adaptation.presenters.inputs import SemesterInput
 from adaptation.presenters.serializers import (
     ContactSerializer,
     ProgramSerializer,
@@ -63,8 +66,30 @@ class ProgramListView(ActorAPIView):
 
 
 class TermListView(ActorAPIView):
+    """Semesters. Any CSI user can add one; it is then shared across the program."""
+
     def get(self, request):
-        return Response(TermSerializer(scoped_queries.terms(self.actor), many=True).data)
+        terms = scoped_queries.terms(self.actor)
+        search = request.query_params.get("search")
+        if search:
+            terms = terms.filter(Q(name__icontains=search) | Q(code__icontains=search))
+        return Response(TermSerializer(terms, many=True).data)
+
+    def post(self, request):
+        payload = SemesterInput(data=request.data)
+        payload.is_valid(raise_exception=True)
+        data = payload.validated_data
+        program_id = data.get("program_id") or self.actor.program_id
+        if program_id is None:
+            programs = list(Program.objects.filter(is_active=True)[:2])
+            if len(programs) != 1:
+                raise DomainError("Select a program for this semester.")
+            program = programs[0]
+        else:
+            program = get_scoped_or_404(Program.objects.all(), program_id)
+        term = create_semester(self.actor, program=program, name=data["name"],
+                               start_date=data["start_date"], end_date=data["end_date"])
+        return Response(TermSerializer(term).data, status=status.HTTP_201_CREATED)
 
 
 class UniversityListView(ActorAPIView):

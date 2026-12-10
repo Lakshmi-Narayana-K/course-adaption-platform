@@ -52,3 +52,20 @@ def test_edit_sla_runs_two_working_days_including_the_heads_review(world):
         assert edit_sla_snapshot(rollout).status == SlaStatus.BREACHED
         rollout = world.act(rollout, world.head, "approve_and_send")
     assert edit_sla_snapshot(rollout) is None
+
+
+def test_edit_sla_counts_working_days_on_the_india_calendar(world):
+    """Monday 01:00 IST is still Sunday in UTC; the request must count from Monday."""
+    rollout = world.send()
+    monday_early = datetime(2026, 7, 13, 1, 0, tzinfo=IST)
+    with freeze_time(monday_early.astimezone(ZoneInfo("UTC"))):
+        rollout = world.act(rollout, world.univ_a, "request_edits", "Shorter labs")
+    assert rollout.edits_due_at == datetime(2026, 7, 15, 1, 0, tzinfo=IST)
+
+
+def test_edit_sla_requested_on_a_weekend_is_due_two_working_days_later(world):
+    rollout = world.send()
+    saturday = datetime(2026, 7, 11, 23, 30, tzinfo=IST)
+    with freeze_time(saturday):
+        rollout = world.act(rollout, world.univ_a, "request_edits", "Shorter labs")
+    assert rollout.edits_due_at == datetime(2026, 7, 14, 23, 30, tzinfo=IST)

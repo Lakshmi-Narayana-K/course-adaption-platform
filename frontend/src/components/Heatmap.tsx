@@ -13,9 +13,9 @@ const CELLS: Record<RolloutStatus, { label: string; tone: string }> = {
   live: { label: "Live", tone: "bg-emerald-300 text-emerald-900" },
 };
 
-/** University x Course grid for one term; each cell is a rollout coloured by status. */
+/** University x Course grid for one semester; each cell is a rollout coloured by status. */
 export function Heatmap({ heatmap }: { heatmap: HeatmapData }) {
-  if (!heatmap.term || !heatmap.cells.length) return <EmptyState>No rollouts for this term.</EmptyState>;
+  if (!heatmap.term || !heatmap.cells.length) return <EmptyState>No rollouts for this semester.</EmptyState>;
   const cellFor = (university: string, course: string) => heatmap.cells.find((cell) => cell.university_code === university && cell.course_code === course);
 
   return (

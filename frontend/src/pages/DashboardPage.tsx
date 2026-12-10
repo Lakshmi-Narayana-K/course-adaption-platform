@@ -149,9 +149,9 @@ export default function DashboardPage() {
       </Card>
 
       <Card
-        title={`University × Course${data.heatmap.term ? ` · ${data.heatmap.term.code}` : ""}`}
+        title={`University × Course${data.heatmap.term ? ` · ${data.heatmap.term.name}` : ""}`}
         collapsible
-        actions={<Select aria-label="Heatmap term" className="w-40" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="Current term" options={(terms.data ?? []).map((item) => ({ value: item.id, label: item.code }))} />}
+        actions={<Select aria-label="Heatmap semester" className="w-40" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="Current semester" options={(terms.data ?? []).map((item) => ({ value: item.id, label: item.name }))} />}
       >
         <Heatmap heatmap={data.heatmap} />
       </Card>

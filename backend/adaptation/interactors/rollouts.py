@@ -10,6 +10,7 @@ from adaptation.domain.state_machine import rollout_state_machine
 from adaptation.exceptions import DomainError
 from adaptation.interactors.common import edit_sla_snapshot, edits_due_at, seconds_since
 from adaptation.interactors.communications import post_communication
+from adaptation.interactors.courses import approved_base_versions
 from adaptation.models import Course, CourseRollout, Term, University
 
 APPROVAL_FIELDS = ("approved_by", "approved_at", "approval_note", "approval_on_behalf_of")
@@ -30,18 +31,17 @@ def raise_for_approval(
     universities: list[University],
     coordinator=None,
 ) -> list[CourseRollout]:
-    """Create one rollout per university from the course's latest base version.
+    """Create one rollout per university from the course's latest approved base version.
 
     A coordinator's rollouts wait for the CSI Head; the Head's own go straight to the university.
     """
     policy.require(actor, Permission.MANAGE_COURSES)
-    base_version = (
-        course.versions.filter(rollout__isnull=True).order_by("-version_number").first()
-    )
+    base_version = approved_base_versions(course).first()
     if base_version is None:
-        raise DomainError("Upload a base version of the course before raising it for approval.")
+        raise DomainError("The course needs a base version approved by the CSI Head before it "
+                          "can be shared.", code="no_approved_base")
     if term.program_id != course.program_id:
-        raise DomainError("The term belongs to a different program than the course.")
+        raise DomainError("The semester belongs to a different program than the course.")
     if not universities:
         raise DomainError("Select at least one university.")
 
@@ -129,17 +129,15 @@ def transition_rollout(
     transition = rollout_state_machine.validate(
         entity=rollout, action=action, role=actor.role, reason=note
     )
-    if (transition.permission == Permission.REVIEW_ROLLOUT and not actor.is_university_scoped
-            and not on_behalf_of.strip()):
-        raise DomainError(
-            "Say which university contact you are recording this decision for.",
-            code="on_behalf_of_required",
-        )
     now = timezone.now()
     to_status = rollout_state_machine.target(transition, actor.role)
     extra = {"note": note} if note else {}
     if to_status == RolloutStatus.AWAITING_UNIVERSITY_REVIEW:
         extra.update(_release_to_university(rollout, now))
+    if action in REASON_PREFIXES:
+        reviewed = (rollout.released_version if action == "request_edits"
+                    else rollout.current_version)
+        extra["version"] = f"Base {reviewed.label}" if reviewed.is_base else reviewed.label
     if action == "request_edits":
         rollout.edits_requested_at = now
         rollout.edits_due_at = edits_due_at(now)

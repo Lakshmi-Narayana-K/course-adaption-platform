@@ -104,13 +104,11 @@ def test_a_late_revision_is_recorded_as_a_breached_edit_sla(world):
     assert released.after_data["edit_sla_met"] is False
 
 
-def test_csi_records_university_decisions_only_on_behalf_of_someone(world):
+def test_csi_never_records_the_universitys_decision(world):
     rollout = world.send(world.uni_c)
-    with pytest.raises(DomainError, match="university contact") as error:
-        world.act(rollout, world.csi, "approve")
-    assert error.value.code == "on_behalf_of_required"
-    rollout = world.act(rollout, world.csi, "approve", on_behalf_of="Dean C")
-    assert rollout.approval_on_behalf_of == "Dean C"
+    with pytest.raises(PermissionDeniedError):
+        world.act(rollout, world.csi, "approve", on_behalf_of="Dean C")
+    rollout = world.act(rollout, world.univ_c, "approve")
     with pytest.raises(PermissionDeniedError):
         world.act(rollout, world.csi, "go_live")
     assert world.act(rollout, world.head, "go_live").status == RolloutStatus.LIVE
@@ -132,6 +130,9 @@ def test_a_new_base_applies_to_rollouts_still_in_their_first_head_review(world):
     sent = world.send(world.uni_c)
     base_v2 = course_ops.upload_base_version(world.actor(world.csi), world.course,
                                              artifact_url=gdoc("base-v2"))
+    untouched.refresh_from_db()
+    assert untouched.current_version == world.base
+    course_ops.review_base_version(world.actor(world.head), base_v2, action="approve")
     for rollout in (untouched, adapted, sent):
         rollout.refresh_from_db()
     assert untouched.current_version == base_v2

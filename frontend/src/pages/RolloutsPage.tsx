@@ -37,8 +37,8 @@ export function RolloutsPage() {
         title="Rollouts"
         subtitle={
           can("view_internal")
-            ? "Each course raised for a university and term: CSI Head approval, then university review, approval and Live."
-            : "Courses CSI has sent you for review this term."
+            ? "Each course raised for a university and semester: CSI Head approval, then university review, approval and Live."
+            : "Courses CSI has sent you for review this semester."
         }
       />
       <Card>
@@ -69,7 +69,7 @@ export function RolloutsPage() {
                 options={(universities.data ?? []).map((item) => ({ value: item.id, label: item.code }))}
               />
             )}
-            <Select aria-label="Term" className="w-36" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="All terms" options={(terms.data ?? []).map((item) => ({ value: item.id, label: item.code }))} />
+            <Select aria-label="Semester" className="w-40" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="All semesters" options={(terms.data ?? []).map((item) => ({ value: item.id, label: item.name }))} />
             {can("manage_rollouts") && (
               <label className="flex items-center gap-1.5 text-sm text-gray-600">
                 <input type="checkbox" checked={mine} onChange={(event) => setMine(event.target.checked)} /> Coordinated by me
@@ -81,7 +81,7 @@ export function RolloutsPage() {
         {rollouts.loading && !rollouts.data ? (
           <Spinner />
         ) : rollouts.data?.length ? (
-          <Table headers={["University", "Course", "Term", "Status", "Waiting on", "Current version", "Coordinator", "Updated"]}>
+          <Table headers={["University", "Course", "Semester", "Status", "Waiting on", "Current version", "Coordinator", "Updated"]}>
             {rollouts.data.map((rollout, index) => (
               <motion.tr key={rollout.id} {...staggerIn(index)} className="hover:bg-gray-50">
                 <Td className="font-medium">{rollout.university.code}</Td>
@@ -90,7 +90,7 @@ export function RolloutsPage() {
                     {rollout.course.code} · {rollout.course.title}
                   </Link>
                 </Td>
-                <Td>{rollout.term.code}</Td>
+                <Td>{rollout.term.name}</Td>
                 <Td>
                   <StatusPill status={rollout.status} />
                 </Td>

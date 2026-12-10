@@ -5,6 +5,7 @@ Audiences:
 - ``coordinator``: the rollout's CSI coordinator.
 - ``university``: the Academic Head and members of the rollout's university, once released.
 - ``course_team``: CSI Heads plus coordinators of the course's rollouts (course discussion).
+- ``proposer``: the coordinator whose base version or course edit the CSI Head reviewed.
 """
 
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ HEAD = "head"
 COORDINATOR = "coordinator"
 UNIVERSITY = "university"
 COURSE_TEAM = "course_team"
+PROPOSER = "proposer"
 
 
 @dataclass(frozen=True)
@@ -55,9 +57,22 @@ RULES: tuple[Rule, ...] = (
     Rule("status_changed:go_live", COORDINATOR, "{rollout} is live"),
     Rule("status_changed:go_live", UNIVERSITY, "{course} is live"),
     Rule("base_version_uploaded", COURSE_TEAM, "New base version for {course}"),
+    Rule("base_version_submitted", HEAD, "{version} of {course} is waiting for your approval"),
+    Rule("base_version_approved", PROPOSER, "CSI Head approved {version} of {course}"),
+    Rule("base_version_approved", COURSE_TEAM, "New base version for {course}"),
+    Rule("base_version_changes_requested", PROPOSER,
+         "CSI Head requested changes on {version} of {course}"),
+    Rule("course_edit_proposed", HEAD, "Course details edit for {course} needs your approval"),
+    Rule("course_edit_approved", PROPOSER, "CSI Head approved your edit to {course}"),
+    Rule("course_edit_changes_requested", PROPOSER,
+         "CSI Head requested changes to your edit of {course}"),
 )
 
 HEAD_DECISION_EVENTS = {"status_changed:approve_and_send", "status_changed:request_changes"}
+HEAD_COURSE_DECISION_EVENTS = {
+    "base_version_approved", "base_version_changes_requested",
+    "course_edit_approved", "course_edit_changes_requested",
+}
 MESSAGE_EVENTS = {"comment_posted", "interaction_log_posted"}
 
 
@@ -66,7 +81,9 @@ def notify_for(log: AuditLog) -> None:
     if course is None:
         return
     if rollout is not None and log.event_type in HEAD_DECISION_EVENTS:
-        _settle_head_requests(rollout, log)
+        _settle_head_requests(log, rollout=rollout)
+    if rollout is None and log.event_type in HEAD_COURSE_DECISION_EVENTS:
+        _settle_head_requests(log, course=course, rollout__isnull=True)
     if log.after_data.get("reason_for"):
         return
     pending = (_message_recipients(log) if log.event_type in MESSAGE_EVENTS
@@ -113,10 +130,10 @@ def _message_recipients(log: AuditLog) -> list[tuple[str, list]]:
     return pending
 
 
-def _settle_head_requests(rollout, log: AuditLog) -> None:
+def _settle_head_requests(log: AuditLog, **scope) -> None:
     """Once any Head decides, the other Heads' 'waiting for approval' items are done."""
     Notification.objects.filter(
-        recipient__profile__role=Role.CSI_ADMIN, read_at__isnull=True, rollout=rollout,
+        recipient__profile__role=Role.CSI_ADMIN, read_at__isnull=True, **scope,
     ).update(read_at=log.created_at)
 
 
@@ -128,6 +145,7 @@ def _placeholders(log: AuditLog) -> dict:
         "rollout": f"{course.code} for {rollout.university.code} ({rollout.term.code})"
         if rollout else course.code,
         "university": rollout.university.code if rollout else "",
+        "version": f"Base {log.after_data.get('version', '')}",
     }
 
 
@@ -136,6 +154,8 @@ def _audience(audience: str, log: AuditLog) -> list:
     rollout = log.rollout
     if audience == HEAD:
         return list(users.filter(profile__role=Role.CSI_ADMIN))
+    if audience == PROPOSER:
+        return list(users.filter(pk=log.after_data.get("proposed_by")))
     if audience == COURSE_TEAM:
         coordinator_ids = log.course.rollouts.values("coordinator_id")
         return list(users.filter(profile__role=Role.CSI_ADMIN)

@@ -9,6 +9,7 @@ from adaptation.constants.enums import (
     CommunicationChannel,
     CommunicationEntryType,
     ContactDesignation,
+    ReviewStatus,
     Role,
     RolloutStatus,
     Visibility,
@@ -167,6 +168,18 @@ class CourseVersion(TimeStampedModel):
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_versions"
     )
+    review_status = models.CharField(
+        max_length=30, choices=ReviewStatus.choices, default=ReviewStatus.APPROVED
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="reviewed_versions",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_note = models.TextField(blank=True)
+
+    REVIEW_FIELDS = frozenset({"review_status", "reviewed_by", "reviewed_at", "review_note",
+                               "updated_at"})
 
     class Meta:
         ordering = ["-created_at"]
@@ -188,7 +201,10 @@ class CourseVersion(TimeStampedModel):
         return f"{self.course.code} {self.label} [{scope}]"
 
     def save(self, *args, **kwargs) -> None:
-        if not self._state.adding:
+        """The document is immutable; only the CSI Head's review of it can be recorded."""
+        update_fields = kwargs.get("update_fields")
+        if not self._state.adding and not (update_fields and
+                                           set(update_fields) <= self.REVIEW_FIELDS):
             raise ImmutableRecordError("Course versions are immutable. Upload a new version.")
         super().save(*args, **kwargs)
 
@@ -202,6 +218,33 @@ class CourseVersion(TimeStampedModel):
     @property
     def is_base(self) -> bool:
         return self.rollout_id is None
+
+
+class CourseEditProposal(TimeStampedModel):
+    """A coordinator's change to a course's code, title or description, applied once the
+    CSI Head approves it."""
+
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="edit_proposals")
+    proposed_data = models.JSONField()
+    previous_data = models.JSONField()
+    status = models.CharField(
+        max_length=30, choices=ReviewStatus.choices, default=ReviewStatus.AWAITING_CSI_HEAD
+    )
+    proposed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="course_edit_proposals"
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="reviewed_course_edits",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_note = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.course.code} edit ({self.status})"
 
 
 class CourseRollout(TimeStampedModel):

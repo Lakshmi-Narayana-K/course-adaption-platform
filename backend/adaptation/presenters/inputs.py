@@ -26,6 +26,18 @@ class VersionInput(serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True, default="")
 
 
+class ReviewInput(serializers.Serializer):
+    action = serializers.ChoiceField(choices=["approve", "request_changes"])
+    reason = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class SemesterInput(serializers.Serializer):
+    name = serializers.CharField(max_length=255)
+    start_date = serializers.DateField()
+    end_date = serializers.DateField()
+    program_id = serializers.UUIDField(required=False)
+
+
 class RaiseForApprovalInput(serializers.Serializer):
     course_id = serializers.UUIDField()
     term_id = serializers.UUIDField()

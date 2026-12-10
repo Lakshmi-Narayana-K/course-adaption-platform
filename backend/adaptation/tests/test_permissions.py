@@ -8,9 +8,9 @@ from adaptation.interactors import communications
 
 
 def test_role_table_is_the_admin_member_contract():
-    assert ROLE_PERMISSIONS[Role.CSI_ADMIN] == frozenset(Permission)
+    assert ROLE_PERMISSIONS[Role.CSI_ADMIN] == frozenset(Permission) - {Permission.REVIEW_ROLLOUT}
     assert ROLE_PERMISSIONS[Role.CSI_MEMBER] == (
-        frozenset(Permission) - {Permission.APPROVE_OUTGOING}
+        frozenset(Permission) - {Permission.APPROVE_OUTGOING, Permission.REVIEW_ROLLOUT}
     )
     assert ROLE_PERMISSIONS[Role.UNIVERSITY_ADMIN] == {Permission.REVIEW_ROLLOUT,
                                                        Permission.COMMENT}
@@ -29,6 +29,8 @@ def test_me_returns_the_permission_list(world):
 def test_accounts_without_role_or_portal_are_rejected(world):
     with pytest.raises(PermissionDeniedError):
         build_actor(world.no_profile)
+    world.uni_c.portal_login_enabled = False
+    world.uni_c.save()
     assert world.client(world.univ_c).get("/api/v1/rollouts/").status_code == 403
 
 
@@ -91,12 +93,8 @@ def test_available_actions_follow_the_permission_table(world):
         for user in (world.csi, world.head, world.univ_a, world.member_a)
     }
     assert actions == {
-        "csi": ["approve", "request_edits"], "head": ["approve", "request_edits"],
-        "univ_a": ["approve", "request_edits"], "member_a": [],
+        "csi": [], "head": [], "univ_a": ["approve", "request_edits"], "member_a": [],
     }
-    csi_actions = world.client(world.csi).get(
-        f"/api/v1/rollouts/{rollout.pk}/").data["available_actions"]
-    assert all(a["needs_on_behalf_of"] for a in csi_actions)
 
 
 def test_university_members_comment_but_cannot_log_interactions(world):
@@ -152,14 +150,13 @@ def test_course_discussion_is_csi_only(world):
     assert "Csi commented on the PY101 Python discussion" in titles
 
 
-def test_only_csi_can_act_on_behalf_of_a_university(world):
+def test_only_the_university_decides_on_its_rollout(world):
     rollout = world.send()
-    response = world.client(world.univ_a).post(f"/api/v1/rollouts/{rollout.pk}/transition/", {
-        "action": "approve", "on_behalf_of": "Dean A",
-    }, format="json")
-    assert response.status_code == 403
-    response = world.client(world.csi).post(f"/api/v1/rollouts/{rollout.pk}/transition/", {
-        "action": "approve", "on_behalf_of": "Dean A", "reason": "Confirmed on call",
-    }, format="json")
-    assert response.status_code == 200
-    assert response.data["approval_on_behalf_of"] == "Dean A"
+    for user in (world.csi, world.head):
+        response = world.client(user).post(f"/api/v1/rollouts/{rollout.pk}/transition/", {
+            "action": "approve", "on_behalf_of": "Dean A", "reason": "Confirmed on call",
+        }, format="json")
+        assert response.status_code == 403
+    response = world.client(world.univ_a).post(f"/api/v1/rollouts/{rollout.pk}/transition/",
+                                               {"action": "approve"}, format="json")
+    assert response.data["status"] == "approved_by_university"

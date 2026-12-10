@@ -105,14 +105,14 @@ export function UniversityPicker({
             </label>
           </li>
         ))}
-        {!shown.length && <li className="px-3 py-4 text-center text-sm text-gray-500">{available.length ? "No university matches your search." : "Already raised for every university this term."}</li>}
+        {!shown.length && <li className="px-3 py-4 text-center text-sm text-gray-500">{available.length ? "No university matches your search." : "Already raised for every university this semester."}</li>}
       </ul>
 
       {shared.length > 0 && (
         <div className="border-t border-gray-100 px-3 py-2 text-xs text-gray-500">
           <DisclosureButton open={showShared} onToggle={() => setShowShared((value) => !value)} className="text-xs">
 
-            {shared.length} already shared for this term
+            {shared.length} already shared for this semester
           </DisclosureButton>
           <Collapse open={showShared}>
             <p className="pt-1">{shared.map((university) => university.code).join(", ")}</p>

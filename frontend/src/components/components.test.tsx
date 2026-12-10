@@ -6,7 +6,7 @@ import type { Permission } from "../api/types";
 import { TransitionActions } from "./TransitionActions";
 import { SlaPill, StatusPill } from "./ui";
 
-let permissions: Permission[] = ["act_on_behalf", "manage_courses"];
+let permissions: Permission[] = ["manage_courses"];
 
 vi.mock("../auth/AuthContext", () => ({
   useCan: () => (permission: Permission) => permissions.includes(permission),
@@ -28,27 +28,25 @@ describe("pills", () => {
 
 describe("TransitionActions", () => {
   const actions = [
-    { action: "request_edits", label: "Request Edits", to_state: "university_edits_requested", requires_reason: true, needs_on_behalf_of: true },
-    { action: "submit_to_csi_head", label: "Submit to CSI Head", to_state: "awaiting_csi_head", requires_reason: false, needs_on_behalf_of: false },
+    { action: "request_edits", label: "Request Edits", to_state: "university_edits_requested", requires_reason: true },
+    { action: "submit_to_csi_head", label: "Submit to CSI Head", to_state: "awaiting_csi_head", requires_reason: false },
   ];
 
-  it("requires a reason and the contact when CSI records a university decision", async () => {
+  it("requires a reason when the action needs one", async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(<TransitionActions actions={actions} onSubmit={onSubmit} />);
     fireEvent.click(screen.getByRole("button", { name: "Request Edits" }));
     const confirm = screen.getByRole("button", { name: "Confirm" });
-    fireEvent.change(screen.getByLabelText("Reason (required)"), { target: { value: "Shorter labs" } });
     expect(confirm).toBeDisabled();
-    fireEvent.change(screen.getByPlaceholderText("e.g. Dean (CDU)"), { target: { value: "Dean A" } });
+    fireEvent.change(screen.getByLabelText("Reason (required)"), { target: { value: "Shorter labs" } });
     fireEvent.click(confirm);
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ action: "request_edits", reason: "Shorter labs", on_behalf_of: "Dean A" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ action: "request_edits", reason: "Shorter labs" }));
   });
 
   it("tells a coordinator the revision waits for the CSI Head", () => {
     render(<TransitionActions actions={actions} onSubmit={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Submit to CSI Head" }));
     expect(screen.getByText(/The CSI Head reviews this revision/)).toBeInTheDocument();
-    expect(screen.queryByPlaceholderText("e.g. Dean (CDU)")).not.toBeInTheDocument();
   });
 
   it("shows backend errors inside the dialog", async () => {
@@ -64,7 +62,7 @@ describe("TransitionActions", () => {
     render(<TransitionActions actions={actions} onSubmit={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Submit to CSI Head" }));
     expect(screen.queryByText(/The CSI Head reviews this revision/)).not.toBeInTheDocument();
-    permissions = ["act_on_behalf", "manage_courses"];
+    permissions = ["manage_courses"];
   });
 
   it("renders nothing when no actions are available", () => {

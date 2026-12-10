@@ -5,11 +5,18 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
 from adaptation.api_support.base import ActorAPIView, get_scoped_or_404
+from adaptation.constants.enums import ReviewStatus
+from adaptation.constants.permissions import Permission
+from adaptation.domain import access_policy as policy
 from adaptation.exceptions import DomainError
 from adaptation.interactors import courses as course_interactors
-from adaptation.models import Program
-from adaptation.presenters.inputs import CourseInput, VersionInput
-from adaptation.presenters.serializers import CourseSerializer, CourseVersionSerializer
+from adaptation.models import CourseEditProposal, Program
+from adaptation.presenters.inputs import CourseInput, ReviewInput, VersionInput
+from adaptation.presenters.serializers import (
+    CourseEditProposalSerializer,
+    CourseSerializer,
+    CourseVersionSerializer,
+)
 from adaptation.storages import scoped_queries
 from adaptation.storages.artifact_storage import ArtifactStorageService
 
@@ -30,7 +37,13 @@ class CourseListView(ActorAPIView):
         search = request.query_params.get("search")
         if search:
             courses = courses.filter(Q(code__icontains=search) | Q(title__icontains=search))
-        return Response(CourseSerializer(courses, many=True).data)
+        if request.query_params.get("pending_review") and not self.actor.is_university_scoped:
+            awaiting = ReviewStatus.AWAITING_CSI_HEAD
+            courses = courses.filter(
+                Q(versions__rollout__isnull=True, versions__review_status=awaiting)
+                | Q(edit_proposals__status=awaiting)
+            ).distinct()
+        return Response(CourseSerializer(courses, many=True, context=self.context()).data)
 
     def post(self, request):
         payload = CourseInput(data=request.data)
@@ -38,13 +51,14 @@ class CourseListView(ActorAPIView):
         data = dict(payload.validated_data)
         program = _resolve_program(self.actor, data.pop("program_id", None))
         course = course_interactors.create_course(self.actor, program=program, data=data)
-        return Response(CourseSerializer(course).data, status=status.HTTP_201_CREATED)
+        return Response(CourseSerializer(course, context=self.context()).data,
+                        status=status.HTTP_201_CREATED)
 
 
 class CourseDetailView(ActorAPIView):
     def get(self, request, pk):
         course = get_scoped_or_404(scoped_queries.courses(self.actor), pk)
-        return Response(CourseSerializer(course).data)
+        return Response(CourseSerializer(course, context=self.context()).data)
 
     def patch(self, request, pk):
         course = get_scoped_or_404(scoped_queries.courses(self.actor), pk)
@@ -53,7 +67,7 @@ class CourseDetailView(ActorAPIView):
         data = dict(payload.validated_data)
         data.pop("program_id", None)
         course = course_interactors.update_course(self.actor, course, data)
-        return Response(CourseSerializer(course).data)
+        return Response(CourseSerializer(course, context=self.context()).data)
 
 
 class CourseVersionListView(ActorAPIView):
@@ -83,6 +97,35 @@ class VersionDetailView(ActorAPIView):
     def get(self, request, pk):
         version = get_scoped_or_404(scoped_queries.course_versions(self.actor), pk)
         return Response(CourseVersionSerializer(version, context=self.context()).data)
+
+
+class VersionReviewView(ActorAPIView):
+    """The CSI Head approving a coordinator's base version or sending it back."""
+
+    def post(self, request, pk):
+        version = get_scoped_or_404(scoped_queries.course_versions(self.actor), pk)
+        payload = ReviewInput(data=request.data)
+        payload.is_valid(raise_exception=True)
+        version = course_interactors.review_base_version(
+            self.actor, version, action=payload.validated_data["action"],
+            note=payload.validated_data["reason"],
+        )
+        return Response(CourseVersionSerializer(version, context=self.context()).data)
+
+
+class CourseEditReviewView(ActorAPIView):
+    def post(self, request, pk):
+        policy.require(self.actor, Permission.VIEW_INTERNAL)
+        proposal = get_scoped_or_404(
+            CourseEditProposal.objects.filter(course__in=scoped_queries.courses(self.actor)), pk
+        )
+        payload = ReviewInput(data=request.data)
+        payload.is_valid(raise_exception=True)
+        proposal = course_interactors.review_course_edit(
+            self.actor, proposal, action=payload.validated_data["action"],
+            note=payload.validated_data["reason"],
+        )
+        return Response(CourseEditProposalSerializer(proposal).data)
 
 
 class VersionDocumentView(ActorAPIView):

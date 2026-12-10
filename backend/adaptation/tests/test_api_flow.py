@@ -13,12 +13,24 @@ def test_full_flow_through_the_api(world):
     univ = world.client(world.univ_a)
 
     course = csi.post("/api/v1/courses/", {"code": "DSA", "title": "DSA"}, format="json").data
-    csi.post(f"/api/v1/courses/{course['id']}/versions/",
-             {"artifact_url": gdoc("dsa-v1")}, format="json")
-    raised = csi.post("/api/v1/rollouts/", {
+    base = csi.post(f"/api/v1/courses/{course['id']}/versions/",
+                    {"artifact_url": gdoc("dsa-v1")}, format="json").data
+    assert base["review_status"] == "awaiting_csi_head"
+    raise_payload = {
         "course_id": course["id"], "term_id": str(world.term.pk),
         "university_ids": [str(world.uni_a.pk), str(world.uni_b.pk)],
-    }, format="json")
+    }
+    blocked = csi.post("/api/v1/rollouts/", raise_payload, format="json")
+    assert blocked.status_code == 400
+    assert blocked.data["code"] == "no_approved_base"
+    pending = head.get("/api/v1/courses/", {"pending_review": 1}).data
+    assert [c["code"] for c in pending] == ["DSA"]
+    assert csi.post(f"/api/v1/versions/{base['id']}/review/",
+                    {"action": "approve"}, format="json").status_code == 403
+    approved = head.post(f"/api/v1/versions/{base['id']}/review/",
+                         {"action": "approve"}, format="json")
+    assert approved.data["review_status"] == "approved"
+    raised = csi.post("/api/v1/rollouts/", raise_payload, format="json")
     assert raised.status_code == 201
     assert {r["status"] for r in raised.data} == {"awaiting_csi_head"}
     assert {r["waiting_on"] for r in raised.data} == {"csi_head"}

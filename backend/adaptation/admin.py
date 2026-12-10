@@ -4,6 +4,7 @@ from adaptation.models import (
     AuditLog,
     CommunicationEntry,
     Course,
+    CourseEditProposal,
     CourseRollout,
     CourseVersion,
     Notification,
@@ -71,8 +72,9 @@ class CourseAdmin(admin.ModelAdmin):
 
 @admin.register(CourseVersion)
 class CourseVersionAdmin(admin.ModelAdmin):
-    list_display = ("course", "version_number", "rollout", "created_by", "created_at")
-    list_filter = ("course",)
+    list_display = ("course", "version_number", "rollout", "review_status", "created_by",
+                    "created_at")
+    list_filter = ("course", "review_status")
     search_fields = ("course__code",)
 
     def get_readonly_fields(self, request, obj=None):
@@ -82,6 +84,13 @@ class CourseVersionAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None) -> bool:
         return False
+
+
+@admin.register(CourseEditProposal)
+class CourseEditProposalAdmin(admin.ModelAdmin):
+    list_display = ("course", "status", "proposed_by", "reviewed_by", "created_at")
+    list_filter = ("status",)
+    readonly_fields = ("proposed_data", "previous_data")
 
 
 @admin.register(CourseRollout)

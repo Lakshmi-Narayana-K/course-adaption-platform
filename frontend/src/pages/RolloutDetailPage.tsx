@@ -8,11 +8,13 @@ import type { RolloutDetail, RolloutStatus } from "../api/types";
 import { useCan } from "../auth/AuthContext";
 import { ActivityPanel } from "../components/ActivityPanel";
 import { DocumentViewer } from "../components/DocumentViewer";
+import { RequestBanner } from "../components/RequestBanner";
+import { SidePanelLayout, SidePanelToggle, useSidePanel } from "../components/SidePanelLayout";
 import { StatusStepper } from "../components/StatusStepper";
 import { TransitionActions, type TransitionPayload } from "../components/TransitionActions";
 import { VersionTimeline } from "../components/VersionTimeline";
 import { VersionUploadModal } from "../components/VersionUploadModal";
-import { Button, Card, ErrorBanner, PageHeader, SlaPill, Spinner, STATUS_LABELS, StatusPill } from "../components/ui";
+import { Button, Card, ErrorBanner, PageHeader, Spinner, STATUS_LABELS, StatusPill } from "../components/ui";
 import { formatDateTime, timeSince } from "../lib/format";
 import { EASE_OUT } from "../lib/motion";
 import { useApi } from "../lib/useApi";
@@ -43,6 +45,7 @@ export function RolloutDetailPage() {
   const [uploading, setUploading] = useState(false);
   const [activityKey, setActivityKey] = useState(0);
   const [viewingId, setViewingId] = useState<string | null>(null);
+  const [activityOpen, setActivityOpen] = useSidePanel();
 
   if (rollout.loading && !rollout.data) return <Spinner />;
   if (rollout.error || !rollout.data) return <ErrorBanner message={rollout.error ?? "Rollout not found."} />;
@@ -73,111 +76,116 @@ export function RolloutDetailPage() {
         : "CSI only until the CSI Head sends this to the university.";
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title={
-          <span className="flex items-center gap-3">
-            {data.university.code} · {data.course.code} {data.course.title}
-            <StatusPill status={data.status} />
-          </span>
-        }
-        subtitle={`${data.term.name} · Coordinator: ${data.coordinator?.full_name ?? "—"}`}
-        actions={<TransitionActions actions={data.available_actions} onSubmit={transition} />}
-      />
+    <SidePanelLayout
+      open={activityOpen}
+      onClose={() => setActivityOpen(false)}
+      panel={<ActivityPanel key={activityKey} scope={{ rollout: rolloutId }} universityId={data.university.id} composerHint={composerHint} onClose={() => setActivityOpen(false)} />}
+    >
+      <div className="space-y-6">
+        <PageHeader
+          title={
+            <span className="flex items-center gap-3">
+              {data.university.code} · {data.course.code} {data.course.title}
+              <StatusPill status={data.status} />
+            </span>
+          }
+          subtitle={`${data.term.name} · Coordinator: ${data.coordinator?.full_name ?? "—"}`}
+          actions={
+            <>
+              <TransitionActions actions={data.available_actions} onSubmit={transition} />
+              <SidePanelToggle open={activityOpen} onToggle={() => setActivityOpen(!activityOpen)} />
+            </>
+          }
+        />
 
-      <Card>
-        <StatusStepper steps={steps} current={STEP_OF[data.status]} complete={data.status === "live"} failed={RETURNED.includes(data.status)} />
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={data.status}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.2, ease: EASE_OUT }}
-            className="mt-5 flex flex-wrap items-start gap-2 rounded-md bg-gray-50 px-3 py-2 text-sm text-gray-700"
-          >
-            <Info className="mt-0.5 size-4 shrink-0 text-blue-500" />
-            <span className="flex-1">{nextStepText(data, internal)}</span>
-            {data.edit_sla && internal && (
-              <span className="flex items-center gap-2 text-xs text-gray-500">
-                <SlaPill status={data.edit_sla.status} /> due {formatDateTime(data.edit_sla.due_at)}
-              </span>
-            )}
-          </motion.div>
-        </AnimatePresence>
-      </Card>
+        <RequestBanner rounds={data.requests} universityCode={data.university.code} internal={internal} editSla={internal ? data.edit_sla : null} />
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
-          <Card
-            title="Course document versions"
-            actions={
-              can("manage_courses") &&
-              CSI_EDITABLE.includes(data.status) && (
-                <Button onClick={() => setUploading(true)}>
-                  <Upload className="h-4 w-4" /> Upload new version
-                </Button>
-              )
-            }
-          >
-            {data.newer_base_version_number && (
-              <motion.p initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                NIAT published <span className="font-semibold">Base v{data.newer_base_version_number}</span> after this rollout's current version. If its changes apply to{" "}
-                {data.university.code}, merge them and upload a new version here.{" "}
-                <Link to={`/courses/${data.course.id}`} className="font-medium underline">
-                  View base versions
+        <Card>
+          <StatusStepper steps={steps} current={STEP_OF[data.status]} complete={data.status === "live"} failed={RETURNED.includes(data.status)} />
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={data.status}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.2, ease: EASE_OUT }}
+              className="mt-5 flex flex-wrap items-start gap-2 rounded-md bg-gray-50 px-3 py-2 text-sm text-gray-700"
+            >
+              <Info className="mt-0.5 size-4 shrink-0 text-blue-500" />
+              <span className="flex-1">{nextStepText(data, internal)}</span>
+            </motion.div>
+          </AnimatePresence>
+        </Card>
+
+        <div className={activityOpen ? "grid gap-6 xl:grid-cols-3" : "grid gap-6 lg:grid-cols-3"}>
+          <div className={activityOpen ? "space-y-6 xl:col-span-2" : "space-y-6 lg:col-span-2"}>
+            <Card
+              title="Course document versions"
+              actions={
+                can("manage_courses") &&
+                CSI_EDITABLE.includes(data.status) && (
+                  <Button onClick={() => setUploading(true)}>
+                    <Upload className="h-4 w-4" /> Upload new version
+                  </Button>
+                )
+              }
+            >
+              {data.newer_base_version_number && (
+                <motion.p initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                  NIAT published <span className="font-semibold">Base v{data.newer_base_version_number}</span> after this rollout's current version. If its changes apply to{" "}
+                  {data.university.code}, merge them and upload a new version here.{" "}
+                  <Link to={`/courses/${data.course.id}`} className="font-medium underline">
+                    View base versions
+                  </Link>
+                </motion.p>
+              )}
+              {internal && data.released_version && data.released_version.id !== data.current_version.id && (
+                <p className="mb-4 rounded-md bg-violet-50 px-3 py-2 text-sm text-violet-800">
+                  The university still sees <span className="font-semibold">{data.released_version.is_base ? "Base " : ""}{data.released_version.label}</span>. Newer versions reach them once the CSI Head approves.
+                </p>
+              )}
+              <VersionTimeline versions={data.versions} onView={(version) => setViewingId(version.id)} />
+            </Card>
+          </div>
+
+          <Card title="Details">
+            <dl className="space-y-3 text-sm">
+              <Detail label="University">{data.university.name}</Detail>
+              <Detail label="Course">
+                <Link to={`/courses/${data.course.id}`} className="text-blue-600 hover:underline">
+                  {data.course.code} · {data.course.title}
                 </Link>
-              </motion.p>
-            )}
-            {internal && data.released_version && data.released_version.id !== data.current_version.id && (
-              <p className="mb-4 rounded-md bg-violet-50 px-3 py-2 text-sm text-violet-800">
-                The university still sees <span className="font-semibold">{data.released_version.is_base ? "Base " : ""}{data.released_version.label}</span>. Newer versions reach them once the CSI Head approves.
-              </p>
-            )}
-            <VersionTimeline versions={data.versions} onView={(version) => setViewingId(version.id)} />
+              </Detail>
+              <Detail label="Semester">{data.term.name}</Detail>
+              {internal && (
+                <Detail label="Raised for approval">
+                  {formatDateTime(data.raised_at)} by {data.raised_by.full_name}
+                </Detail>
+              )}
+              {data.sent_to_university_at && <Detail label="Sent to the university">{formatDateTime(data.sent_to_university_at)}</Detail>}
+              {data.approved_at && (
+                <Detail label="Approved by the university">
+                  {formatDateTime(data.approved_at)}
+                  {data.approved_by && ` by ${data.approved_by.full_name}`}
+                  {data.approval_note && <div className="mt-1 text-xs text-gray-500">“{data.approval_note}”</div>}
+                </Detail>
+              )}
+              {data.live_at && <Detail label="Live since">{formatDateTime(data.live_at)}</Detail>}
+            </dl>
           </Card>
         </div>
 
-        <Card title="Details">
-          <dl className="space-y-3 text-sm">
-            <Detail label="University">{data.university.name}</Detail>
-            <Detail label="Course">
-              <Link to={`/courses/${data.course.id}`} className="text-blue-600 hover:underline">
-                {data.course.code} · {data.course.title}
-              </Link>
-            </Detail>
-            <Detail label="Term">{data.term.name}</Detail>
-            {internal && (
-              <Detail label="Raised for approval">
-                {formatDateTime(data.raised_at)} by {data.raised_by.full_name}
-              </Detail>
-            )}
-            {data.sent_to_university_at && <Detail label="Sent to the university">{formatDateTime(data.sent_to_university_at)}</Detail>}
-            {data.approved_at && (
-              <Detail label="Approved by the university">
-                {formatDateTime(data.approved_at)}
-                {data.approved_by && ` by ${data.approved_by.full_name}`}
-                {data.approval_on_behalf_of && ` on behalf of ${data.approval_on_behalf_of}`}
-                {data.approval_note && <div className="mt-1 text-xs text-gray-500">“{data.approval_note}”</div>}
-              </Detail>
-            )}
-            {data.live_at && <Detail label="Live since">{formatDateTime(data.live_at)}</Detail>}
-          </dl>
-        </Card>
+        <DocumentViewer versions={data.versions} openId={viewingId} onClose={() => setViewingId(null)} />
+        <VersionUploadModal
+          open={uploading}
+          title={`Upload v${rolloutVersionCount + 1} for ${data.university.code}`}
+          hint="Then submit it to the CSI Head. The university sees it only after the Head approves."
+          endpoint={`/rollouts/${rolloutId}/versions/`}
+          onClose={() => setUploading(false)}
+          onSaved={() => void refresh()}
+        />
       </div>
-
-      <ActivityPanel key={activityKey} scope={{ rollout: rolloutId }} universityId={data.university.id} composerHint={composerHint} />
-
-      <DocumentViewer versions={data.versions} openId={viewingId} onClose={() => setViewingId(null)} />
-      <VersionUploadModal
-        open={uploading}
-        title={`Upload v${rolloutVersionCount + 1} for ${data.university.code}`}
-        hint="Then submit it to the CSI Head. The university sees it only after the Head approves."
-        endpoint={`/rollouts/${rolloutId}/versions/`}
-        onClose={() => setUploading(false)}
-        onSaved={() => void refresh()}
-      />
-    </div>
+    </SidePanelLayout>
   );
 }
 
@@ -198,18 +206,18 @@ function nextStepText(rollout: RolloutDetail, internal: boolean): string {
         ? `Revision waiting for the CSI Head (${since}). The university keeps seeing the last approved version until then.`
         : `Waiting for the CSI Head to approve (${since}). The university can't see this course yet.`;
     case "csi_head_changes_requested":
-      return "The CSI Head requested changes (reason in Activity below). Update the document or discuss, then submit it back to the Head.";
+      return "The CSI Head requested changes (see above). Update the document or discuss, then submit it back to the Head.";
     case "awaiting_university_review":
       return internal
         ? `With the university's Academic Head for review (${since}). They approve it or request edits.`
         : "Review the course document below. Approve it, or request edits with what should change.";
     case "university_edits_requested":
       return internal
-        ? "The university requested edits (see Activity). Update the document or discuss, then submit the revision to the CSI Head."
+        ? "The university requested edits (see above). Update the document or discuss, then submit the revision to the CSI Head."
         : `You requested edits ${since} ago. CSI is revising the document; you'll be notified when the revision is ready.`;
     case "approved_by_university":
       return internal ? "Approved by the university. The CSI Head marks it Live." : "You approved this course. CSI will mark it live.";
     case "live":
-      return "Live. The course document is frozen for this term.";
+      return "Live. The course document is frozen for this semester.";
   }
 }

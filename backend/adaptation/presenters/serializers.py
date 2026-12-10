@@ -5,17 +5,19 @@ from rest_framework import serializers
 
 from adaptation.constants.enums import (
     CSI_HEAD_REVIEW_STATUSES,
-    UNIVERSITY_ROLES,
     WAITING_ON_BY_STATUS,
+    ReviewStatus,
     RolloutStatus,
 )
-from adaptation.constants.permissions import Permission
 from adaptation.domain.access_policy import can_view_internal
 from adaptation.domain.state_machine import rollout_state_machine
 from adaptation.interactors.common import edit_sla_snapshot
+from adaptation.interactors.courses import approved_base_versions
 from adaptation.models import (
+    AuditLog,
     CommunicationEntry,
     Course,
+    CourseEditProposal,
     CourseRollout,
     CourseVersion,
     Program,
@@ -61,8 +63,6 @@ def _available_actions(machine, status: str, actor) -> list[dict]:
             "to_state": target,
             "requires_reason": transition.requires_reason,
             "needs_head_approval": transition.approved_state not in (None, target),
-            "needs_on_behalf_of": transition.permission == Permission.REVIEW_ROLLOUT
-            and actor.role not in UNIVERSITY_ROLES,
         })
     return actions
 
@@ -82,6 +82,7 @@ def version_brief(version: CourseVersion | None, university_code: str | None = N
         "label": version.label,
         "is_base": version.is_base,
         "university_code": None if version.is_base else university_code,
+        "review_status": version.review_status,
         "created_at": version.created_at,
     }
 
@@ -124,18 +125,58 @@ class ContactSerializer(serializers.ModelSerializer):
         ]
 
 
+class CourseEditProposalSerializer(serializers.ModelSerializer):
+    proposed_by = serializers.SerializerMethodField()
+    reviewed_by = serializers.SerializerMethodField()
+    course_code = serializers.CharField(source="course.code", read_only=True)
+
+    class Meta:
+        model = CourseEditProposal
+        fields = ["id", "course", "course_code", "proposed_data", "previous_data", "status",
+                  "proposed_by", "reviewed_by", "reviewed_at", "review_note", "created_at"]
+
+    def get_proposed_by(self, obj):
+        return user_brief(obj.proposed_by)
+
+    def get_reviewed_by(self, obj):
+        return user_brief(obj.reviewed_by)
+
+
 class CourseSerializer(serializers.ModelSerializer):
+    """``pending_base_version`` and ``pending_edit`` are the coordinator's changes waiting for
+    the CSI Head, or the latest one the Head sent back; hidden from universities."""
+
     latest_base_version = serializers.SerializerMethodField()
+    pending_base_version = serializers.SerializerMethodField()
+    pending_edit = serializers.SerializerMethodField()
 
     class Meta:
         model = Course
         fields = ["id", "program", "code", "title", "description", "latest_base_version",
-                  "created_at", "updated_at"]
+                  "pending_base_version", "pending_edit", "created_at", "updated_at"]
 
     def get_latest_base_version(self, obj):
-        return version_brief(
-            obj.versions.filter(rollout__isnull=True).order_by("-version_number").first()
-        )
+        return version_brief(approved_base_versions(obj).first())
+
+    def get_pending_base_version(self, obj):
+        if _is_university(self.context):
+            return None
+        latest = (obj.versions.filter(rollout__isnull=True).select_related("created_by",
+                                                                            "reviewed_by")
+                  .order_by("-version_number").first())
+        if latest is None or latest.review_status not in (ReviewStatus.AWAITING_CSI_HEAD,
+                                                          ReviewStatus.CHANGES_REQUESTED):
+            return None
+        return CourseVersionSerializer(latest, context=self.context).data
+
+    def get_pending_edit(self, obj):
+        if _is_university(self.context):
+            return None
+        latest = obj.edit_proposals.select_related("proposed_by", "reviewed_by").first()
+        if latest is None or latest.status not in (ReviewStatus.AWAITING_CSI_HEAD,
+                                                   ReviewStatus.CHANGES_REQUESTED):
+            return None
+        return CourseEditProposalSerializer(latest, context=self.context).data
 
 
 class CourseVersionSerializer(serializers.ModelSerializer):
@@ -146,14 +187,21 @@ class CourseVersionSerializer(serializers.ModelSerializer):
     is_base = serializers.BooleanField(read_only=True)
     artifact_file_url = serializers.SerializerMethodField()
     created_by = serializers.SerializerMethodField()
+    reviewed_by = serializers.SerializerMethodField()
+    review_status_display = serializers.CharField(source="get_review_status_display",
+                                                  read_only=True)
 
     class Meta:
         model = CourseVersion
         fields = [
             "id", "course", "course_code", "rollout", "university_code", "version_number",
             "label", "is_base", "artifact_url", "artifact_file_url", "artifact_original_name",
-            "notes", "created_by", "created_at",
+            "notes", "created_by", "created_at", "review_status", "review_status_display",
+            "reviewed_by", "reviewed_at", "review_note",
         ]
+
+    def get_reviewed_by(self, obj):
+        return user_brief(obj.reviewed_by)
 
     def get_artifact_file_url(self, obj) -> str:
         return reverse("version-document", args=[obj.pk]) if obj.artifact_file else ""
@@ -220,18 +268,20 @@ class RolloutListSerializer(serializers.ModelSerializer):
         return data
 
     def get_newer_base_version_number(self, obj) -> int | None:
-        """Latest base number when it's newer than the base this rollout started from and
-        was uploaded after the rollout's current version (a later upload counts as merged)."""
+        """Latest approved base number when it's newer than the base this rollout started from
+        and was approved after the rollout's current version (a later upload counts as merged).
+        Live rollouts are done, so they are never flagged."""
         actor = self.context.get("actor")
-        if actor is None or not can_view_internal(actor):
+        if actor is None or not can_view_internal(actor) or obj.status == RolloutStatus.LIVE:
             return None
         if hasattr(obj, "latest_base_version_number"):
-            number, created_at = obj.latest_base_version_number, obj.latest_base_created_at
+            number, available_at = obj.latest_base_version_number, obj.latest_base_created_at
         else:
-            latest = (obj.course.versions.filter(rollout__isnull=True)
-                      .order_by("-version_number").first())
-            number, created_at = latest.version_number, latest.created_at
-        if number > obj.base_version.version_number and created_at > obj.current_version.created_at:
+            latest = approved_base_versions(obj.course).first()
+            number = latest.version_number if latest else None
+            available_at = latest and (latest.reviewed_at or latest.created_at)
+        if (number is not None and number > obj.base_version.version_number
+                and available_at > obj.current_version.created_at):
             return number
         return None
 
@@ -242,12 +292,55 @@ class RolloutDetailSerializer(RolloutListSerializer):
     released_version = serializers.SerializerMethodField()
     available_actions = serializers.SerializerMethodField()
     versions = serializers.SerializerMethodField()
+    requests = serializers.SerializerMethodField()
 
     class Meta(RolloutListSerializer.Meta):
         fields = RolloutListSerializer.Meta.fields + [
             "approved_by", "approval_note", "approval_on_behalf_of", "raised_by",
-            "released_version", "available_actions", "versions",
+            "released_version", "available_actions", "versions", "requests",
         ]
+
+    def get_requests(self, obj) -> list[dict]:
+        """Every round of changes asked for, newest first.
+
+        A university round stays open until the CSI Head releases a revision; a CSI Head round
+        until the coordinator resubmits. Universities see only their own rounds, and a revision
+        waiting for the Head still counts as open for them.
+        """
+        logs = (AuditLog.objects.filter(rollout=obj, event_type__startswith="status_changed:")
+                .select_related("actor__profile").order_by("created_at"))
+        rounds = []
+        for log in logs:
+            action = log.event_type.split(":", 1)[1]
+            if action in ("request_edits", "request_changes"):
+                rounds.append({
+                    "id": str(log.pk),
+                    "requested_by": "university" if action == "request_edits" else "csi_head",
+                    "requested_by_user": user_brief(log.actor),
+                    "requested_at": log.created_at,
+                    "reason": log.after_data.get("note", ""),
+                    "version": log.after_data.get("version"),
+                    "state": "open",
+                    "addressed_at": None,
+                    "addressed_version": None,
+                })
+                continue
+            for round_ in rounds:
+                if round_["state"] == "addressed":
+                    continue
+                if log.to_status == RolloutStatus.AWAITING_UNIVERSITY_REVIEW:
+                    round_.update(state="addressed", addressed_at=log.created_at,
+                                  addressed_version=log.after_data.get("released_version"))
+                elif log.to_status == RolloutStatus.AWAITING_CSI_HEAD:
+                    if round_["requested_by"] == "csi_head":
+                        round_.update(state="addressed", addressed_at=log.created_at)
+                    else:
+                        round_["state"] = "with_csi_head"
+        if _is_university(self.context):
+            rounds = [{**round_, "state": "open" if round_["state"] == "with_csi_head"
+                       else round_["state"]}
+                      for round_ in rounds if round_["requested_by"] == "university"]
+        return rounds[::-1]
 
     def get_approved_by(self, obj):
         return user_brief(obj.approved_by)

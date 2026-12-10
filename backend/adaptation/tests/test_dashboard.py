@@ -1,9 +1,11 @@
 from datetime import date, datetime, timedelta
 
+from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.utils import timezone
 from freezegun import freeze_time
 
+from adaptation.constants.enums import Role
 from adaptation.models import CourseRollout, Term
 
 
@@ -13,11 +15,8 @@ def _due_in(rollout, hours):
 
 
 def _request_edits(world, rollout):
-    reviewer = {world.uni_a.pk: world.univ_a, world.uni_b.pk: world.univ_b}.get(
-        rollout.university_id)
-    if reviewer is None:
-        return world.act(rollout, world.csi, "request_edits", "Please adjust",
-                         on_behalf_of="Dean")
+    reviewer = get_user_model().objects.get(profile__university_id=rollout.university_id,
+                                            profile__role=Role.UNIVERSITY_ADMIN)
     return world.act(rollout, reviewer, "request_edits", "Please adjust")
 
 
@@ -63,8 +62,9 @@ def test_weekly_trend_buckets_by_week(world):
     with freeze_time(now - timedelta(days=8)):
         older = _request_edits(world, world.send(world.uni_b))
     with freeze_time(now - timedelta(weeks=20)):
-        _request_edits(world, world.send(world.uni_c.__class__.objects.create(
-            program=world.program, code="UD", name="Uni UD", portal_login_enabled=False)))
+        uni_d = world._university("UD", portal=True)
+        world._user("univ_d", Role.UNIVERSITY_ADMIN, university=uni_d)
+        _request_edits(world, world.send(uni_d))
     with freeze_time(now):
         returned = _request_edits(world, world.send(world.uni_a))
         world.version(returned)

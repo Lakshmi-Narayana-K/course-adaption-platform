@@ -19,8 +19,10 @@ class Permission(models.TextChoices):
 
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
-    Role.CSI_ADMIN: frozenset(Permission),
-    Role.CSI_MEMBER: frozenset(Permission) - {Permission.APPROVE_OUTGOING},
+    Role.CSI_ADMIN: frozenset(Permission) - {Permission.REVIEW_ROLLOUT},
+    Role.CSI_MEMBER: frozenset(Permission) - {
+        Permission.APPROVE_OUTGOING, Permission.REVIEW_ROLLOUT,
+    },
     Role.UNIVERSITY_ADMIN: frozenset({Permission.REVIEW_ROLLOUT, Permission.COMMENT}),
     Role.UNIVERSITY_MEMBER: frozenset({Permission.COMMENT}),
     Role.PLATFORM_ADMIN: frozenset({Permission.VIEW_DASHBOARD, Permission.VIEW_INTERNAL}),

@@ -7,7 +7,7 @@ import { api } from "../api/client";
 import type { Course } from "../api/types";
 import { useCan } from "../auth/AuthContext";
 import { VersionBadge } from "../components/VersionTimeline";
-import { Button, Card, EmptyState, ErrorBanner, Field, Input, Modal, PageHeader, Spinner, Table, Td, TextArea } from "../components/ui";
+import { Badge, Button, Card, EmptyState, ErrorBanner, Field, Input, Modal, PageHeader, Spinner, Table, Td, TextArea } from "../components/ui";
 import { staggerIn } from "../lib/motion";
 import { errorMessage, useApi } from "../lib/useApi";
 
@@ -47,7 +47,13 @@ export function CoursesPage() {
                   </Link>
                 </Td>
                 <Td>{course.title}</Td>
-                <Td>{course.latest_base_version ? <VersionBadge version={course.latest_base_version} /> : <span className="text-xs text-gray-400">Not uploaded</span>}</Td>
+                <Td>
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    {course.latest_base_version ? <VersionBadge version={course.latest_base_version} /> : <span className="text-xs text-gray-400">None approved yet</span>}
+                    {course.pending_base_version?.review_status === "awaiting_csi_head" && <Badge tone="indigo">Base {course.pending_base_version.label} awaiting CSI Head</Badge>}
+                    {course.pending_edit?.status === "awaiting_csi_head" && <Badge tone="indigo">Edit awaiting CSI Head</Badge>}
+                  </span>
+                </Td>
                 <Td className="text-xs text-gray-500">{course.description || "—"}</Td>
               </motion.tr>
             ))}
@@ -62,6 +68,8 @@ export function CoursesPage() {
 }
 
 export function CourseFormModal({ open, onClose, onSaved, course }: { open: boolean; onClose: () => void; onSaved: () => void; course?: Course }) {
+  const can = useCan();
+  const needsApproval = Boolean(course) && !can("approve_outgoing");
   const [code, setCode] = useState(course?.code ?? "");
   const [title, setTitle] = useState(course?.title ?? "");
   const [description, setDescription] = useState(course?.description ?? "");
@@ -88,6 +96,7 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
     <Modal open={open} title={course ? "Edit course" : "New course"} onClose={onClose}>
       <div className="space-y-3">
         <ErrorBanner message={error} />
+        {needsApproval && <p className="rounded-md bg-violet-50 px-3 py-2 text-sm text-violet-800">Your changes go to the CSI Head for approval. The course keeps its current details until then.</p>}
         <Field label="Code" hint="Saved in capitals without spaces, e.g. ds 202 becomes DS202.">
           <Input value={code} onChange={(event) => setCode(event.target.value)} placeholder="e.g. DSA201" />
         </Field>
@@ -102,7 +111,7 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
             Cancel
           </Button>
           <Button busy={busy} disabled={!code || !title} onClick={save}>
-            Save
+            {needsApproval ? "Send for approval" : "Save"}
           </Button>
         </div>
       </div>

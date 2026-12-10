@@ -48,13 +48,14 @@ COURSES = [
 UNIVERSITIES = [
     ("AUR", "Aurora University", "Hyderabad", True),
     ("MRU", "Malla Reddy University", "Hyderabad", True),
-    ("CDU", "Chaitanya Deemed University", "Warangal", False),
+    ("CDU", "Chaitanya Deemed University", "Warangal", True),
     ("SVU", "Sri Venkateswara University", "Tirupati", True),
 ]
 ACADEMIC_HEADS = {
     "AUR": ("Meera", "Iyer"),
     "MRU": ("Suresh", "Kumar"),
     "SVU": ("Lakshmi", "Narayana"),
+    "CDU": ("Ravi", "Teja"),
 }
 WAITING_ON_RECIPIENT = (
     Q(recipient__profile__role=Role.CSI_ADMIN, rollout__status__in=(
@@ -63,6 +64,8 @@ WAITING_ON_RECIPIENT = (
         RolloutStatus.CHANGES_REQUESTED_BY_CSI_HEAD, RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY))
     | Q(recipient__profile__role__in=UNIVERSITY_ROLES,
         rollout__status=RolloutStatus.AWAITING_UNIVERSITY_REVIEW)
+    | Q(recipient__profile__role=Role.CSI_ADMIN, rollout__isnull=True,
+        audit_log__event_type__in=("base_version_submitted", "course_edit_proposed"))
 )
 
 
@@ -86,6 +89,7 @@ class Command(BaseCommand):
         self._seed_users()
         self._seed_courses()
         self._seed_rollouts()
+        self._seed_head_reviews()
         Notification.objects.exclude(WAITING_ON_RECIPIENT).update(read_at=self.now)
         self.stdout.write(self.style.SUCCESS(
             f"Seeded demo data. Log in as any demo_* user with password '{DEMO_PASSWORD}'."
@@ -181,20 +185,21 @@ class Command(BaseCommand):
             })
             self.base_modules[code] = []
             course_ops.upload_base_version(
-                self.csi_actor, course, notes="Initial NIAT base curriculum.",
+                self.head_actor, course, notes="Initial NIAT base curriculum.",
                 artifact_file=self._document(course, "Base v1", "NIAT base curriculum", [], []),
             )
             self.courses[code] = course
         self.base_modules["WEB301"] = [
             ("Deployment & CI", ["Docker basics", "CI pipelines", "Deploying to the cloud"]),
         ]
-        course_ops.upload_base_version(
+        web_v2 = course_ops.upload_base_version(
             self.csi_actor, self.courses["WEB301"], notes="Adds a deployment and CI module.",
             artifact_file=self._document(self.courses["WEB301"], "Base v2",
                                          "NIAT base curriculum",
                                          ["Adds a deployment and CI module."],
                                          self.base_modules["WEB301"]),
         )
+        course_ops.review_base_version(self.head_actor, web_v2, action="approve")
 
     # ------------------------------------------------------------------ #
     # Helpers
@@ -290,15 +295,14 @@ class Command(BaseCommand):
         self._comment(self.csi2_actor, "React split is done, Anitha. Ready for your sign-off.",
                       rollout=web_svu)
 
-        # DB201: AUR approved (ready to go live); CDU approved on behalf (no portal).
+        # DB201: AUR and CDU approved in their portals (ready to go live).
         db_aur = self._raise("DB201", ["AUR"])[0]
         db_cdu = self._raise("DB201", ["CDU"], actor=self.csi2_actor)[0]
         for rollout in (db_aur, db_cdu):
             self._act(rollout, self.head_actor, "approve_and_send")
         self._act(db_aur, aur, "approve", "Looks good. Approved for the odd semester.")
-        self._act(db_cdu, self.csi2_actor, "approve",
-                  "Dean confirmed approval on the review call.",
-                  on_behalf_of="Dean (CDU)")
+        self._act(db_cdu, self.university_actors["CDU"], "approve",
+                  "Approved after the Dean's review call.")
 
         # PY101 SVU: live after one edit round returned within SLA.
         py_svu = self._raise("PY101", ["SVU"], actor=self.csi2_actor)[0]
@@ -332,3 +336,17 @@ class Command(BaseCommand):
             entry_type=CommunicationEntryType.INTERACTION_LOG, channel=CommunicationChannel.CALL,
             occurred_at=self.now - timedelta(hours=6), participants_text="Academic Coordinator",
         )
+
+    def _seed_head_reviews(self):
+        """Coordinator changes waiting for the CSI Head: a new base version and a course edit."""
+        py101 = self.courses["PY101"]
+        modules = [("Testing with pytest", ["Unit tests", "Fixtures", "Mocking"])]
+        course_ops.upload_base_version(
+            self.csi_actor, py101, notes="Adds a testing module with pytest.",
+            artifact_file=self._document(py101, "Base v2", "NIAT base curriculum",
+                                         ["Adds a testing module with pytest."], modules),
+        )
+        course_ops.update_course(self.csi2_actor, self.courses["DB201"], {
+            "title": "Database Management Systems & SQL",
+            "description": "Base NIAT curriculum for relational databases, SQL and indexing.",
+        })
