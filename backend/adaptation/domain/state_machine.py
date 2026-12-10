@@ -1,6 +1,6 @@
 from collections.abc import Callable, Iterable
 
-from adaptation.constants.permissions import has_permission
+from adaptation.constants.permissions import Permission, has_permission
 from adaptation.constants.workflows import (
     CHANGE_REQUEST_TRANSITIONS,
     ROLLOUT_TRANSITIONS,
@@ -35,6 +35,12 @@ class StateMachine:
             if current_state in transition.from_states
             and has_permission(role, transition.permission)
         ]
+
+    def target(self, transition: Transition, role: str) -> str:
+        """The state an action lands in for this role (CSI Head skips their own approval)."""
+        if transition.approved_state and has_permission(role, Permission.APPROVE_OUTGOING):
+            return transition.approved_state
+        return transition.to_state
 
     def validate(
         self,

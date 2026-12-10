@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.http import Http404
 from rest_framework.views import APIView
 
-from adaptation.constants.enums import Role
+from adaptation.constants.enums import CSI_ROLES
 from adaptation.domain.access_policy import Actor, build_actor
 
 
@@ -37,12 +37,12 @@ def get_scoped_list_or_404(queryset, pks) -> list:
 
 
 def get_coordinator_or_404(user_id):
-    """Owner and coordinator pickers: only active CSI coordinators."""
+    """Owner and coordinator pickers: only active CSI coordinators and heads."""
     if user_id is None:
         return None
     User = get_user_model()
     try:
-        return User.objects.get(pk=user_id, is_active=True, profile__role=Role.CSI_COORDINATOR)
+        return User.objects.get(pk=user_id, is_active=True, profile__role__in=CSI_ROLES)
     except User.DoesNotExist as error:
         raise Http404 from error
 

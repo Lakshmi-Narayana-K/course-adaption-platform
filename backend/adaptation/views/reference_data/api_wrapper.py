@@ -4,7 +4,7 @@ from rest_framework.response import Response
 
 from adaptation.api_support.base import ActorAPIView, get_scoped_or_404, query_list
 from adaptation.constants import enums
-from adaptation.constants.enums import ContactDesignation, Role
+from adaptation.constants.enums import CSI_ROLES, ContactDesignation
 from adaptation.constants.permissions import ROLE_PERMISSIONS, Permission
 from adaptation.constants.workflows import CHANGE_REQUEST_TRANSITIONS, ROLLOUT_TRANSITIONS
 from adaptation.domain import access_policy as policy
@@ -137,11 +137,11 @@ class ContactDetailView(ActorAPIView):
 
 
 class UserListView(ActorAPIView):
-    """CSI coordinators for owner and coordinator pickers."""
+    """CSI coordinators and heads for owner and coordinator pickers."""
 
     def get(self, request):
         policy.require(self.actor, Permission.VIEW_INTERNAL)
         users = get_user_model().objects.filter(
-            is_active=True, profile__role=Role.CSI_COORDINATOR
+            is_active=True, profile__role__in=CSI_ROLES
         ).select_related("profile").order_by("first_name", "username")
         return Response([user_brief(user) for user in users])

@@ -27,6 +27,7 @@ class World:
         self.uni_c = self._university("UC", portal=False)
 
         self.csi = self._user("csi", Role.CSI_COORDINATOR)
+        self.head = self._user("head", Role.CSI_HEAD)
         self.leader = self._user("leader", Role.LEADERSHIP)
         self.univ_a = self._user("univ_a", Role.UNIVERSITY_USER, university=self.uni_a)
         self.univ_b = self._user("univ_b", Role.UNIVERSITY_USER, university=self.uni_b)
@@ -65,11 +66,16 @@ class World:
         client.force_authenticate(user)
         return client
 
-    def share(self, university=None):
-        return rollout_ops.share_course(
+    def share(self, university=None, *, pending=False):
+        """Coordinator shares; the CSI Head approves unless ``pending``."""
+        rollout = rollout_ops.share_course(
             self.actor(self.csi), course=self.course, term=self.term,
             universities=[university or self.uni_a],
         )[0]
+        if pending:
+            return rollout
+        return rollout_ops.transition_rollout(self.actor(self.head), rollout,
+                                              action="approve_share")
 
     def change_request(self, rollout, *, user=None, request_type=RequestType.SYLLABUS_EDIT,
                        **extra):
@@ -84,11 +90,17 @@ class World:
             artifact_url="" if artifact_file else url or gdoc("adapted"),
         )
 
-    def send_for_review(self, change_request, version=None):
+    def send_for_review(self, change_request, version=None, *, pending=False):
+        """Coordinator sends; the CSI Head approves unless ``pending``."""
         version = version or self.version(change_request.rollout)
-        return cr_ops.transition_change_request(self.actor(self.csi), change_request,
-                                                action="send_for_review",
-                                                resolved_in_version=version)
+        change_request = cr_ops.transition_change_request(
+            self.actor(self.csi), change_request, action="send_for_review",
+            resolved_in_version=version,
+        )
+        if pending:
+            return change_request
+        return cr_ops.transition_change_request(self.actor(self.head), change_request,
+                                                action="approve_send")
 
 
 def gdoc(name: str) -> str:

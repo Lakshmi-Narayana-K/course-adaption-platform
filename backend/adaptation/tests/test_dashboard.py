@@ -92,8 +92,9 @@ def test_heatmap_defaults_to_the_running_term(world):
 def test_seed_command_covers_every_rollout_status(db):
     call_command("seed_demo_data")
     assert set(CourseRollout.objects.values_list("status", flat=True)) == {
-        "shared", "in_review", "approved", "live",
+        "pending_approval", "sent_back", "shared", "in_review", "approved", "live",
     }
     assert set(ChangeRequest.objects.values_list("status", flat=True)) == {
-        "open", "sent_for_review", "resolved", "rejected",
+        "open", "pending_approval", "sent_for_review", "resolved", "rejection_pending",
+        "rejected",
     }

@@ -28,8 +28,8 @@ describe("pills", () => {
 
 describe("TransitionActions", () => {
   const actions = [
-    { action: "reject", label: "Reject", to_state: "rejected", requires_reason: true },
-    { action: "send_for_review", label: "Send For Review", to_state: "sent_for_review", requires_reason: false },
+    { action: "reject", label: "Reject", to_state: "rejection_pending", requires_reason: true, needs_head_approval: true },
+    { action: "send_for_review", label: "Send For Review", to_state: "sent_for_review", requires_reason: false, needs_head_approval: false },
   ];
 
   it("requires a reason before confirming a reason-gated action", async () => {
@@ -44,10 +44,17 @@ describe("TransitionActions", () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ action: "reject", reason: "Out of scope", on_behalf_of: "Dean A" }));
   });
 
+  it("says when the action waits for the CSI Head", () => {
+    render(<TransitionActions actions={actions} onSubmit={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    expect(screen.getByText(/goes to the CSI Head for approval/)).toBeInTheDocument();
+  });
+
   it("blocks confirmation until extra fields are ready", () => {
     render(<TransitionActions actions={actions} onSubmit={vi.fn()} extraFields={() => <p>Pick a version</p>} canConfirm={() => false} />);
     fireEvent.click(screen.getByRole("button", { name: "Send For Review" }));
     expect(screen.getByText("Pick a version")).toBeInTheDocument();
+    expect(screen.queryByText(/goes to the CSI Head/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
   });
 

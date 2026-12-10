@@ -5,7 +5,7 @@ import { Link, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
 import type { AvailableAction, ChangeRequest, RolloutDetail, Sla } from "../api/types";
-import { useAuth } from "../auth/AuthContext";
+import { useAuth, useCan } from "../auth/AuthContext";
 import { ActivityPanel } from "../components/ActivityPanel";
 import { DocumentViewer } from "../components/DocumentViewer";
 import { StatusStepper } from "../components/StatusStepper";
@@ -28,6 +28,7 @@ const SLA_BAR: Record<Sla["status"], string> = {
 export function ChangeRequestDetailPage() {
   const { requestId = "" } = useParams();
   const { meta } = useAuth();
+  const can = useCan();
   const request = useApi(() => api.get<ChangeRequest>(`/change-requests/${requestId}/`), [requestId]);
   const rolloutId = request.data?.rollout;
   const rollout = useApi(() => (rolloutId ? api.get<RolloutDetail>(`/rollouts/${rolloutId}/`) : Promise.resolve(null)), [rolloutId]);
@@ -72,7 +73,9 @@ export function ChangeRequestDetailPage() {
     ) : null;
 
   const rejected = data.status === "rejected";
-  const steps = rejected ? ["open", "rejected"] : ["open", "sent_for_review", "resolved"];
+  const rejecting = rejected || data.status === "rejection_pending";
+  const headStep = can("view_internal") ? [rejecting ? "rejection_pending" : "pending_approval"] : [];
+  const steps = rejecting ? ["open", ...headStep, "rejected"] : ["open", ...headStep, "sent_for_review", "resolved"];
 
   return (
     <div className="space-y-6">
@@ -207,6 +210,10 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
 
 function nextStepText(request: ChangeRequest): string {
   switch (request.status) {
+    case "pending_approval":
+      return "The CSI Head is checking the attached version before it goes to the university. The SLA keeps running.";
+    case "rejection_pending":
+      return "The CSI Head is reviewing this rejection before the university is told. The SLA keeps running.";
     case "open":
       return "CSI is working on this. They upload a new version on the rollout and send it to the university for review.";
     case "sent_for_review":
@@ -214,6 +221,6 @@ function nextStepText(request: ChangeRequest): string {
     case "resolved":
       return "The university accepted the change.";
     case "rejected":
-      return "CSI rejected this request.";
+      return "CSI rejected this request with the CSI Head's approval.";
   }
 }

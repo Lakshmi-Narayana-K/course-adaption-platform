@@ -8,7 +8,10 @@ from adaptation.interactors import communications
 
 
 def test_role_table_is_the_v1_contract():
-    assert ROLE_PERMISSIONS[Role.CSI_COORDINATOR] == frozenset(Permission)
+    assert ROLE_PERMISSIONS[Role.CSI_HEAD] == frozenset(Permission)
+    assert ROLE_PERMISSIONS[Role.CSI_COORDINATOR] == (
+        frozenset(Permission) - {Permission.APPROVE_OUTGOING}
+    )
     assert ROLE_PERMISSIONS[Role.UNIVERSITY_USER] == {
         Permission.APPROVE_ROLLOUT, Permission.RAISE_REQUEST, Permission.REVIEW_REQUEST,
         Permission.COMMENT_EXTERNAL,
@@ -77,21 +80,17 @@ def test_available_actions_follow_the_permission_table(world):
     actions = {
         user.username: [a["action"] for a in world.client(user).get(
             f"/api/v1/rollouts/{rollout.pk}/").data["available_actions"]]
-        for user in (world.csi, world.univ_a)
+        for user in (world.csi, world.head, world.univ_a)
     }
-    assert actions == {"csi": ["start_review", "approve"], "univ_a": ["approve"]}
+    assert actions == {"csi": ["approve"], "head": ["approve"], "univ_a": ["approve"]}
 
 
-def test_university_comments_are_always_external(world):
+def test_universities_comment_but_cannot_log_interactions(world):
     rollout = world.share()
     univ = world.actor(world.univ_a)
     with pytest.raises(PermissionDeniedError):
-        communications.post_communication(univ, rollout=rollout, body="secret",
-                                          visibility="internal")
-    with pytest.raises(PermissionDeniedError):
         communications.post_communication(univ, rollout=rollout, body="call",
-                                          entry_type="interaction_log", channel="call",
-                                          visibility="external")
+                                          entry_type="interaction_log", channel="call")
     response = world.client(world.univ_a).post("/api/v1/communications/", {
         "rollout_id": str(rollout.pk), "body": "Looks good",
     }, format="json")
@@ -99,15 +98,15 @@ def test_university_comments_are_always_external(world):
     assert response.data["visibility"] == "external"
 
 
-def test_internal_notes_are_hidden_from_universities(world):
+def test_every_logged_interaction_is_shared_with_the_university(world):
     rollout = world.share()
     csi = world.actor(world.csi)
-    communications.post_communication(csi, rollout=rollout, body="internal note")
-    communications.post_communication(csi, rollout=rollout, body="hello",
-                                      visibility="external")
+    communications.post_communication(csi, rollout=rollout, body="hello")
+    communications.post_communication(csi, rollout=rollout, body="Call: dean agreed",
+                                      entry_type="interaction_log", channel="call")
     bodies = [entry["body"] for entry in world.client(world.univ_a).get(
         f"/api/v1/communications/?rollout={rollout.pk}").data]
-    assert bodies == ["hello"]
+    assert bodies == ["hello", "Call: dean agreed"]
     audit = world.client(world.univ_a).get(f"/api/v1/audit-logs/?rollout={rollout.pk}").data
     assert audit and all(entry["after_data"] == {} for entry in audit)
 

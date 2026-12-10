@@ -5,6 +5,7 @@ from adaptation.views.change_requests import api_wrapper as change_requests
 from adaptation.views.communications import api_wrapper as communications
 from adaptation.views.courses import api_wrapper as courses
 from adaptation.views.dashboards import api_wrapper as dashboards
+from adaptation.views.notifications import api_wrapper as notifications
 from adaptation.views.reference_data import api_wrapper as reference
 from adaptation.views.rollouts import api_wrapper as rollouts
 
@@ -40,4 +41,6 @@ urlpatterns = [
          communications.CommunicationAttachmentView.as_view(), name="communication-attachment"),
     path("audit-logs/", communications.AuditLogListView.as_view()),
     path("dashboard/", dashboards.DashboardView.as_view()),
+    path("notifications/", notifications.NotificationListView.as_view()),
+    path("notifications/read/", notifications.NotificationReadView.as_view()),
 ]

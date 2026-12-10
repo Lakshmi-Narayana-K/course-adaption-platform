@@ -1,4 +1,4 @@
-import { BookOpen, ClipboardList, Gauge, Layers, LogOut, Users } from "lucide-react";
+import { BookOpen, ClipboardList, Gauge, Inbox, Layers, LogOut, Users } from "lucide-react";
 import { motion } from "motion/react";
 import type { ComponentType } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
@@ -6,6 +6,7 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import type { Permission, Role } from "../api/types";
 import { useAuth, useCan, useCurrentUser } from "../auth/AuthContext";
 import { EASE_OUT } from "../lib/motion";
+import { NotificationBell } from "./NotificationBell";
 
 interface NavItem {
   to: string;
@@ -21,13 +22,16 @@ interface NavSection {
   items: NavItem[];
 }
 
-const sameForAll = (text: string): Record<Role, string> => ({ csi_coordinator: text, university_user: text, leadership: text });
+const sameForAll = (text: string): Record<Role, string> => ({ csi_coordinator: text, csi_head: text, university_user: text, leadership: text });
 
 /** Sidebar follows the work: a course document is uploaded, rolled out to a university, then adapted through change requests. */
 const NAV: NavSection[] = [
   {
     title: "Overview",
-    items: [{ to: "/dashboard", label: "Dashboard", icon: Gauge, permission: "view_dashboard", hint: sameForAll("Where everything stands") }],
+    items: [
+      { to: "/dashboard", label: "Dashboard", icon: Gauge, permission: "view_dashboard", hint: sameForAll("Where everything stands") },
+      { to: "/approvals", label: "Approvals", icon: Inbox, permission: "approve_outgoing", hint: sameForAll("Waiting for my approval") },
+    ],
   },
   {
     title: "Flow",
@@ -37,19 +41,19 @@ const NAV: NavSection[] = [
         to: "/courses",
         label: "Courses",
         icon: BookOpen,
-        hint: { csi_coordinator: "Upload the course document", university_user: "Courses shared with you", leadership: "NIAT course documents" },
+        hint: { csi_coordinator: "Upload the course document", csi_head: "Upload or share a course", university_user: "Courses shared with you", leadership: "NIAT course documents" },
       },
       {
         to: "/rollouts",
         label: "Rollouts",
         icon: Layers,
-        hint: { csi_coordinator: "Share with a university for approval", university_user: "Review and approve your course", leadership: "Each university's progress" },
+        hint: { csi_coordinator: "Share, then the CSI Head approves", csi_head: "Approve shares, mark Live", university_user: "Review and approve your course", leadership: "Each university's progress" },
       },
       {
         to: "/requests",
         label: "Change Requests",
         icon: ClipboardList,
-        hint: { csi_coordinator: "Update the document, send for review", university_user: "Ask for changes, review updates", leadership: "Requests and their SLAs" },
+        hint: { csi_coordinator: "Update the document, send for review", csi_head: "Approve what goes to universities", university_user: "Ask for changes, review updates", leadership: "Requests and their SLAs" },
       },
     ],
   },
@@ -73,9 +77,12 @@ export function Layout() {
   return (
     <div className="flex min-h-screen">
       <aside className="flex w-60 shrink-0 flex-col border-r border-gray-200 bg-white">
-        <div className="border-b border-gray-100 px-4 py-4">
-          <div className="text-sm font-semibold text-blue-700">Course Adaptation</div>
-          <div className="text-xs text-gray-500">{user.university?.name ?? user.program?.code ?? "Platform"}</div>
+        <div className="flex items-start justify-between gap-2 border-b border-gray-100 px-4 py-4">
+          <div>
+            <div className="text-sm font-semibold text-blue-700">Course Adaptation</div>
+            <div className="text-xs text-gray-500">{user.university?.name ?? user.program?.code ?? "Platform"}</div>
+          </div>
+          <NotificationBell />
         </div>
         <nav className="flex-1 space-y-4 p-2">
           {sections.map((navSection) => (

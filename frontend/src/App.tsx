@@ -5,6 +5,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./auth/AuthContext";
 import { Layout } from "./components/Layout";
 import { Spinner } from "./components/ui";
+import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { ChangeRequestDetailPage } from "./pages/ChangeRequestDetailPage";
 import { ChangeRequestsPage } from "./pages/ChangeRequestsPage";
 import { ContactsPage } from "./pages/ContactsPage";
@@ -22,6 +23,7 @@ export function App() {
   if (loading) return <Spinner label="Loading session…" />;
   const canViewDashboard = Boolean(user?.permissions.includes("view_dashboard"));
   const canViewInternal = Boolean(user?.permissions.includes("view_internal"));
+  const canApprove = Boolean(user?.permissions.includes("approve_outgoing"));
 
   return (
     <MotionConfig reducedMotion="user">
@@ -40,6 +42,7 @@ export function App() {
                 }
               />
             )}
+            {canApprove && <Route path="/approvals" element={<ApprovalsPage />} />}
             <Route path="/rollouts" element={<RolloutsPage />} />
             <Route path="/rollouts/:rolloutId" element={<RolloutDetailPage />} />
             <Route path="/requests" element={<ChangeRequestsPage />} />

@@ -76,14 +76,15 @@ def test_a_new_request_or_version_reopens_an_approved_rollout(world):
                                    event_type="status_changed:reopened").count() == 2
 
 
-def test_only_csi_marks_a_rollout_live_and_live_is_frozen(world):
+def test_only_the_csi_head_marks_a_rollout_live_and_live_is_frozen(world):
     rollout = _rollout_move(world, world.univ_a, world.share(), "approve")
-    with pytest.raises(PermissionDeniedError):
-        _rollout_move(world, world.univ_a, rollout, "go_live")
-    rollout = _rollout_move(world, world.csi, rollout, "go_live")
+    for user in (world.univ_a, world.csi):
+        with pytest.raises(PermissionDeniedError):
+            _rollout_move(world, user, rollout, "go_live")
+    rollout = _rollout_move(world, world.head, rollout, "go_live")
     assert rollout.status == RolloutStatus.LIVE
     assert rollout.live_at is not None
-    with pytest.raises(DomainError, match="can no longer change"):
+    with pytest.raises(DomainError, match="can't be changed now"):
         world.change_request(rollout, user=world.univ_a)
     with pytest.raises(DomainError, match="live"):
         world.version(rollout)
@@ -143,8 +144,10 @@ def test_reject_needs_a_reason_and_is_csi_only(world):
     with pytest.raises(DomainError, match="reason is required"):
         _cr_move(world, world.csi, change_request, "reject")
     change_request = _cr_move(world, world.csi, change_request, "reject", reason="Out of scope")
-    assert change_request.status == ChangeRequestStatus.REJECTED
+    assert change_request.status == ChangeRequestStatus.REJECTION_PENDING
     assert change_request.resolution_reason == "Out of scope"
+    change_request = _cr_move(world, world.head, change_request, "approve_rejection")
+    assert change_request.status == ChangeRequestStatus.REJECTED
 
 
 def test_university_cannot_work_requests_or_upload_versions(world):

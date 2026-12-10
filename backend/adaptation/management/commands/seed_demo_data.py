@@ -10,16 +10,18 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
+from django.db.models import Q
 from django.utils import timezone
 
 from adaptation.constants.enums import (
+    AWAITING_HEAD_REQUEST_STATUSES,
+    UNRELEASED_ROLLOUT_STATUSES,
     CommunicationChannel,
     CommunicationEntryType,
     ContactDesignation,
     Priority,
     RequestType,
     Role,
-    Visibility,
 )
 from adaptation.domain.access_policy import build_actor
 from adaptation.interactors import change_requests as crs
@@ -29,6 +31,7 @@ from adaptation.interactors.communications import post_communication
 from adaptation.management.demo_documents import build_course_document
 from adaptation.models import (
     ChangeRequest,
+    Notification,
     Program,
     Term,
     University,
@@ -73,6 +76,10 @@ class Command(BaseCommand):
         self._seed_users()
         self._seed_courses()
         self._seed_rollouts()
+        Notification.objects.exclude(
+            Q(rollout__status__in=UNRELEASED_ROLLOUT_STATUSES)
+            | Q(change_request__status__in=AWAITING_HEAD_REQUEST_STATUSES)
+        ).update(read_at=self.now)
         self.stdout.write(self.style.SUCCESS(
             f"Seeded demo data. Log in as any demo_* user with password '{DEMO_PASSWORD}'."
         ))
@@ -128,6 +135,7 @@ class Command(BaseCommand):
     def _seed_users(self):
         self.csi = self._user("demo_csi", "Priya", "Sharma", Role.CSI_COORDINATOR)
         self.csi2 = self._user("demo_csi2", "Karthik", "Rao", Role.CSI_COORDINATOR)
+        self.head = self._user("demo_csi_head", "Anitha", "Reddy", Role.CSI_HEAD)
         self._user("demo_leadership", "Rahul", "Attuluri", Role.LEADERSHIP)
         self.univ = {}
         for code in ("AUR", "MRU", "SVU"):
@@ -146,6 +154,7 @@ class Command(BaseCommand):
             self.universities[code].refresh_from_db()
         self.csi_actor = build_actor(self.csi)
         self.csi2_actor = build_actor(self.csi2)
+        self.head_actor = build_actor(self.head)
 
     def _document(self, course, version_name, audience, changes, extra_modules):
         content = build_course_document(
@@ -186,11 +195,14 @@ class Command(BaseCommand):
     # Helpers
     # ------------------------------------------------------------------ #
 
-    def _share(self, university, course, *, term=None, actor=None):
-        return rollout_ops.share_course(
+    def _share(self, university, course, *, term=None, actor=None, pending=False):
+        rollout = rollout_ops.share_course(
             actor or self.csi_actor, course=self.courses[course], term=term or self.term,
             universities=[self.universities[university]],
         )[0]
+        if pending:
+            return rollout
+        return rollout_ops.transition_rollout(self.head_actor, rollout, action="approve_share")
 
     def _request(self, rollout, actor, request_type, description, **extra):
         return crs.create_change_request(actor, rollout=rollout, request_type=request_type,
@@ -210,10 +222,13 @@ class Command(BaseCommand):
         return course_ops.upload_rollout_version(self.csi_actor, rollout, notes=notes,
                                                  artifact_file=document)
 
-    def _send(self, change_request, version):
-        return crs.transition_change_request(self.csi_actor, change_request,
-                                             action="send_for_review",
-                                             resolved_in_version=version)
+    def _send(self, change_request, version, *, pending=False):
+        change_request = crs.transition_change_request(self.csi_actor, change_request,
+                                                       action="send_for_review",
+                                                       resolved_in_version=version)
+        if pending:
+            return change_request
+        return self._act(change_request, self.head_actor, "approve_send")
 
     def _act(self, change_request, actor, action, reason=""):
         return crs.transition_change_request(actor, change_request, action=action,
@@ -263,11 +278,12 @@ class Command(BaseCommand):
         rejected = self._request(aur_dsa, aur, RequestType.SYLLABUS_DELETION,
                                  "Drop the Graphs module entirely.",
                                  target_module_or_topic="Graphs")
-        self._act(rejected, self.csi_actor, "reject",
-                  reason="Graphs is a program-wide prerequisite for DSA202.")
-        post_communication(self.csi_actor, change_request=sent, visibility=Visibility.EXTERNAL,
+        rejected = self._act(rejected, self.csi_actor, "reject",
+                             reason="Graphs is a program-wide prerequisite for DSA202.")
+        self._act(rejected, self.head_actor, "approve_rejection")
+        post_communication(self.csi_actor, change_request=sent,
                            body="v1 with the renamed module is ready for your review.")
-        post_communication(aur, change_request=sent, visibility=Visibility.EXTERNAL,
+        post_communication(aur, change_request=sent,
                            body="Thanks, our academic committee will review this week.")
         post_communication(self.csi_actor, change_request=logged,
                            body="Checking whether this fits in the existing Graphs slot.")
@@ -285,6 +301,19 @@ class Command(BaseCommand):
         self._age(sent, created_days_ago=3)
         self._age(rejected, created_days_ago=12, finished_days_ago=11)
 
+        # Waiting for the CSI Head
+        pending_send = self._request(aur_dsa, aur, RequestType.SYLLABUS_EDIT,
+                                     "Use C++ instead of Python for all code examples.",
+                                     target_module_or_topic="Sorting")
+        pending_send = self._send(pending_send,
+                                  self._version(aur_dsa, "Switched code examples to C++."),
+                                  pending=True)
+        self._age(pending_send, created_days_ago=1, due_in_hours=30)
+        self._share("MRU", "DB201", pending=True)
+        sent_back = self._share("SVU", "DB201", actor=self.csi2_actor, pending=True)
+        rollout_ops.transition_rollout(self.head_actor, sent_back, action="send_back_share",
+                                       note="SVU's DB lab is not ready this term; share next term.")
+
         aur_db = self._share("AUR", "DB201")
         self._request(aur_db, self.csi_actor, RequestType.HOURS_CHANGE,
                       "Only 40 hours are allotted; the base course needs 48.",
@@ -299,6 +328,11 @@ class Command(BaseCommand):
         reworked = self._act(reworked, mru, "request_changes",
                              reason="Please add server components to the Next.js module.")
         self._age(reworked, created_days_ago=5, due_in_hours=20)
+        dropped = self._request(mru_web, mru, RequestType.SYLLABUS_DELETION,
+                                "Remove the CSS layout module.", target_module_or_topic="CSS")
+        dropped = self._act(dropped, self.csi_actor, "reject",
+                            reason="CSS layout is required for the React module that follows.")
+        self._age(dropped, created_days_ago=1, due_in_hours=36)
 
         cdu_dsa = self._share("CDU", "DSA201", actor=self.csi2_actor)
         cdu_request = self._request(cdu_dsa, self.csi2_actor, RequestType.SYLLABUS_EDIT,
@@ -341,7 +375,7 @@ class Command(BaseCommand):
         # LIVE
         svu_py = self._share("SVU", "PY101", actor=self.csi2_actor)
         rollout_ops.transition_rollout(svu, svu_py, action="approve")
-        rollout_ops.transition_rollout(self.csi2_actor, svu_py, action="go_live")
+        rollout_ops.transition_rollout(self.head_actor, svu_py, action="go_live")
 
         svu_dsa = self._share("SVU", "DSA201", actor=self.csi2_actor)
         scope = self._request(svu_dsa, svu, RequestType.CLARIFICATION,
@@ -350,7 +384,7 @@ class Command(BaseCommand):
         self._act(scope, svu, "accept")
         self._age(scope, created_days_ago=17, finished_days_ago=16)
         rollout_ops.transition_rollout(svu, svu_dsa, action="approve")
-        rollout_ops.transition_rollout(self.csi2_actor, svu_dsa, action="go_live")
+        rollout_ops.transition_rollout(self.head_actor, svu_dsa, action="go_live")
 
         for weeks_ago, topic in ((9, "Trees"), (6, "Sorting"), (4, "Hashing")):
             extra = self._request(mru_web, mru, RequestType.CLARIFICATION,

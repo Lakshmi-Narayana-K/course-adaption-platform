@@ -144,13 +144,14 @@ def test_document_is_served_inline_only_within_scope(world):
         f"/api/v1/versions/{world.base.pk}/document/").status_code == 404
 
 
-def test_communication_attachments_respect_visibility(world):
+def test_communication_attachments_are_scoped_to_the_university(world):
     rollout = world.share(world.uni_a)
     client = world.client(world.csi)
-    internal = client.post("/api/v1/communications/", {
-        "rollout_id": str(rollout.pk), "body": "Minutes", "visibility": "internal",
+    entry = client.post("/api/v1/communications/", {
+        "rollout_id": str(rollout.pk), "body": "Minutes",
         "attachment_file": SimpleUploadedFile("minutes.txt", b"notes"),
     }, format="multipart").data
-    assert internal["attachment_file_url"] == f"/api/v1/communications/{internal['id']}/attachment/"
-    assert client.get(internal["attachment_file_url"]).status_code == 200
-    assert world.client(world.univ_a).get(internal["attachment_file_url"]).status_code == 404
+    assert entry["attachment_file_url"] == f"/api/v1/communications/{entry['id']}/attachment/"
+    assert client.get(entry["attachment_file_url"]).status_code == 200
+    assert world.client(world.univ_a).get(entry["attachment_file_url"]).status_code == 200
+    assert world.client(world.univ_b).get(entry["attachment_file_url"]).status_code == 404

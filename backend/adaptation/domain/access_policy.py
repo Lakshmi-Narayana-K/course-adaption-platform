@@ -7,7 +7,7 @@ Every API request is resolved to an ``Actor``. What a role may do comes from
 from dataclasses import dataclass
 from uuid import UUID
 
-from adaptation.constants.enums import CommunicationEntryType, Role, Visibility
+from adaptation.constants.enums import CommunicationEntryType, Role
 from adaptation.constants.permissions import ROLE_PERMISSIONS, Permission, has_permission
 from adaptation.exceptions import PermissionDeniedError
 
@@ -67,8 +67,8 @@ def ensure_on_behalf_of_allowed(actor: Actor, on_behalf_of: str) -> None:
         require(actor, Permission.ACT_ON_BEHALF)
 
 
-def ensure_can_post_communication(actor: Actor, *, visibility: str, entry_type: str) -> None:
-    if visibility == Visibility.EXTERNAL and entry_type == CommunicationEntryType.COMMENT:
+def ensure_can_post_communication(actor: Actor, *, entry_type: str) -> None:
+    if entry_type == CommunicationEntryType.COMMENT:
         require(actor, Permission.COMMENT_EXTERNAL)
     else:
         require(actor, Permission.COMMENT_INTERNAL)

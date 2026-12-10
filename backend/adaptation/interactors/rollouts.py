@@ -51,36 +51,47 @@ def share_course(
         raise DomainError("Select at least one university.")
 
     now = timezone.now()
+    approved = actor.can(Permission.APPROVE_OUTGOING)
+    status = RolloutStatus.SHARED if approved else RolloutStatus.PENDING_APPROVAL
     created: list[CourseRollout] = []
     for university in universities:
         if university.program_id != course.program_id:
             raise DomainError(f"{university.code} belongs to a different program.")
-        if CourseRollout.objects.filter(university=university, course=course, term=term).exists():
-            raise DomainError(
-                f"{course.code} is already shared with {university.code} for {term.code}."
-            )
-        rollout = CourseRollout.objects.create(
-            university=university,
-            course=course,
-            term=term,
-            coordinator=coordinator or university.default_coordinator or actor.user,
-            base_version=base_version,
-            current_version=base_version,
-            status=RolloutStatus.SHARED,
-            status_changed_at=now,
-            shared_by=actor.user,
-            shared_at=now,
-        )
+        rollout = _resubmittable_rollout(course=course, term=term, university=university)
+        from_status = rollout.status if rollout else ""
+        if rollout is None:
+            rollout = CourseRollout(university=university, course=course, term=term,
+                                    current_version=base_version)
+        elif not rollout.versions.exists():
+            rollout.current_version = base_version
+        rollout.coordinator = coordinator or university.default_coordinator or actor.user
+        rollout.base_version = base_version
+        rollout.status = status
+        rollout.status_changed_at = now
+        rollout.shared_by = actor.user
+        rollout.shared_at = now
+        rollout.save()
         record_audit(
             entity_type=AuditEntityType.ROLLOUT,
             actor_user=actor.user,
-            event_type="shared",
+            event_type="shared" if approved else "share_requested",
             rollout=rollout,
-            to_status=RolloutStatus.SHARED,
+            from_status=from_status,
+            to_status=status,
             after={"version": base_version.label, "term": term.code},
         )
         created.append(rollout)
     return created
+
+
+def _resubmittable_rollout(*, course: Course, term: Term,
+                           university: University) -> CourseRollout | None:
+    """A share the CSI Head sent back may be submitted again; any other existing one blocks."""
+    existing = CourseRollout.objects.filter(university=university, course=course,
+                                            term=term).first()
+    if existing is None or existing.status == RolloutStatus.SENT_BACK:
+        return existing
+    raise DomainError(f"{course.code} is already shared with {university.code} for {term.code}.")
 
 
 def _move(rollout: CourseRollout, *, to_status: str, actor_user, event_type: str,
@@ -122,6 +133,9 @@ def transition_rollout(
         entity=rollout, action=action, role=actor.role, reason=note, guards=ROLLOUT_GUARDS
     )
     now = timezone.now()
+    to_status = rollout_state_machine.target(transition, actor.role)
+    if to_status == RolloutStatus.SHARED:
+        rollout.shared_at = now
     if action == "approve":
         rollout.approved_by = actor.user
         rollout.approved_at = now
@@ -129,7 +143,7 @@ def transition_rollout(
         rollout.approval_on_behalf_of = on_behalf_of
     if action == "go_live":
         rollout.live_at = now
-    return _move(rollout, to_status=transition.to_state, actor_user=actor.user,
+    return _move(rollout, to_status=to_status, actor_user=actor.user,
                  event_type=f"status_changed:{action}", on_behalf_of=on_behalf_of,
                  extra_after={"note": note} if note else None)
 
@@ -141,7 +155,7 @@ def reopen_for_review(rollout: CourseRollout, actor_user, *, cause: str) -> Cour
         return rollout
     if rollout.status not in ROLLOUT_REOPENABLE_STATUSES:
         raise DomainError(
-            f"This rollout is '{rollout.get_status_display()}' and can no longer change.",
+            f"This rollout is '{rollout.get_status_display()}', so it can't be changed now.",
             code="rollout_live",
         )
     rollout.approved_by = None

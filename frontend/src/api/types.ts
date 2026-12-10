@@ -1,8 +1,9 @@
-export type Role = "csi_coordinator" | "university_user" | "leadership";
+export type Role = "csi_coordinator" | "csi_head" | "university_user" | "leadership";
 
 export type Permission =
   | "manage_courses"
   | "manage_rollouts"
+  | "approve_outgoing"
   | "approve_rollout"
   | "raise_request"
   | "work_request"
@@ -14,8 +15,8 @@ export type Permission =
   | "view_dashboard"
   | "view_internal";
 
-export type RolloutStatus = "shared" | "in_review" | "approved" | "live";
-export type ChangeRequestStatus = "open" | "sent_for_review" | "resolved" | "rejected";
+export type RolloutStatus = "pending_approval" | "sent_back" | "shared" | "in_review" | "approved" | "live";
+export type ChangeRequestStatus = "open" | "pending_approval" | "sent_for_review" | "resolved" | "rejection_pending" | "rejected";
 export type SlaStatus = "on_track" | "at_risk" | "breached" | "paused" | "met";
 
 export interface Choice {
@@ -132,6 +133,8 @@ export interface AvailableAction {
   label: string;
   to_state: string;
   requires_reason: boolean;
+  /** True when a coordinator's action waits for the CSI Head before the university sees it. */
+  needs_head_approval: boolean;
 }
 
 export interface Rollout {
@@ -210,7 +213,6 @@ export interface Communication {
   rollout: string;
   entry_type: "comment" | "interaction_log";
   channel: string;
-  visibility: "internal" | "external";
   author: UserBrief;
   on_behalf_of: string;
   participants_text: string;
@@ -277,4 +279,19 @@ export interface Dashboard {
   open_by_university: { university_code: string; total: number; by_status: Partial<Record<ChangeRequestStatus, number>> }[];
   weekly_trend: { week_start: string; created: number; resolved: number; breached: number; compliance_pct: number | null }[];
   heatmap: Heatmap;
+}
+
+export interface Notification {
+  id: string;
+  title: string;
+  actor: UserBrief;
+  rollout: string | null;
+  change_request: string | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface Inbox {
+  unread_count: number;
+  results: Notification[];
 }

@@ -3,6 +3,11 @@
 from django.urls import reverse
 from rest_framework import serializers
 
+from adaptation.constants.enums import (
+    AWAITING_HEAD_REQUEST_STATUSES,
+    UNRELEASED_ROLLOUT_STATUSES,
+    ChangeRequestStatus,
+)
 from adaptation.domain.access_policy import can_view_internal
 from adaptation.domain.state_machine import change_request_state_machine, rollout_state_machine
 from adaptation.interactors.common import sla_snapshot
@@ -18,6 +23,18 @@ from adaptation.models import (
     University,
     UniversityContact,
 )
+
+HEAD_APPROVAL_EVENTS_AS_SEEN_BY_UNIVERSITY = {
+    "status_changed:approve_share": "shared",
+    "status_changed:resubmit_share": "shared",
+    "status_changed:approve_send": "status_changed:send_for_review",
+    "status_changed:approve_rejection": "status_changed:reject",
+}
+
+
+def _is_university(context) -> bool:
+    actor = context.get("actor")
+    return actor is not None and actor.is_university_scoped
 
 
 def user_brief(user) -> dict | None:
@@ -36,15 +53,17 @@ def user_brief(user) -> dict | None:
 def _available_actions(machine, status: str, actor) -> list[dict]:
     if actor is None:
         return []
-    return [
-        {
+    actions = []
+    for transition in machine.available(status, actor.role):
+        target = machine.target(transition, actor.role)
+        actions.append({
             "action": transition.action,
             "label": transition.label,
-            "to_state": transition.to_state,
+            "to_state": target,
             "requires_reason": transition.requires_reason,
-        }
-        for transition in machine.available(status, actor.role)
-    ]
+            "needs_head_approval": transition.approved_state not in (None, target),
+        })
+    return actions
 
 
 def version_brief(version: CourseVersion | None, university_code: str | None = None) -> dict | None:
@@ -272,6 +291,14 @@ class ChangeRequestSerializer(serializers.ModelSerializer):
         return _available_actions(change_request_state_machine, obj.status,
                                   self.context.get("actor"))
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if _is_university(self.context) and instance.status in AWAITING_HEAD_REQUEST_STATUSES:
+            data.update(status=ChangeRequestStatus.OPEN,
+                        status_display=ChangeRequestStatus.OPEN.label,
+                        resolution_reason="", resolved_in_version=None)
+        return data
+
 
 class CommunicationSerializer(serializers.ModelSerializer):
     author = serializers.SerializerMethodField()
@@ -303,8 +330,8 @@ class AuditLogSerializer(serializers.Serializer):
     change_request = serializers.UUIDField(source="change_request_id")
     actor = serializers.SerializerMethodField()
     on_behalf_of = serializers.CharField()
-    event_type = serializers.CharField()
-    from_status = serializers.CharField()
+    event_type = serializers.SerializerMethodField()
+    from_status = serializers.SerializerMethodField()
     to_status = serializers.CharField()
     before_data = serializers.SerializerMethodField()
     after_data = serializers.SerializerMethodField()
@@ -318,11 +345,36 @@ class AuditLogSerializer(serializers.Serializer):
         actor = self.context.get("actor")
         return actor is not None and not can_view_internal(actor)
 
+    def get_event_type(self, obj):
+        if self._hides_internal():
+            return HEAD_APPROVAL_EVENTS_AS_SEEN_BY_UNIVERSITY.get(obj.event_type, obj.event_type)
+        return obj.event_type
+
+    def get_from_status(self, obj):
+        if self._hides_internal() and obj.from_status in AWAITING_HEAD_REQUEST_STATUSES:
+            return ChangeRequestStatus.OPEN
+        if self._hides_internal() and obj.from_status in UNRELEASED_ROLLOUT_STATUSES:
+            return ""
+        return obj.from_status
+
     def get_before_data(self, obj):
         return {} if self._hides_internal() else obj.before_data
 
     def get_after_data(self, obj):
         return {} if self._hides_internal() else obj.after_data
+
+
+class NotificationSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    title = serializers.CharField()
+    actor = serializers.SerializerMethodField()
+    rollout = serializers.UUIDField(source="rollout_id")
+    change_request = serializers.UUIDField(source="change_request_id")
+    read_at = serializers.DateTimeField()
+    created_at = serializers.DateTimeField()
+
+    def get_actor(self, obj):
+        return user_brief(obj.audit_log.actor)
 
 
 class AuthUserSerializer(serializers.Serializer):

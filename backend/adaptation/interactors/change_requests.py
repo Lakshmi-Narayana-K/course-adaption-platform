@@ -9,7 +9,6 @@ from adaptation.constants.enums import (
     AuditEntityType,
     ChangeRequestStatus,
     Priority,
-    Visibility,
 )
 from adaptation.constants.permissions import Permission
 from adaptation.domain import access_policy as policy
@@ -149,22 +148,24 @@ def transition_change_request(
         reason=reason,
         guards=CHANGE_REQUEST_GUARDS,
     )
+    to_status = change_request_state_machine.target(transition, actor.role)
     now = timezone.now()
     from_status = change_request.status
     duration = seconds_since(change_request.status_changed_at)
     change_request.sla_paused_total_sec, change_request.sla_paused_at = apply_pause_bookkeeping(
         old_status=from_status,
-        new_status=transition.to_state,
+        new_status=to_status,
         paused_total_sec=change_request.sla_paused_total_sec,
         paused_at=change_request.sla_paused_at,
         now=now,
     )
-    change_request.status = transition.to_state
+    change_request.status = to_status
     change_request.status_changed_at = now
-    if transition.to_state in TERMINAL_REQUEST_STATUSES:
+    if action in ("reject", "accept"):
         change_request.resolution_reason = reason
-    if action == "request_changes":
+    if action in ("request_changes", "send_back"):
         change_request.resolved_in_version = None
+        change_request.resolution_reason = ""
     change_request.save()
 
     after = {"status": change_request.status}
@@ -186,6 +187,6 @@ def transition_change_request(
         duration_in_previous_status_sec=duration,
     )
     if action == "request_changes":
-        post_communication(actor, change_request=change_request, visibility=Visibility.EXTERNAL,
+        post_communication(actor, change_request=change_request,
                            body=f"{CHANGES_REQUESTED_PREFIX}{reason}", on_behalf_of=on_behalf_of)
     return change_request

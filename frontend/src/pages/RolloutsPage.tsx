@@ -12,6 +12,7 @@ import { EASE_OUT, staggerIn } from "../lib/motion";
 import { useApi } from "../lib/useApi";
 
 const STATUS_TABS = ["", "shared", "in_review", "approved", "live"];
+const CSI_STATUS_TABS = ["", "pending_approval", "sent_back", ...STATUS_TABS.slice(1)];
 
 export function RolloutsPage() {
   const { meta } = useAuth();
@@ -32,11 +33,11 @@ export function RolloutsPage() {
 
   return (
     <div>
-      <PageHeader title="Rollouts" subtitle="Each course shared with a university for a term: Shared → In Review → Approved → Live." />
+      <PageHeader title="Rollouts" subtitle="Each course shared with a university for a term: CSI Head approves → Shared → In Review → Approved → Live." />
       <Card>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex rounded-md border border-gray-200 bg-white p-0.5" role="tablist" aria-label="Rollout status">
-            {STATUS_TABS.map((value) => (
+            {(can("view_internal") ? CSI_STATUS_TABS : STATUS_TABS).map((value) => (
               <button
                 key={value || "all"}
                 type="button"

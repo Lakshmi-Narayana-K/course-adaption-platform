@@ -24,7 +24,6 @@ def post_communication(
     change_request: ChangeRequest | None = None,
     entry_type: str = CommunicationEntryType.COMMENT,
     channel: str = CommunicationChannel.PLATFORM,
-    visibility: str = Visibility.INTERNAL,
     occurred_at=None,
     participants_text: str = "",
     contacts: list[UniversityContact] | None = None,
@@ -40,7 +39,7 @@ def post_communication(
         raise DomainError("Message body cannot be empty.", code="body_required")
 
     policy.ensure_university_access(actor, rollout.university_id)
-    policy.ensure_can_post_communication(actor, visibility=visibility, entry_type=entry_type)
+    policy.ensure_can_post_communication(actor, entry_type=entry_type)
     policy.ensure_on_behalf_of_allowed(actor, on_behalf_of)
 
     contacts = contacts or []
@@ -56,7 +55,7 @@ def post_communication(
         rollout=rollout,
         entry_type=entry_type,
         channel=channel,
-        visibility=visibility,
+        visibility=Visibility.EXTERNAL,
         author=actor.user,
         on_behalf_of=on_behalf_of,
         participants_text=participants_text,
@@ -78,6 +77,6 @@ def post_communication(
         rollout=rollout,
         change_request=change_request,
         on_behalf_of=on_behalf_of,
-        after={"entry_id": str(entry.pk), "channel": channel, "visibility": visibility},
+        after={"entry_id": str(entry.pk), "channel": channel},
     )
     return entry

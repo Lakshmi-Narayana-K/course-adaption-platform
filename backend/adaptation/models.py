@@ -416,3 +416,42 @@ class AuditLog(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ImmutableRecordError("Audit logs are append-only and cannot be deleted.")
+
+
+# --------------------------------------------------------------------------- #
+# Notifications
+# --------------------------------------------------------------------------- #
+
+
+class Notification(models.Model):
+    """In-app inbox entry, created from audit events for the people who need to act or know."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications"
+    )
+    audit_log = models.ForeignKey(
+        AuditLog, on_delete=models.PROTECT, related_name="notifications"
+    )
+    title = models.CharField(max_length=255)
+    rollout = models.ForeignKey(
+        CourseRollout, on_delete=models.CASCADE, null=True, blank=True,
+        related_name="notifications",
+    )
+    change_request = models.ForeignKey(
+        ChangeRequest, on_delete=models.CASCADE, null=True, blank=True,
+        related_name="notifications",
+    )
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["recipient", "read_at"])]
+        constraints = [
+            models.UniqueConstraint(fields=["recipient", "audit_log"],
+                                    name="uniq_notification_per_event")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.recipient} · {self.title}"

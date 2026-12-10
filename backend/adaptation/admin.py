@@ -7,6 +7,7 @@ from adaptation.models import (
     Course,
     CourseRollout,
     CourseVersion,
+    Notification,
     Program,
     Term,
     University,
@@ -119,3 +120,10 @@ class AuditLogAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request) -> bool:
         return False
+
+
+@admin.register(Notification)
+class NotificationAdmin(admin.ModelAdmin):
+    list_display = ("created_at", "recipient", "title", "read_at")
+    list_filter = ("read_at",)
+    raw_id_fields = ("recipient", "audit_log", "rollout", "change_request")

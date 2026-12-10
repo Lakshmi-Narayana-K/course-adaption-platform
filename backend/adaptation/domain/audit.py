@@ -3,6 +3,7 @@ import json
 from django.core.serializers.json import DjangoJSONEncoder
 from django.forms.models import model_to_dict
 
+from adaptation.domain.notifications import notify_for
 from adaptation.models import AuditLog
 
 
@@ -36,7 +37,7 @@ def record_audit(
     after: dict | None = None,
     duration_in_previous_status_sec: int | None = None,
 ) -> AuditLog:
-    return AuditLog.objects.create(
+    log = AuditLog.objects.create(
         entity_type=entity_type,
         rollout=rollout,
         change_request=change_request,
@@ -49,3 +50,5 @@ def record_audit(
         after_data=to_json_safe(after),
         duration_in_previous_status_sec=duration_in_previous_status_sec,
     )
+    notify_for(log)
+    return log

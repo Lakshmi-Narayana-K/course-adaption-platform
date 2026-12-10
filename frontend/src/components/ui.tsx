@@ -92,6 +92,9 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
 }
 
 const STATUS_TONES: Record<string, string> = {
+  pending_approval: "bg-violet-50 text-violet-800 ring-violet-600/30",
+  rejection_pending: "bg-violet-50 text-violet-800 ring-violet-600/30",
+  sent_back: "bg-orange-50 text-orange-800 ring-orange-600/30",
   shared: "bg-gray-50 text-gray-700 ring-gray-500/30",
   in_review: "bg-amber-50 text-amber-800 ring-amber-600/30",
   approved: "bg-blue-50 text-blue-800 ring-blue-600/30",

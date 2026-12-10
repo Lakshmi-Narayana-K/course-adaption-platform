@@ -19,6 +19,7 @@ import { EASE_OUT, staggerIn } from "../lib/motion";
 import { useApi } from "../lib/useApi";
 
 const ROLLOUT_STEPS = ["shared", "in_review", "approved", "live"];
+const CSI_ROLLOUT_STEPS = ["pending_approval", ...ROLLOUT_STEPS];
 
 export function RolloutDetailPage() {
   const { rolloutId = "" } = useParams();
@@ -36,6 +37,9 @@ export function RolloutDetailPage() {
   if (rollout.error || !rollout.data) return <ErrorBanner message={rollout.error ?? "Rollout not found."} />;
   const data = rollout.data;
   const live = data.status === "live";
+  const sentBack = data.status === "sent_back";
+  const released = !sentBack && data.status !== "pending_approval";
+  const steps = can("view_internal") ? CSI_ROLLOUT_STEPS : ROLLOUT_STEPS;
 
   const refresh = async () => {
     await Promise.all([rollout.reload(), requests.reload()]);
@@ -62,7 +66,7 @@ export function RolloutDetailPage() {
         subtitle={`${data.term.name} · Coordinator: ${data.coordinator?.full_name ?? "—"}`}
         actions={
           <>
-            {can("raise_request") && !live && (
+            {can("raise_request") && released && !live && (
               <Button variant="secondary" onClick={() => setRaising(true)}>
                 <Plus className="h-4 w-4" /> Raise request
               </Button>
@@ -73,7 +77,12 @@ export function RolloutDetailPage() {
       />
 
       <Card>
-        <StatusStepper steps={ROLLOUT_STEPS.map((value) => ({ value, label: labelFor(meta, "RolloutStatus", value) }))} current={data.status} complete={live} />
+        <StatusStepper
+          steps={steps.map((value) => ({ value, label: labelFor(meta, "RolloutStatus", value) }))}
+          current={sentBack ? "pending_approval" : data.status}
+          complete={live}
+          failed={sentBack}
+        />
         <AnimatePresence mode="wait">
           <motion.div
             key={`${data.status}-${data.open_request_count}`}
@@ -204,6 +213,10 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
 function nextStepText(rollout: RolloutDetail): string {
   const open = rollout.open_request_count;
   switch (rollout.status) {
+    case "pending_approval":
+      return "Waiting for the CSI Head to approve sharing. The university can't see this course yet.";
+    case "sent_back":
+      return "The CSI Head sent this back (reason in Activity below). Fix it, then resubmit for approval.";
     case "shared":
       return "Shared with the university. They can approve it as-is or raise change requests.";
     case "in_review":
@@ -211,7 +224,7 @@ function nextStepText(rollout: RolloutDetail): string {
         ? `${open} open change request${open > 1 ? "s" : ""}. Resolve or reject ${open > 1 ? "them" : "it"} before the university can approve.`
         : "No open requests. The university can approve the current version.";
     case "approved":
-      return "Approved. CSI can mark it Live. A new request or version will send it back to In Review.";
+      return "Approved by the university. The CSI Head marks it Live. A new request or version sends it back to In Review.";
     case "live":
       return "Live. The course document and requests are frozen for this term.";
   }
