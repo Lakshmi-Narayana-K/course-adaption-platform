@@ -1,12 +1,13 @@
 import { Pencil, Send, Upload } from "lucide-react";
 import { motion } from "motion/react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { Course, CourseVersion, Rollout, Term, University, UserBrief } from "../api/types";
+import type { Course, CourseVersion, Rollout, Term, University } from "../api/types";
 import { useCan } from "../auth/AuthContext";
 import { DocumentViewer } from "../components/DocumentViewer";
+import { UniversityPicker } from "../components/UniversityPicker";
 import { VersionBadge, VersionTimeline } from "../components/VersionTimeline";
 import { VersionUploadModal } from "../components/VersionUploadModal";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Field, Modal, PageHeader, Select, Spinner, StatusPill, Table, Td } from "../components/ui";
@@ -119,18 +120,18 @@ export function CourseDetailPage() {
 function ShareModal({ course, existing, onClose, onShared }: { course: Course; existing: Rollout[]; onClose: () => void; onShared: () => void }) {
   const universities = useApi(() => api.get<University[]>("/universities/"), []);
   const terms = useApi(() => api.get<Term[]>("/terms/"), []);
-  const coordinators = useApi(() => api.get<UserBrief[]>("/users/"), []);
   const [termId, setTermId] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
-  const [coordinatorId, setCoordinatorId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const today = new Date().toISOString().slice(0, 10);
   const currentTerm = terms.data?.find((term) => term.start_date <= today && today <= term.end_date) ?? terms.data?.[0];
   const activeTerm = termId || currentTerm?.id || "";
-  const alreadyShared = new Set(existing.filter((rollout) => rollout.term.id === activeTerm).map((rollout) => rollout.university.id));
-  const toggle = (id: string) => setSelected((current) => (current.includes(id) ? current.filter((value) => value !== id) : [...current, id]));
+  const alreadyShared = useMemo(
+    () => new Set(existing.filter((rollout) => rollout.term.id === activeTerm).map((rollout) => rollout.university.id)),
+    [existing, activeTerm],
+  );
 
   const share = async () => {
     setBusy(true);
@@ -140,7 +141,6 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
         course_id: course.id,
         term_id: activeTerm,
         university_ids: selected,
-        coordinator_id: coordinatorId ? Number(coordinatorId) : null,
       });
       onShared();
     } catch (err) {
@@ -151,10 +151,12 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
   };
 
   return (
-    <Modal open title={`Share ${course.code} ${course.latest_base_version?.label ?? ""}`} onClose={onClose}>
+    <Modal open title={`Share ${course.code} Base ${course.latest_base_version?.label ?? ""}`} onClose={onClose} wide>
       <div className="space-y-3">
         <ErrorBanner message={error} />
-        <p className="text-xs text-gray-500">Each university gets its own rollout, starting from the latest base version ({formatDateTime(course.latest_base_version?.created_at)}).</p>
+        <p className="text-xs text-gray-500">
+          Each university gets its own rollout, starting from the latest base version ({formatDateTime(course.latest_base_version?.created_at)}), owned by that university's CSI coordinator.
+        </p>
         <Field label="Term">
           <Select
             value={activeTerm}
@@ -165,35 +167,20 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
             options={(terms.data ?? []).map((term) => ({ value: term.id, label: `${term.code} · ${term.name}` }))}
           />
         </Field>
-        <Field label="Universities">
-          <div className="space-y-1 rounded-md border border-gray-200 p-2">
-            {(universities.data ?? []).map((university) => {
-              const shared = alreadyShared.has(university.id);
-              return (
-                <label key={university.id} className={`flex items-center gap-2 text-sm ${shared ? "text-gray-400" : ""}`}>
-                  <input type="checkbox" disabled={shared} checked={shared || selected.includes(university.id)} onChange={() => toggle(university.id)} />
-                  {university.code} · {university.name}
-                  {shared && <Badge>Already shared</Badge>}
-                  {!university.portal_login_enabled && <Badge tone="amber">No portal: CSI acts on behalf</Badge>}
-                </label>
-              );
-            })}
-          </div>
-        </Field>
-        <Field label="CSI coordinator" hint="Defaults to each university's default coordinator.">
-          <Select
-            value={coordinatorId}
-            onChange={(event) => setCoordinatorId(event.target.value)}
-            options={(coordinators.data ?? []).map((person) => ({ value: String(person.id), label: person.full_name }))}
-            placeholder="University default"
-          />
-        </Field>
+        <div className="block text-sm">
+          <span className="mb-1 block font-medium text-gray-900">Universities</span>
+          {universities.loading && !universities.data ? (
+            <Spinner />
+          ) : (
+            <UniversityPicker universities={universities.data ?? []} alreadyShared={alreadyShared} selected={selected} onChange={setSelected} />
+          )}
+        </div>
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
           <Button busy={busy} disabled={!activeTerm || !selected.length} onClick={share}>
-            Share
+            {selected.length > 1 ? `Share with ${selected.length} universities` : "Share"}
           </Button>
         </div>
       </div>
