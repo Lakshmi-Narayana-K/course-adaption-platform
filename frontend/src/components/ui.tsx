@@ -97,6 +97,7 @@ const STATUS_TONES: Record<RolloutStatus, string> = {
   awaiting_university_review: "bg-sky-50 text-sky-800 ring-sky-600/30",
   university_edits_requested: "bg-amber-50 text-amber-800 ring-amber-600/30",
   approved_by_university: "bg-blue-50 text-blue-800 ring-blue-600/30",
+  with_content_team: "bg-teal-50 text-teal-800 ring-teal-600/30",
   live: "bg-emerald-50 text-emerald-800 ring-emerald-600/30",
 };
 
@@ -106,6 +107,7 @@ export const STATUS_LABELS: Record<RolloutStatus, string> = {
   awaiting_university_review: "Awaiting university review",
   university_edits_requested: "Edits requested by university",
   approved_by_university: "Approved by university",
+  with_content_team: "With content team",
   live: "Live",
 };
 

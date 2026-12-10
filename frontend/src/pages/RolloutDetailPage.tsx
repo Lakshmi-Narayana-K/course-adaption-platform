@@ -23,8 +23,11 @@ const STEP_LABELS: Record<string, string> = {
   awaiting_csi_head: "CSI Head approval",
   awaiting_university_review: "University review",
   approved_by_university: "Approved by university",
+  with_content_team: "Content team",
   live: "Live",
 };
+/** Steps the university never sees: the Head's review before them, and the content team's work after their approval. */
+const INTERNAL_STEPS = ["awaiting_csi_head", "with_content_team"];
 /** Where each status sits on the main path; the two "requested" statuses are a step sent back. */
 const STEP_OF: Record<RolloutStatus, string> = {
   awaiting_csi_head: "awaiting_csi_head",
@@ -32,6 +35,7 @@ const STEP_OF: Record<RolloutStatus, string> = {
   awaiting_university_review: "awaiting_university_review",
   university_edits_requested: "awaiting_university_review",
   approved_by_university: "approved_by_university",
+  with_content_team: "with_content_team",
   live: "live",
 };
 const RETURNED: RolloutStatus[] = ["csi_head_changes_requested", "university_edits_requested"];
@@ -51,10 +55,12 @@ export function RolloutDetailPage() {
   if (rollout.error || !rollout.data) return <ErrorBanner message={rollout.error ?? "Rollout not found."} />;
   const data = rollout.data;
   const internal = can("view_internal");
-  const steps = (internal ? Object.keys(STEP_LABELS) : Object.keys(STEP_LABELS).slice(1)).map((value) => ({
-    value,
-    label: value === STEP_OF[data.status] ? STATUS_LABELS[data.status] : STEP_LABELS[value],
-  }));
+  const steps = Object.keys(STEP_LABELS)
+    .filter((value) => internal || !INTERNAL_STEPS.includes(value))
+    .map((value) => ({
+      value,
+      label: value === STEP_OF[data.status] ? STATUS_LABELS[data.status] : STEP_LABELS[value],
+    }));
 
   const refresh = async () => {
     await rollout.reload();
@@ -170,6 +176,7 @@ export function RolloutDetailPage() {
                   {data.approval_note && <div className="mt-1 text-xs text-gray-500">“{data.approval_note}”</div>}
                 </Detail>
               )}
+              {data.handed_to_content_at && <Detail label="Handed to the content team">{formatDateTime(data.handed_to_content_at)}</Detail>}
               {data.live_at && <Detail label="Live since">{formatDateTime(data.live_at)}</Detail>}
             </dl>
           </Card>
@@ -216,7 +223,11 @@ function nextStepText(rollout: RolloutDetail, internal: boolean): string {
         ? "The university requested edits (see above). Update the document or discuss, then submit the revision to the CSI Head."
         : `You requested edits ${since} ago. CSI is revising the document; you'll be notified when the revision is ready.`;
     case "approved_by_university":
-      return internal ? "Approved by the university. The CSI Head marks it Live." : "You approved this course. CSI will mark it live.";
+      return internal
+        ? "Approved by the university. Hand it over to the content team to build the course content and load it."
+        : "You approved this course. CSI will prepare it and let you know when it is live.";
+    case "with_content_team":
+      return `With the content team (${since}): they build the course content and slides from the approved document, load it to the university, then mark it Live.`;
     case "live":
       return "Live. The course document is frozen for this semester.";
   }

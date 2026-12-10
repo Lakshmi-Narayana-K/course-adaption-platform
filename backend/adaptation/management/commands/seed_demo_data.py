@@ -58,10 +58,11 @@ ACADEMIC_HEADS = {
     "CDU": ("Ravi", "Teja"),
 }
 WAITING_ON_RECIPIENT = (
-    Q(recipient__profile__role=Role.CSI_ADMIN, rollout__status__in=(
-        RolloutStatus.AWAITING_CSI_HEAD, RolloutStatus.APPROVED_BY_UNIVERSITY))
+    Q(recipient__profile__role=Role.CSI_ADMIN, rollout__status=RolloutStatus.AWAITING_CSI_HEAD)
     | Q(recipient__profile__role=Role.CSI_MEMBER, rollout__status__in=(
-        RolloutStatus.CHANGES_REQUESTED_BY_CSI_HEAD, RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY))
+        RolloutStatus.CHANGES_REQUESTED_BY_CSI_HEAD, RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY,
+        RolloutStatus.APPROVED_BY_UNIVERSITY))
+    | Q(recipient__profile__role=Role.CONTENT_TEAM, rollout__status=RolloutStatus.WITH_CONTENT_TEAM)
     | Q(recipient__profile__role__in=UNIVERSITY_ROLES,
         rollout__status=RolloutStatus.AWAITING_UNIVERSITY_REVIEW)
     | Q(recipient__profile__role=Role.CSI_ADMIN, rollout__isnull=True,
@@ -148,6 +149,8 @@ class Command(BaseCommand):
         self.csi = self._user("demo_csi", "Priya", "Sharma", Role.CSI_MEMBER)
         self.csi2 = self._user("demo_csi2", "Karthik", "Rao", Role.CSI_MEMBER)
         self._user("demo_platform_admin", "Rahul", "Attuluri", Role.PLATFORM_ADMIN, staff=True)
+        self.content_actor = build_actor(
+            self._user("demo_content", "Deepa", "Menon", Role.CONTENT_TEAM))
         self.university_actors = {}
         for code, (first, last) in ACADEMIC_HEADS.items():
             user = self._user(f"demo_univ_{code.lower()}", first, last, Role.UNIVERSITY_ADMIN,
@@ -295,7 +298,7 @@ class Command(BaseCommand):
         self._comment(self.csi2_actor, "React split is done, Anitha. Ready for your sign-off.",
                       rollout=web_svu)
 
-        # DB201: AUR and CDU approved in their portals (ready to go live).
+        # DB201: AUR approved and handed to the content team; CDU approved, ready to hand over.
         db_aur = self._raise("DB201", ["AUR"])[0]
         db_cdu = self._raise("DB201", ["CDU"], actor=self.csi2_actor)[0]
         for rollout in (db_aur, db_cdu):
@@ -303,6 +306,9 @@ class Command(BaseCommand):
         self._act(db_aur, aur, "approve", "Looks good. Approved for the odd semester.")
         self._act(db_cdu, self.university_actors["CDU"], "approve",
                   "Approved after the Dean's review call.")
+        self._act(db_aur, self.csi_actor, "hand_over_to_content")
+        self._comment(self.content_actor, "Slides and lab notebooks in progress; loading to "
+                      "AUR's LMS by Friday.", rollout=db_aur)
 
         # PY101 SVU: live after one edit round returned within SLA.
         py_svu = self._raise("PY101", ["SVU"], actor=self.csi2_actor)[0]
@@ -313,7 +319,8 @@ class Command(BaseCommand):
         self._act(py_svu, self.csi2_actor, "submit_to_csi_head")
         self._act(py_svu, self.head_actor, "approve_and_send")
         self._act(py_svu, svu, "approve")
-        self._act(py_svu, self.head_actor, "go_live")
+        self._act(py_svu, self.csi2_actor, "hand_over_to_content")
+        self._act(py_svu, self.content_actor, "go_live")
         self._age(py_svu, 10)
 
         # DSA201 SVU: live, but its edit round came back after the SLA.
@@ -326,7 +333,8 @@ class Command(BaseCommand):
         self._act(dsa_svu, self.csi2_actor, "submit_to_csi_head")
         self._act(dsa_svu, self.head_actor, "approve_and_send")
         self._act(dsa_svu, svu, "approve")
-        self._act(dsa_svu, self.head_actor, "go_live")
+        self._act(dsa_svu, self.csi2_actor, "hand_over_to_content")
+        self._act(dsa_svu, self.content_actor, "go_live")
         self._age(dsa_svu, 6)
 
         post_communication(

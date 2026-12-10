@@ -5,6 +5,7 @@ from rest_framework import serializers
 
 from adaptation.constants.enums import (
     CSI_HEAD_REVIEW_STATUSES,
+    STATUS_AS_SEEN_BY_UNIVERSITY,
     WAITING_ON_BY_STATUS,
     ReviewStatus,
     RolloutStatus,
@@ -228,7 +229,8 @@ class RolloutListSerializer(serializers.ModelSerializer):
             "id", "university", "course", "term", "coordinator", "base_version",
             "current_version", "status", "status_display", "status_changed_at", "waiting_on",
             "edit_sla", "edits_requested_at", "newer_base_version_number", "raised_at",
-            "sent_to_university_at", "approved_at", "live_at", "updated_at",
+            "sent_to_university_at", "approved_at", "handed_to_content_at", "live_at",
+            "updated_at",
         ]
 
     def get_university(self, obj):
@@ -261,8 +263,9 @@ class RolloutListSerializer(serializers.ModelSerializer):
         if _is_university(self.context):
             data["current_version"] = version_brief(instance.released_version,
                                                     instance.university.code)
-            if instance.status in CSI_HEAD_REVIEW_STATUSES:
-                masked = RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY
+            data["handed_to_content_at"] = None
+            masked = STATUS_AS_SEEN_BY_UNIVERSITY.get(instance.status)
+            if masked is not None:
                 data.update(status=masked, status_display=masked.label,
                             waiting_on=WAITING_ON_BY_STATUS[masked])
         return data
@@ -418,9 +421,11 @@ class AuditLogSerializer(serializers.Serializer):
         return obj.event_type
 
     def get_from_status(self, obj):
-        if self._hides_internal() and obj.from_status in CSI_HEAD_REVIEW_STATUSES:
+        if not self._hides_internal():
+            return obj.from_status
+        if obj.from_status in CSI_HEAD_REVIEW_STATUSES:
             return ""
-        return obj.from_status
+        return STATUS_AS_SEEN_BY_UNIVERSITY.get(obj.from_status, obj.from_status)
 
     def get_before_data(self, obj):
         return {} if self._hides_internal() else obj.before_data

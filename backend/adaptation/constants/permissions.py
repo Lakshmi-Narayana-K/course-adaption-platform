@@ -8,7 +8,7 @@ from adaptation.constants.enums import Role
 class Permission(models.TextChoices):
     MANAGE_COURSES = "manage_courses", "Create courses, upload versions and raise them for approval"
     MANAGE_ROLLOUTS = "manage_rollouts", "Assign rollout coordinators"
-    APPROVE_OUTGOING = "approve_outgoing", "Approve what goes to universities and mark it live"
+    APPROVE_OUTGOING = "approve_outgoing", "Approve what goes to universities"
     REVIEW_ROLLOUT = "review_rollout", "Approve a course or request edits"
     COMMENT = "comment", "Post comments"
     LOG_INTERACTION = "log_interaction", "Log calls, emails and meetings"
@@ -16,16 +16,20 @@ class Permission(models.TextChoices):
     MANAGE_CONTACTS = "manage_contacts", "Add and edit university contacts"
     VIEW_DASHBOARD = "view_dashboard", "View the dashboard"
     VIEW_INTERNAL = "view_internal", "See every university and CSI-internal steps"
+    PUBLISH_CONTENT = "publish_content", "Load the prepared course and mark it live"
 
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
-    Role.CSI_ADMIN: frozenset(Permission) - {Permission.REVIEW_ROLLOUT},
+    Role.CSI_ADMIN: frozenset(Permission) - {Permission.REVIEW_ROLLOUT, Permission.PUBLISH_CONTENT},
     Role.CSI_MEMBER: frozenset(Permission) - {
-        Permission.APPROVE_OUTGOING, Permission.REVIEW_ROLLOUT,
+        Permission.APPROVE_OUTGOING, Permission.REVIEW_ROLLOUT, Permission.PUBLISH_CONTENT,
     },
     Role.UNIVERSITY_ADMIN: frozenset({Permission.REVIEW_ROLLOUT, Permission.COMMENT}),
     Role.UNIVERSITY_MEMBER: frozenset({Permission.COMMENT}),
     Role.PLATFORM_ADMIN: frozenset({Permission.VIEW_DASHBOARD, Permission.VIEW_INTERNAL}),
+    Role.CONTENT_TEAM: frozenset({
+        Permission.PUBLISH_CONTENT, Permission.COMMENT, Permission.VIEW_INTERNAL,
+    }),
 }
 
 

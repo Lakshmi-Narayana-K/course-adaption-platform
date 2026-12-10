@@ -146,6 +146,8 @@ def transition_rollout(
         rollout.approved_at = now
         rollout.approval_note = note
         rollout.approval_on_behalf_of = on_behalf_of
+    if action == "hand_over_to_content":
+        rollout.handed_to_content_at = now
     if action == "go_live":
         rollout.live_at = now
     rollout = _move(rollout, to_status=to_status, actor_user=actor.user,

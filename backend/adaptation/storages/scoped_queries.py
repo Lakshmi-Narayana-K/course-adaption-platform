@@ -8,7 +8,12 @@ once the CSI Head has sent it to them, and only the versions the Head released.
 from django.db.models import F, OuterRef, Q, QuerySet, Subquery
 from django.db.models.functions import Coalesce
 
-from adaptation.constants.enums import CSI_HEAD_REVIEW_STATUSES, ReviewStatus, Visibility
+from adaptation.constants.enums import (
+    CSI_HEAD_REVIEW_STATUSES,
+    ReviewStatus,
+    RolloutStatus,
+    Visibility,
+)
 from adaptation.domain.access_policy import Actor, can_view_internal
 from adaptation.models import (
     AuditLog,
@@ -114,6 +119,7 @@ def audit_logs(actor: Actor) -> QuerySet:
     if actor.is_university_scoped:
         return queryset.filter(rollout__in=_released_rollouts(actor)).exclude(
             Q(to_status__in=CSI_HEAD_REVIEW_STATUSES)
+            | Q(to_status=RolloutStatus.WITH_CONTENT_TEAM)
             | Q(event_type__in=HEAD_SEND_BACK_EVENTS)
             | Q(event_type="comment_posted", after_data__visibility=Visibility.INTERNAL)
             | Q(event_type="version_uploaded")

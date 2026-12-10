@@ -109,9 +109,7 @@ def test_csi_never_records_the_universitys_decision(world):
     with pytest.raises(PermissionDeniedError):
         world.act(rollout, world.csi, "approve", on_behalf_of="Dean C")
     rollout = world.act(rollout, world.univ_c, "approve")
-    with pytest.raises(PermissionDeniedError):
-        world.act(rollout, world.csi, "go_live")
-    assert world.act(rollout, world.head, "go_live").status == RolloutStatus.LIVE
+    assert rollout.status == RolloutStatus.APPROVED_BY_UNIVERSITY
 
 
 def test_versions_can_only_change_while_csi_owns_the_rollout(world):

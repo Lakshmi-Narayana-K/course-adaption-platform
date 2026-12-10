@@ -7,6 +7,7 @@ import { Layout } from "./components/Layout";
 import { Spinner } from "./components/ui";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { ContactsPage } from "./pages/ContactsPage";
+import { ContentQueuePage } from "./pages/ContentQueuePage";
 import { CourseDetailPage } from "./pages/CourseDetailPage";
 import { CoursesPage } from "./pages/CoursesPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -22,6 +23,8 @@ export function App() {
   const canViewDashboard = Boolean(user?.permissions.includes("view_dashboard"));
   const canViewInternal = Boolean(user?.permissions.includes("view_internal"));
   const canApprove = Boolean(user?.permissions.includes("approve_outgoing"));
+  const canPublish = Boolean(user?.permissions.includes("publish_content"));
+  const home = canViewDashboard ? "/dashboard" : canPublish ? "/content" : "/rollouts";
 
   return (
     <MotionConfig reducedMotion="user">
@@ -29,7 +32,7 @@ export function App() {
         <Route path="/login" element={<LoginPage />} />
         {user ? (
           <Route element={<Layout />}>
-            <Route index element={<Navigate to={canViewDashboard ? "/dashboard" : "/rollouts"} replace />} />
+            <Route index element={<Navigate to={home} replace />} />
             {canViewDashboard && (
               <Route
                 path="/dashboard"
@@ -41,6 +44,7 @@ export function App() {
               />
             )}
             {canApprove && <Route path="/approvals" element={<ApprovalsPage />} />}
+            {canPublish && <Route path="/content" element={<ContentQueuePage />} />}
             <Route path="/rollouts" element={<RolloutsPage />} />
             <Route path="/rollouts/:rolloutId" element={<RolloutDetailPage />} />
             <Route path="/courses" element={<CoursesPage />} />

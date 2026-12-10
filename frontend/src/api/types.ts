@@ -1,4 +1,4 @@
-export type Role = "csi_admin" | "csi_member" | "university_admin" | "university_member" | "platform_admin";
+export type Role = "csi_admin" | "csi_member" | "university_admin" | "university_member" | "platform_admin" | "content_team";
 
 export type Permission =
   | "manage_courses"
@@ -10,7 +10,8 @@ export type Permission =
   | "act_on_behalf"
   | "manage_contacts"
   | "view_dashboard"
-  | "view_internal";
+  | "view_internal"
+  | "publish_content";
 
 export type RolloutStatus =
   | "awaiting_csi_head"
@@ -18,10 +19,11 @@ export type RolloutStatus =
   | "awaiting_university_review"
   | "university_edits_requested"
   | "approved_by_university"
+  | "with_content_team"
   | "live";
 /** The CSI Head's review of a coordinator's base version or course edit. */
 export type ReviewStatus = "awaiting_csi_head" | "approved" | "changes_requested" | "superseded";
-export type WaitingOn = "csi_head" | "csi_team" | "university" | "nobody";
+export type WaitingOn = "csi_head" | "csi_team" | "university" | "content_team" | "nobody";
 export type SlaStatus = "on_track" | "at_risk" | "breached" | "met";
 
 export interface Choice {
@@ -204,6 +206,8 @@ export interface Rollout {
   raised_at: string;
   sent_to_university_at: string | null;
   approved_at: string | null;
+  /** When CSI handed the approved course to the content team (internal roles only). */
+  handed_to_content_at: string | null;
   live_at: string | null;
   updated_at: string;
 }

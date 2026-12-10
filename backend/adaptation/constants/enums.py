@@ -9,11 +9,12 @@ class Role(models.TextChoices):
     UNIVERSITY_ADMIN = "university_admin", "Academic Head (University Admin)"
     UNIVERSITY_MEMBER = "university_member", "University Member"
     PLATFORM_ADMIN = "platform_admin", "Platform Admin"
+    CONTENT_TEAM = "content_team", "Content Team"
 
 
 CSI_ROLES = frozenset({Role.CSI_ADMIN, Role.CSI_MEMBER})
 UNIVERSITY_ROLES = frozenset({Role.UNIVERSITY_ADMIN, Role.UNIVERSITY_MEMBER})
-INTERNAL_ROLES = CSI_ROLES | {Role.PLATFORM_ADMIN}
+INTERNAL_ROLES = CSI_ROLES | {Role.PLATFORM_ADMIN, Role.CONTENT_TEAM}
 
 
 class ContactDesignation(models.TextChoices):
@@ -31,6 +32,7 @@ class RolloutStatus(models.TextChoices):
     AWAITING_UNIVERSITY_REVIEW = "awaiting_university_review", "Awaiting university review"
     EDITS_REQUESTED_BY_UNIVERSITY = "university_edits_requested", "Edits requested by university"
     APPROVED_BY_UNIVERSITY = "approved_by_university", "Approved by university"
+    WITH_CONTENT_TEAM = "with_content_team", "With content team"
     LIVE = "live", "Live"
 
 
@@ -46,6 +48,7 @@ class WaitingOn(models.TextChoices):
     CSI_HEAD = "csi_head", "CSI Head"
     CSI_TEAM = "csi_team", "CSI Coordinator"
     UNIVERSITY = "university", "University"
+    CONTENT_TEAM = "content_team", "Content team"
     NOBODY = "nobody", "Nobody"
 
 
@@ -54,8 +57,16 @@ WAITING_ON_BY_STATUS = {
     RolloutStatus.CHANGES_REQUESTED_BY_CSI_HEAD: WaitingOn.CSI_TEAM,
     RolloutStatus.AWAITING_UNIVERSITY_REVIEW: WaitingOn.UNIVERSITY,
     RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY: WaitingOn.CSI_TEAM,
-    RolloutStatus.APPROVED_BY_UNIVERSITY: WaitingOn.CSI_HEAD,
+    RolloutStatus.APPROVED_BY_UNIVERSITY: WaitingOn.CSI_TEAM,
+    RolloutStatus.WITH_CONTENT_TEAM: WaitingOn.CONTENT_TEAM,
     RolloutStatus.LIVE: WaitingOn.NOBODY,
+}
+
+# Content preparation is internal: the university keeps seeing its approval until Live.
+STATUS_AS_SEEN_BY_UNIVERSITY = {
+    RolloutStatus.AWAITING_CSI_HEAD: RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY,
+    RolloutStatus.CHANGES_REQUESTED_BY_CSI_HEAD: RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY,
+    RolloutStatus.WITH_CONTENT_TEAM: RolloutStatus.APPROVED_BY_UNIVERSITY,
 }
 
 

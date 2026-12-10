@@ -30,9 +30,10 @@ const ROLLOUT_ORDER: RolloutStatus[] = [
   "awaiting_university_review",
   "university_edits_requested",
   "approved_by_university",
+  "with_content_team",
   "live",
 ];
-const STATUS_COLORS: AvailableChartColorsKeys[] = ["violet", "amber", "cyan", "pink", "blue", "emerald"];
+const STATUS_COLORS: AvailableChartColorsKeys[] = ["violet", "amber", "cyan", "pink", "blue", "lime", "emerald"];
 
 const count = (value: number) => value.toLocaleString();
 
@@ -57,10 +58,10 @@ export default function DashboardPage() {
       <PageHeader title="Dashboard" subtitle="Where every course rollout stands and who it is waiting on." />
       <div className="grid gap-3 md:grid-cols-4">
         <FadeIn>
-          <Stat label="Waiting on the CSI Head" value={data.waiting_on.csi_head ?? 0} tone="indigo" hint="New raises, revisions, and approvals ready to go live" />
+          <Stat label="Waiting on the CSI Head" value={data.waiting_on.csi_head ?? 0} tone="indigo" hint="New raises and revisions" />
         </FadeIn>
         <FadeIn delay={0.05}>
-          <Stat label="Waiting on CSI coordinators" value={data.waiting_on.csi_team ?? 0} tone="amber" hint={`${data.open_edit_requests} university edit requests open`} />
+          <Stat label="Waiting on CSI coordinators" value={data.waiting_on.csi_team ?? 0} tone="amber" hint={`${data.open_edit_requests} university edit requests open · ${data.rollouts_by_status.approved_by_university ?? 0} ready to hand over`} />
         </FadeIn>
         <FadeIn delay={0.1}>
           <Card>
@@ -84,7 +85,7 @@ export default function DashboardPage() {
           </Card>
         </FadeIn>
         <FadeIn delay={0.15}>
-          <Stat label="Live rollouts" value={`${data.rollouts_by_status.live ?? 0} / ${rolloutTotal}`} tone="emerald" hint="Approved and running" />
+          <Stat label="Live rollouts" value={`${data.rollouts_by_status.live ?? 0} / ${rolloutTotal}`} tone="emerald" hint={`${data.rollouts_by_status.with_content_team ?? 0} with the content team`} />
         </FadeIn>
       </div>
 

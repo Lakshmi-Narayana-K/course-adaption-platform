@@ -70,8 +70,12 @@ def test_full_flow_through_the_api(world):
     )
     approved = _transition(univ, rollout_id, "approve", reason="Committee approved")
     assert approved.data["status"] == "approved_by_university"
-    assert _transition(csi, rollout_id, "go_live").status_code == 403
-    assert _transition(head, rollout_id, "go_live").data["status"] == "live"
+    assert _transition(csi, rollout_id, "hand_over_to_content").data["status"] == (
+        "with_content_team")
+    assert univ.get(f"/api/v1/rollouts/{rollout_id}/").data["status"] == "approved_by_university"
+    assert _transition(head, rollout_id, "go_live").status_code == 403
+    content = world.client(world.content)
+    assert _transition(content, rollout_id, "go_live").data["status"] == "live"
 
     events = list(AuditLog.objects.filter(rollout_id=rollout_id)
                   .values_list("event_type", flat=True))
@@ -79,7 +83,8 @@ def test_full_flow_through_the_api(world):
         "raised_for_approval", "status_changed:approve_and_send",
         "status_changed:request_edits", "comment_posted", "version_uploaded",
         "status_changed:submit_to_csi_head", "status_changed:approve_and_send",
-        "status_changed:approve", "status_changed:go_live",
+        "status_changed:approve", "status_changed:hand_over_to_content",
+        "status_changed:go_live",
     ]
     university_view = [entry["event_type"] for entry in univ.get(
         f"/api/v1/audit-logs/?rollout={rollout_id}").data]
@@ -105,10 +110,10 @@ def test_meta_exposes_enums_permissions_and_workflows(world):
     data = world.client(world.univ_a).get("/api/v1/meta/").data
     assert [s["value"] for s in data["enums"]["RolloutStatus"]] == [
         "awaiting_csi_head", "csi_head_changes_requested", "awaiting_university_review",
-        "university_edits_requested", "approved_by_university", "live",
+        "university_edits_requested", "approved_by_university", "with_content_team", "live",
     ]
     assert data["role_permissions"]["platform_admin"] == ["view_dashboard", "view_internal"]
     assert {t["action"] for t in data["workflows"]["rollout"]} == {
         "approve_and_send", "request_changes", "submit_to_csi_head", "approve",
-        "request_edits", "go_live",
+        "request_edits", "hand_over_to_content", "go_live",
     }

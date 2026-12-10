@@ -5,6 +5,7 @@ Audiences:
 - ``coordinator``: the rollout's CSI coordinator.
 - ``university``: the Academic Head and members of the rollout's university, once released.
 - ``course_team``: CSI Heads plus coordinators of the course's rollouts (course discussion).
+- ``content_team``: everyone on the content team (rollouts handed over to them).
 - ``proposer``: the coordinator whose base version or course edit the CSI Head reviewed.
 """
 
@@ -25,6 +26,7 @@ COORDINATOR = "coordinator"
 UNIVERSITY = "university"
 COURSE_TEAM = "course_team"
 PROPOSER = "proposer"
+CONTENT_TEAM = "content_team"
 
 
 @dataclass(frozen=True)
@@ -54,7 +56,12 @@ RULES: tuple[Rule, ...] = (
     Rule("status_changed:request_edits", HEAD, "{university} requested edits on {course}"),
     Rule("status_changed:approve", COORDINATOR, "{university} approved {course}"),
     Rule("status_changed:approve", HEAD, "{university} approved {course}, ready to go live"),
+    Rule("status_changed:hand_over_to_content", CONTENT_TEAM,
+         "{rollout} was handed over to you: prepare the content and load it"),
+    Rule("status_changed:hand_over_to_content", HEAD,
+         "{rollout} was handed over to the content team"),
     Rule("status_changed:go_live", COORDINATOR, "{rollout} is live"),
+    Rule("status_changed:go_live", HEAD, "{rollout} is live"),
     Rule("status_changed:go_live", UNIVERSITY, "{course} is live"),
     Rule("base_version_uploaded", COURSE_TEAM, "New base version for {course}"),
     Rule("base_version_submitted", HEAD, "{version} of {course} is waiting for your approval"),
@@ -154,6 +161,8 @@ def _audience(audience: str, log: AuditLog) -> list:
     rollout = log.rollout
     if audience == HEAD:
         return list(users.filter(profile__role=Role.CSI_ADMIN))
+    if audience == CONTENT_TEAM:
+        return list(users.filter(profile__role=Role.CONTENT_TEAM))
     if audience == PROPOSER:
         return list(users.filter(pk=log.after_data.get("proposed_by")))
     if audience == COURSE_TEAM:

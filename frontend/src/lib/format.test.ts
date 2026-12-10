@@ -5,7 +5,7 @@ const meta = {
   enums: { RolloutStatus: [{ value: "in_review", label: "In Review" }] },
   csi_head_review_statuses: [],
   permissions: [],
-  role_permissions: { csi_admin: [], csi_member: [], university_admin: [], university_member: [], platform_admin: [] },
+  role_permissions: { csi_admin: [], csi_member: [], university_admin: [], university_member: [], platform_admin: [], content_team: [] },
   workflows: { rollout: [] },
 } as Meta;
 

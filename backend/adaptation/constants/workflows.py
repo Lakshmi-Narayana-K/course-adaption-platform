@@ -1,9 +1,10 @@
 """Single source of truth for the rollout workflow.
 
-CSI Coordinator → CSI Head → University Academic Head, with every hand-back explicit:
+CSI Coordinator → CSI Head → University Academic Head → Content team, with every hand-back
+explicit:
 
     Awaiting CSI Head approval ──Approve & Send──▶ Awaiting university review ──Approve──▶
-    Approved by university ──Mark Live──▶ Live
+    Approved by university ──Hand over to content team──▶ With content team ──Mark Live──▶ Live
 
     Awaiting CSI Head approval ──Request Changes──▶ Changes requested by CSI Head
     Awaiting university review ──Request Edits──▶ Edits requested by university
@@ -55,6 +56,7 @@ ROLLOUT_TRANSITIONS: tuple[Transition, ...] = (
        Permission.REVIEW_ROLLOUT),
     _t("request_edits", "Request Edits", [RS.AWAITING_UNIVERSITY_REVIEW],
        RS.EDITS_REQUESTED_BY_UNIVERSITY, Permission.REVIEW_ROLLOUT, requires_reason=True),
-    _t("go_live", "Mark Live", [RS.APPROVED_BY_UNIVERSITY], RS.LIVE,
-       Permission.APPROVE_OUTGOING),
+    _t("hand_over_to_content", "Hand over to content team", [RS.APPROVED_BY_UNIVERSITY],
+       RS.WITH_CONTENT_TEAM, Permission.MANAGE_COURSES),
+    _t("go_live", "Mark Live", [RS.WITH_CONTENT_TEAM], RS.LIVE, Permission.PUBLISH_CONTENT),
 )

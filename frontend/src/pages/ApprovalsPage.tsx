@@ -19,7 +19,7 @@ const BULK_ACTIONS: AvailableAction[] = [
 
 /**
  * The CSI Head's queue: coordinators' base versions and course edits, courses raised for
- * universities (grouped so a whole course can be approved at once), and rollouts ready to go live.
+ * universities (grouped so a whole course can be approved at once), and rollouts ready to hand over to the content team.
  */
 export function ApprovalsPage() {
   const courseChanges = useApi(() => api.get<Course[]>("/courses/", { pending_review: 1 }), []);
@@ -86,8 +86,8 @@ export function ApprovalsPage() {
         </Card>
       )}
 
-      <Card title={`Approved by the university, ready to go live (${ready.data?.length ?? 0})`}>
-        {ready.loading && !ready.data ? <Spinner /> : ready.data?.length ? <RolloutRows rollouts={ready.data} /> : <EmptyState>No rollouts waiting to go live.</EmptyState>}
+      <Card title={`Approved by the university, ready to hand over to the content team (${ready.data?.length ?? 0})`}>
+        {ready.loading && !ready.data ? <Spinner /> : ready.data?.length ? <RolloutRows rollouts={ready.data} /> : <EmptyState>No approved rollouts waiting to be handed over.</EmptyState>}
       </Card>
       <DocumentViewer versions={viewing ? [viewing] : []} openId={viewing?.id ?? null} onClose={() => setViewing(null)} />
     </div>

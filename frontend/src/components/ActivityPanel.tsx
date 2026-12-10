@@ -32,6 +32,7 @@ const EVENT_TEXT: Record<string, string> = {
   "status_changed:submit_to_csi_head": "submitted the revision to the CSI Head",
   "status_changed:approve": "approved the course",
   "status_changed:request_edits": "requested edits",
+  "status_changed:hand_over_to_content": "handed it over to the content team",
   "status_changed:go_live": "marked the rollout live",
 };
 

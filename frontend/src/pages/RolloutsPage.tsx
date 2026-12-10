@@ -12,7 +12,14 @@ import { EASE_OUT, staggerIn } from "../lib/motion";
 import { useApi } from "../lib/useApi";
 
 const STATUS_TABS: (RolloutStatus | "")[] = ["", "awaiting_university_review", "university_edits_requested", "approved_by_university", "live"];
-const CSI_STATUS_TABS: (RolloutStatus | "")[] = ["", "awaiting_csi_head", "csi_head_changes_requested", ...STATUS_TABS.slice(1)];
+const CSI_STATUS_TABS: (RolloutStatus | "")[] = [
+  "",
+  "awaiting_csi_head",
+  "csi_head_changes_requested",
+  ...STATUS_TABS.slice(1, -1),
+  "with_content_team",
+  "live",
+];
 
 export function RolloutsPage() {
   const { meta } = useAuth();

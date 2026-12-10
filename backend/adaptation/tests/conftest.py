@@ -36,6 +36,7 @@ class World:
         self.csi = self._user("csi", Role.CSI_MEMBER)
         self.head = self._user("head", Role.CSI_ADMIN)
         self.platform = self._user("platform", Role.PLATFORM_ADMIN)
+        self.content = self._user("content", Role.CONTENT_TEAM)
         self.univ_a = self._user("univ_a", Role.UNIVERSITY_ADMIN, university=self.uni_a)
         self.member_a = self._user("member_a", Role.UNIVERSITY_MEMBER, university=self.uni_a)
         self.univ_b = self._user("univ_b", Role.UNIVERSITY_ADMIN, university=self.uni_b)

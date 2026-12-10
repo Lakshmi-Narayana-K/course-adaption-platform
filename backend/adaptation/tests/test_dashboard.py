@@ -96,5 +96,5 @@ def test_seed_command_covers_every_rollout_status(db):
     call_command("seed_demo_data")
     assert set(CourseRollout.objects.values_list("status", flat=True)) == {
         "awaiting_csi_head", "csi_head_changes_requested", "awaiting_university_review",
-        "university_edits_requested", "approved_by_university", "live",
+        "university_edits_requested", "approved_by_university", "with_content_team", "live",
     }

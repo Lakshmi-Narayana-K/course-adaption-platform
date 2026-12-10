@@ -1,4 +1,4 @@
-import { BookOpen, Gauge, Inbox, Layers, LogOut, Users } from "lucide-react";
+import { BookOpen, Gauge, Inbox, Layers, LogOut, PackageCheck, Users } from "lucide-react";
 import { motion } from "motion/react";
 import type { ComponentType } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
@@ -28,6 +28,7 @@ const sameForAll = (text: string): Record<Role, string> => ({
   university_admin: text,
   university_member: text,
   platform_admin: text,
+  content_team: text,
 });
 
 /** Sidebar follows the work: a course document is uploaded, raised for the CSI Head, then reviewed by each university. */
@@ -37,6 +38,7 @@ const NAV: NavSection[] = [
     items: [
       { to: "/dashboard", label: "Dashboard", icon: Gauge, permission: "view_dashboard", hint: sameForAll("Where everything stands") },
       { to: "/approvals", label: "Approvals", icon: Inbox, permission: "approve_outgoing", hint: sameForAll("Waiting for my approval") },
+      { to: "/content", label: "Content queue", icon: PackageCheck, permission: "publish_content", hint: sameForAll("Prepare, load and mark Live") },
     ],
   },
   {
@@ -53,6 +55,7 @@ const NAV: NavSection[] = [
           university_admin: "Courses sent to you",
           university_member: "Courses sent to you",
           platform_admin: "NIAT course documents",
+          content_team: "Approved course documents",
         },
       },
       {
@@ -60,11 +63,12 @@ const NAV: NavSection[] = [
         label: "Rollouts",
         icon: Layers,
         hint: {
-          csi_admin: "Approve, mark Live",
-          csi_member: "Revise and resubmit",
+          csi_admin: "Approve, hand over to content",
+          csi_member: "Revise, resubmit, hand over",
           university_admin: "Approve or request edits",
           university_member: "Review and comment",
           platform_admin: "Each university's progress",
+          content_team: "Every university's rollout",
         },
       },
     ],

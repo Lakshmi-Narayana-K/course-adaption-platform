@@ -286,6 +286,7 @@ class CourseRollout(TimeStampedModel):
     approved_at = models.DateTimeField(null=True, blank=True)
     approval_note = models.TextField(blank=True)
     approval_on_behalf_of = models.CharField(max_length=255, blank=True)
+    handed_to_content_at = models.DateTimeField(null=True, blank=True)
     live_at = models.DateTimeField(null=True, blank=True)
     raised_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="raised_rollouts"

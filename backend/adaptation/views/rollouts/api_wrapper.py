@@ -9,6 +9,7 @@ from adaptation.api_support.base import (
     get_scoped_or_404,
     query_list,
 )
+from adaptation.constants.enums import STATUS_AS_SEEN_BY_UNIVERSITY
 from adaptation.interactors import courses as course_interactors
 from adaptation.interactors import rollouts as rollout_interactors
 from adaptation.presenters.inputs import (
@@ -33,12 +34,21 @@ class RolloutListView(ActorAPIView):
             "university_id__in": query_list(request, "university"),
             "course_id__in": query_list(request, "course"),
             "term_id__in": query_list(request, "term"),
-            "status__in": query_list(request, "status"),
         }
         rollouts = rollouts.filter(**{key: value for key, value in filters.items() if value})
+        if statuses := query_list(request, "status"):
+            rollouts = rollouts.filter(status__in=self._as_stored_statuses(statuses))
         if request.query_params.get("coordinator") == "me":
             rollouts = rollouts.filter(coordinator=request.user)
         return Response(RolloutListSerializer(rollouts, many=True, context=self.context()).data)
+
+    def _as_stored_statuses(self, statuses: list[str]) -> list[str]:
+        """Universities filter by the status they see; internal ones match as their masked one."""
+        if not self.actor.is_university_scoped:
+            return statuses
+        visible = [status for status in statuses if status not in STATUS_AS_SEEN_BY_UNIVERSITY]
+        return visible + [internal for internal, seen in STATUS_AS_SEEN_BY_UNIVERSITY.items()
+                          if seen in visible]
 
     def post(self, request):
         """Raise a course's latest base version for one or more universities in a term."""
