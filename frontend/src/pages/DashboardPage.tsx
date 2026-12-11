@@ -33,9 +33,12 @@ const ROLLOUT_ORDER: RolloutStatus[] = [
   "with_content_team",
   "ready_for_csi_testing",
   "university_beta_review",
+  "beta_changes_requested",
+  "beta_approved_by_university",
+  "production_check",
   "live",
 ];
-const STATUS_COLORS: AvailableChartColorsKeys[] = ["violet", "amber", "cyan", "pink", "blue", "lime", "fuchsia", "gray", "emerald"];
+const STATUS_COLORS: AvailableChartColorsKeys[] = ["violet", "amber", "cyan", "pink", "blue", "lime", "fuchsia", "gray", "red", "cyan", "indigo", "emerald"];
 
 const count = (value: number) => value.toLocaleString();
 

@@ -15,7 +15,9 @@ from adaptation.interactors import rollouts as rollout_interactors
 from adaptation.presenters.inputs import (
     BulkTransitionInput,
     ContentStageInput,
+    EditsInput,
     RaiseForApprovalInput,
+    RequestedEditInput,
     RolloutUpdateInput,
     TransitionInput,
     VersionInput,
@@ -98,6 +100,7 @@ class RolloutTransitionView(ActorAPIView):
             content_team=get_scoped_or_404(scoped_queries.content_teams(self.actor), team_id)
             if team_id else None,
             beta_url=data["beta_url"], beta_access=data["beta_access"],
+            prod_url=data["prod_url"], prod_access=data["prod_access"], edits=data["edits"],
         )
         return Response(RolloutDetailSerializer(rollout, context=self.context()).data)
 
@@ -116,6 +119,34 @@ class RolloutBetaAccessView(ActorAPIView):
     def get(self, request, pk):
         rollout = get_scoped_or_404(scoped_queries.rollouts(self.actor), pk)
         return Response({"beta_access": rollout_interactors.reveal_beta_access(self.actor,
+                                                                               rollout)})
+
+
+class RolloutEditsView(ActorAPIView):
+    def post(self, request, pk):
+        rollout = get_scoped_or_404(scoped_queries.rollouts(self.actor), pk)
+        payload = EditsInput(data=request.data)
+        payload.is_valid(raise_exception=True)
+        rollout = rollout_interactors.add_requested_edits(self.actor, rollout,
+                                                          **payload.validated_data)
+        return Response(RolloutDetailSerializer(rollout, context=self.context()).data)
+
+
+class RolloutRequestedEditView(ActorAPIView):
+    def post(self, request, pk, edit_id):
+        rollout = get_scoped_or_404(scoped_queries.rollouts(self.actor), pk)
+        edit = get_scoped_or_404(rollout.requested_edits.all(), edit_id)
+        payload = RequestedEditInput(data=request.data)
+        payload.is_valid(raise_exception=True)
+        rollout_interactors.mark_requested_edit(self.actor, edit, **payload.validated_data)
+        rollout.refresh_from_db()
+        return Response(RolloutDetailSerializer(rollout, context=self.context()).data)
+
+
+class RolloutProdAccessView(ActorAPIView):
+    def get(self, request, pk):
+        rollout = get_scoped_or_404(scoped_queries.rollouts(self.actor), pk)
+        return Response({"prod_access": rollout_interactors.reveal_prod_access(self.actor,
                                                                                rollout)})
 
 

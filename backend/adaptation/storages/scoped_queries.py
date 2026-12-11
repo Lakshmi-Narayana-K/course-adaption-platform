@@ -9,7 +9,6 @@ from django.db.models import F, OuterRef, Q, QuerySet, Subquery
 from django.db.models.functions import Coalesce
 
 from adaptation.constants.enums import (
-    CONTENT_PHASE_STATUSES,
     CSI_HEAD_REVIEW_STATUSES,
     ReviewStatus,
     Role,
@@ -31,6 +30,8 @@ from adaptation.models import (
 
 HEAD_SEND_BACK_EVENTS = ("status_changed:request_changes",)
 CONTENT_PHASE_EVENTS = ("content_stage_updated",)
+# CSI ticking off edits while revising; the university sees the result with the revision.
+REVISION_PROGRESS_EVENTS = ("requested_edit_marked",)
 
 
 def _program_filter(actor: Actor, queryset: QuerySet, path: str = "program_id") -> QuerySet:
@@ -131,9 +132,9 @@ def audit_logs(actor: Actor) -> QuerySet:
     if actor.is_university_scoped:
         return queryset.filter(rollout__in=_released_rollouts(actor)).exclude(
             Q(to_status__in=CSI_HEAD_REVIEW_STATUSES)
-            | Q(to_status__in=CONTENT_PHASE_STATUSES)
             | Q(event_type__in=CONTENT_PHASE_EVENTS)
             | Q(event_type__in=HEAD_SEND_BACK_EVENTS)
+            | Q(event_type__in=REVISION_PROGRESS_EVENTS)
             | Q(event_type="comment_posted", after_data__visibility=Visibility.INTERNAL)
             | Q(event_type="version_uploaded")
             | Q(event_type="base_version_applied")

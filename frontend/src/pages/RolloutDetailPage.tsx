@@ -4,10 +4,10 @@ import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { RolloutDetail, RolloutStatus } from "../api/types";
+import type { RequestRound, RolloutDetail, RolloutStatus } from "../api/types";
 import { useCan } from "../auth/AuthContext";
 import { ActivityPanel } from "../components/ActivityPanel";
-import { ContentPanel } from "../components/ContentPanel";
+import { ContentPanel, CourseProgressPanel } from "../components/ContentPanel";
 import { DocumentViewer } from "../components/DocumentViewer";
 import { RequestBanner } from "../components/RequestBanner";
 import { SidePanelLayout, SidePanelToggle, useSidePanel } from "../components/SidePanelLayout";
@@ -15,7 +15,7 @@ import { StatusStepper } from "../components/StatusStepper";
 import { TransitionActions, type TransitionPayload } from "../components/TransitionActions";
 import { VersionTimeline } from "../components/VersionTimeline";
 import { VersionUploadModal } from "../components/VersionUploadModal";
-import { Button, Card, ErrorBanner, PageHeader, Spinner, STATUS_LABELS, StatusPill } from "../components/ui";
+import { Button, Card, ErrorBanner, PageHeader, CONTENT_STAGE_LABELS, Spinner, STATUS_LABELS, StatusPill } from "../components/ui";
 import { formatDateTime, timeSince } from "../lib/format";
 import { EASE_OUT } from "../lib/motion";
 import { useApi } from "../lib/useApi";
@@ -24,11 +24,10 @@ const STEP_LABELS: Record<string, string> = {
   awaiting_university_review: "University review",
   approved_by_university: "Approved by university",
   with_content_team: "Content team",
-  ready_for_csi_testing: "CSI testing",
+  ready_for_csi_testing: "Beta testing",
+  production_check: "Production",
   live: "Live",
 };
-/** The content team's work and CSI's testing happen after the university's approval, out of their sight. */
-const INTERNAL_STEPS = ["with_content_team", "ready_for_csi_testing"];
 /** Where each status sits on the main path. The CSI Head's review (only when a coordinator asks) sits on the
  *  way to the university; the two "requested" statuses are a step sent back. */
 const STEP_OF: Record<RolloutStatus, string> = {
@@ -40,12 +39,22 @@ const STEP_OF: Record<RolloutStatus, string> = {
   with_content_team: "with_content_team",
   ready_for_csi_testing: "ready_for_csi_testing",
   university_beta_review: "ready_for_csi_testing",
+  beta_changes_requested: "ready_for_csi_testing",
+  beta_approved_by_university: "ready_for_csi_testing",
+  production_check: "production_check",
   live: "live",
 };
 const RETURNED: RolloutStatus[] = ["csi_head_changes_requested", "university_edits_requested"];
 const CSI_EDITABLE: RolloutStatus[] = ["awaiting_csi_head", "csi_head_changes_requested", "university_edits_requested"];
 const HEAD_REVIEW: RolloutStatus[] = ["awaiting_csi_head", "csi_head_changes_requested"];
-const CONTENT_PHASE: RolloutStatus[] = ["with_content_team", "ready_for_csi_testing", "university_beta_review"];
+const CONTENT_PHASE: RolloutStatus[] = [
+  "with_content_team",
+  "ready_for_csi_testing",
+  "university_beta_review",
+  "beta_changes_requested",
+  "beta_approved_by_university",
+  "production_check",
+];
 
 export function RolloutDetailPage() {
   const { rolloutId = "" } = useParams();
@@ -61,10 +70,14 @@ export function RolloutDetailPage() {
   const data = rollout.data;
   const internal = can("view_internal");
   const steps = Object.keys(STEP_LABELS)
-    .filter((value) => internal || !INTERNAL_STEPS.includes(value))
     .map((value) => ({
       value,
-      label: value === STEP_OF[data.status] ? STATUS_LABELS[data.status] : STEP_LABELS[value],
+      label:
+        value !== STEP_OF[data.status]
+          ? STEP_LABELS[value]
+          : data.status === "with_content_team" && data.content_stage
+            ? CONTENT_STAGE_LABELS[data.content_stage]
+            : STATUS_LABELS[data.status],
     }));
 
   const refresh = async () => {
@@ -82,9 +95,11 @@ export function RolloutDetailPage() {
     ? "CSI and your university see comments."
     : HEAD_REVIEW.includes(data.status)
       ? "CSI only: the university doesn't see comments while the CSI Head is reviewing."
-      : CONTENT_PHASE.includes(data.status) || can("prepare_content")
-        ? "CSI and the content team only: the university doesn't see comments while the course is prepared."
-        : data.sent_to_university_at
+      : can("prepare_content")
+        ? "CSI and your team only: the university doesn't see the content team's comments."
+        : CONTENT_PHASE.includes(data.status)
+          ? "The university sees your comments. The content team's comments stay within CSI."
+          : data.sent_to_university_at
           ? "The university sees comments."
           : "CSI only until this is sent to the university.";
 
@@ -99,19 +114,28 @@ export function RolloutDetailPage() {
           title={
             <span className="flex items-center gap-3">
               {data.university.code} · {data.course.code} {data.course.title}
-              <StatusPill status={data.status} />
+              <StatusPill status={data.status} stage={data.content_stage} />
             </span>
           }
           subtitle={`${data.term.name} · Coordinator: ${data.coordinator?.full_name ?? "—"}`}
           actions={
             <>
-              <TransitionActions actions={data.available_actions} onSubmit={transition} />
+              <TransitionActions actions={data.available_actions} onSubmit={transition} warnings={openEditWarnings(data.requests)} defaultReasons={forwardedBetaChanges(data.requests)} />
               <SidePanelToggle open={activityOpen} onToggle={() => setActivityOpen(!activityOpen)} />
             </>
           }
         />
 
-        <RequestBanner rounds={data.requests} universityCode={data.university.code} internal={internal} editSla={internal ? data.edit_sla : null} />
+        <RequestBanner
+          rounds={data.requests}
+          universityCode={data.university.code}
+          internal={internal}
+          editSla={internal ? data.edit_sla : null}
+          rolloutId={rolloutId}
+          canMarkEdits={internal && can("manage_courses")}
+          canAddEdits={!internal && can("review_rollout")}
+          onChanged={refresh}
+        />
 
         <Card>
           <StatusStepper steps={steps} current={STEP_OF[data.status]} complete={data.status === "live"} failed={RETURNED.includes(data.status)} />
@@ -162,7 +186,7 @@ export function RolloutDetailPage() {
           </div>
 
           <div className="space-y-6">
-            {internal && <ContentPanel key={`${data.status}-${data.content_stage}`} rollout={data} onChanged={refresh} />}
+            {internal ? <ContentPanel key={`${data.status}-${data.content_stage}`} rollout={data} onChanged={refresh} /> : <CourseProgressPanel rollout={data} />}
             <Card title="Details">
               <dl className="space-y-3 text-sm">
                 <Detail label="University">{data.university.name}</Detail>
@@ -214,6 +238,27 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function openUniversityRound(rounds: RequestRound[]): RequestRound | undefined {
+  return rounds.find((round) => round.requested_by === "university" && round.state !== "addressed");
+}
+
+/** Sending a revision or a new beta with edits not ticked off is allowed, but worth a second look. */
+function openEditWarnings(rounds: RequestRound[]): Record<string, string> {
+  const open = openUniversityRound(rounds);
+  const pending = open?.edits.filter((edit) => !edit.done).length ?? 0;
+  if (!open || !pending) return {};
+  const text = `${pending} of ${open.edits.length} requested ${open.about === "beta" ? "changes" : "edits"} ${pending === 1 ? "isn't" : "aren't"} marked done. You can still send; the university will see which ones were made.`;
+  return open.about === "beta" ? { share_beta_with_university: text } : { send_to_university: text, submit_to_csi_head: text, approve_and_send: text };
+}
+
+/** CSI passes the university's beta changes on to the content team, editing them as needed. */
+function forwardedBetaChanges(rounds: RequestRound[]): Record<string, string> {
+  const open = openUniversityRound(rounds);
+  if (open?.about !== "beta") return {};
+  const points = open.edits.length ? open.edits.map((edit, index) => `${index + 1}. ${edit.description}`).join("\n") : open.reason;
+  return { request_content_fixes: `The university asked for:\n${points}` };
+}
+
 function nextStepText(rollout: RolloutDetail, internal: boolean): string {
   const since = timeSince(rollout.status_changed_at);
   switch (rollout.status) {
@@ -236,11 +281,23 @@ function nextStepText(rollout: RolloutDetail, internal: boolean): string {
         ? "Approved by the university. Hand it over to a content team to build the course content and load it."
         : "You approved this course. CSI will prepare it and let you know when it is live.";
     case "with_content_team":
-      return `With ${rollout.content_team?.name ?? "the content team"} (${since})${rollout.content_stage_display ? `, ${rollout.content_stage_display.toLowerCase()}` : ""}. They build the course content and slides from the approved document, load it, then hand it back to CSI with a beta link for testing.`;
+      if (!internal) return `CSI is preparing your course (${since}): building the content and loading it. Next, CSI tests it on beta.`;
+      return `With ${rollout.content_team?.name ?? "the content team"} (${since}). They build the course content and slides from the approved document, load it, then push it to beta for CSI testing.`;
     case "ready_for_csi_testing":
-      return `Back with CSI for testing (${since}). Test the beta, then send it back to the content team with what to fix, record that the university is reviewing it, or mark it Live.`;
+      if (!internal) return `CSI is testing the course on beta (${since}). They may share the beta with you to review.`;
+      return `On beta for CSI testing (${since}). Test it, share it with the university if needed, or send it back to the content team with what to fix. The content team pushes to production when ready.`;
     case "university_beta_review":
-      return `The university is reviewing the beta (${since}). Mark it Live once they confirm, or send it back to the content team with their changes.`;
+      if (!internal) return `The beta is ready for you (${since}). Open it from Course preparation, then approve it or request changes.`;
+      return `The university is reviewing the beta (${since}). They approve it or request changes; production waits for their approval. If they approved outside the platform, record it.`;
+    case "beta_changes_requested":
+      if (!internal) return `You requested changes to the beta ${since} ago. CSI is on it; you'll be notified when the updated beta is shared.`;
+      return `The university requested changes to the beta (see above, ${since}). Reply in the comments, then send them back to the content team, or share the beta again if nothing needs to change.`;
+    case "beta_approved_by_university":
+      if (!internal) return `You approved the beta (${since}). The content team pushes it to production next, then CSI checks it before it goes live.`;
+      return `The university approved the beta (${since}). The content team pushes it to production next.`;
+    case "production_check":
+      if (!internal) return `The course is on production (${since}). CSI is doing a final check before it goes live.`;
+      return `Pushed to production (${since}). Check the course on production, then mark it Live, or send it back to the content team with what to fix.`;
     case "live":
       return "Live. The course document is frozen for this semester.";
   }

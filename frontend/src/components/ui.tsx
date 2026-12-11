@@ -2,7 +2,7 @@ import { AlertTriangle, ChevronDown, Loader2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 
-import type { RolloutStatus, SlaStatus } from "../api/types";
+import type { ContentStage, RolloutStatus, SlaStatus } from "../api/types";
 import { humanize } from "../lib/format";
 import { Collapse, EASE_OUT } from "../lib/motion";
 import { cx } from "../lib/tremor/cx";
@@ -100,6 +100,9 @@ const STATUS_TONES: Record<RolloutStatus, string> = {
   with_content_team: "bg-teal-50 text-teal-800 ring-teal-600/30",
   ready_for_csi_testing: "bg-fuchsia-50 text-fuchsia-800 ring-fuchsia-600/30",
   university_beta_review: "bg-cyan-50 text-cyan-800 ring-cyan-600/30",
+  beta_changes_requested: "bg-amber-50 text-amber-800 ring-amber-600/30",
+  beta_approved_by_university: "bg-emerald-50 text-emerald-800 ring-emerald-600/30",
+  production_check: "bg-indigo-50 text-indigo-800 ring-indigo-600/30",
   live: "bg-emerald-50 text-emerald-800 ring-emerald-600/30",
 };
 
@@ -110,15 +113,26 @@ export const STATUS_LABELS: Record<RolloutStatus, string> = {
   university_edits_requested: "Edits requested by university",
   approved_by_university: "Approved by university",
   with_content_team: "With content team",
-  ready_for_csi_testing: "Ready for CSI testing",
+  ready_for_csi_testing: "Beta testing",
   university_beta_review: "University reviewing beta",
+  beta_changes_requested: "Beta changes requested",
+  beta_approved_by_university: "Beta approved by university",
+  production_check: "Production check",
   live: "Live",
 };
 
-export function StatusPill({ status, label }: { status: string; label?: string }) {
+export const CONTENT_STAGE_LABELS: Record<ContentStage, string> = {
+  course_creation: "Course creation",
+  content_loading: "Content loading",
+  fixing_issues: "Fixing issues from testing",
+};
+
+/** With the content team, the pill names the stage instead ("Content team · Content loading"). */
+export function StatusPill({ status, label, stage }: { status: string; label?: string; stage?: ContentStage | "" | null }) {
+  const withStage = status === "with_content_team" && stage;
   return (
-    <TremorBadge variant="neutral" className={cx("py-0.5", STATUS_TONES[status as RolloutStatus])}>
-      {label ?? STATUS_LABELS[status as RolloutStatus] ?? humanize(status)}
+    <TremorBadge variant="neutral" className={cx("py-0.5", STATUS_TONES[status as RolloutStatus], withStage && stage === "fixing_issues" && "bg-amber-50 text-amber-800 ring-amber-600/30")}>
+      {label ?? (withStage ? `Content team · ${CONTENT_STAGE_LABELS[stage]}` : (STATUS_LABELS[status as RolloutStatus] ?? humanize(status)))}
     </TremorBadge>
   );
 }

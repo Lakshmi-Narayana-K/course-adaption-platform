@@ -34,15 +34,29 @@ describe("TransitionActions", () => {
     { action: "submit_to_csi_head", label: "Ask CSI Head to approve", to_state: "awaiting_csi_head", requires_reason: false },
   ];
 
-  it("requires a reason when the action needs one", async () => {
+  it("asks the university for one or more separate edits", async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(<TransitionActions actions={actions} onSubmit={onSubmit} />);
     fireEvent.click(screen.getByRole("button", { name: "Request Edits" }));
     const confirm = screen.getByRole("button", { name: "Confirm" });
     expect(confirm).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Reason (required)"), { target: { value: "Shorter labs" } });
+    fireEvent.change(screen.getByLabelText("Edit 1"), { target: { value: "Shorter labs" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add another edit" }));
+    fireEvent.change(screen.getByLabelText("Edit 2"), { target: { value: "Add a capstone" } });
+    expect(screen.getByText("2 edits")).toBeInTheDocument();
     fireEvent.click(confirm);
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ action: "request_edits", reason: "Shorter labs" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ action: "request_edits", reason: "", edits: ["Shorter labs", "Add a capstone"] }));
+  });
+
+  it("requires a reason when the action needs one", async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<TransitionActions actions={[{ action: "request_content_fixes", label: "Send back to content team", to_state: "with_content_team", requires_reason: true }]} onSubmit={onSubmit} />);
+    fireEvent.click(screen.getByRole("button", { name: "Send back to content team" }));
+    const confirm = screen.getByRole("button", { name: "Confirm" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Reason (required)"), { target: { value: "Lab 2 is empty" } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ action: "request_content_fixes", reason: "Lab 2 is empty" }));
   });
 
   it("tells a coordinator the revision waits for the CSI Head", () => {
@@ -91,6 +105,16 @@ describe("TransitionActions", () => {
     fireEvent.change(screen.getByLabelText("Test access"), { target: { value: "user: tester" } });
     fireEvent.click(confirm);
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ beta_url: "https://beta.example.com", beta_access: "user: tester" })));
+  });
+
+  it("asks for the production link when pushing to production", async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<TransitionActions actions={[{ action: "push_to_production", label: "Pushed to production", to_state: "production_check", requires_reason: false }]} onSubmit={onSubmit} />);
+    fireEvent.click(screen.getByRole("button", { name: "Pushed to production" }));
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Production link"), { target: { value: "https://learn.example.edu/py101" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ action: "push_to_production", prod_url: "https://learn.example.edu/py101" })));
   });
 
   it("renders nothing when no actions are available", () => {

@@ -315,6 +315,11 @@ class CourseRollout(TimeStampedModel):
     beta_url = models.URLField(max_length=1000, blank=True)
     beta_access_encrypted = models.TextField(blank=True)
     ready_for_testing_at = models.DateTimeField(null=True, blank=True)
+    beta_shared_with_university_at = models.DateTimeField(null=True, blank=True)
+    beta_approved_at = models.DateTimeField(null=True, blank=True)
+    prod_url = models.URLField(max_length=1000, blank=True)
+    prod_access_encrypted = models.TextField(blank=True)
+    pushed_to_prod_at = models.DateTimeField(null=True, blank=True)
     live_at = models.DateTimeField(null=True, blank=True)
     raised_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="raised_rollouts"
@@ -376,6 +381,28 @@ class CommunicationEntry(TimeStampedModel):
 
     def __str__(self) -> str:
         return f"{self.get_entry_type_display()} / {self.channel} by {self.author}"
+
+
+class RequestedEdit(TimeStampedModel):
+    """One point a university asked to change, tracked until CSI marks it done."""
+
+    rollout = models.ForeignKey(CourseRollout, on_delete=models.CASCADE,
+                                related_name="requested_edits")
+    request_log = models.ForeignKey("AuditLog", on_delete=models.PROTECT,
+                                    related_name="requested_edits")
+    description = models.TextField()
+    added_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                 related_name="+")
+    added_later = models.BooleanField(default=False)
+    done_at = models.DateTimeField(null=True, blank=True)
+    done_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                null=True, blank=True, related_name="+")
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self) -> str:
+        return self.description[:60]
 
 
 # --------------------------------------------------------------------------- #

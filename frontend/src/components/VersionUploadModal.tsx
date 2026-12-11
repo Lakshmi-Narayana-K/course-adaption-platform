@@ -4,6 +4,7 @@ import { api, toFormData } from "../api/client";
 import type { CourseVersion } from "../api/types";
 import { errorMessage } from "../lib/useApi";
 import { AskHeadToggle } from "./AskHeadToggle";
+import { FileDropzone } from "./FileDropzone";
 import { Button, ErrorBanner, Field, Input, Modal, TextArea } from "./ui";
 
 /** Uploads the next version of the course document as a link, a file, or both. */
@@ -58,13 +59,19 @@ export function VersionUploadModal({
         <Field label="Google Docs link">
           <Input type="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://docs.google.com/document/d/…" />
         </Field>
-        <Field label="Or upload a Word file (.docx)">
-          <input
-            type="file"
+        <div className="flex items-center gap-3 text-xs font-medium uppercase tracking-wide text-gray-400">
+          <span className="h-px flex-1 bg-gray-200" /> or <span className="h-px flex-1 bg-gray-200" />
+        </div>
+        <div className="text-sm">
+          <span className="mb-1 block font-medium text-gray-900">Word file</span>
+          <FileDropzone
+            file={file}
+            onChange={setFile}
             accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            aria-label="Document file"
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)} className="text-sm" />
-        </Field>
+            label="Document file"
+            hint="Word file (.docx)"
+          />
+        </div>
         <Field label="What changed">
           <TextArea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="e.g. Moved Graphs before Trees" />
         </Field>

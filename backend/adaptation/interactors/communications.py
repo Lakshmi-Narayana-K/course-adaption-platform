@@ -2,7 +2,6 @@ from django.db import transaction
 from django.utils import timezone
 
 from adaptation.constants.enums import (
-    CONTENT_PHASE_STATUSES,
     CSI_HEAD_REVIEW_STATUSES,
     AuditEntityType,
     CommunicationChannel,
@@ -18,16 +17,17 @@ from adaptation.exceptions import DomainError
 from adaptation.models import CommunicationEntry, Course, CourseRollout, UniversityContact
 from adaptation.storages.artifact_storage import ArtifactStorageService
 
-INTERNAL_DISCUSSION_STATUSES = CSI_HEAD_REVIEW_STATUSES | CONTENT_PHASE_STATUSES
+# Reasons CSI gives the content team are QA findings, not messages for the university.
+INTERNAL_REASONS = frozenset({"request_content_fixes"})
 
 
-def visibility_for(actor: Actor, rollout: CourseRollout | None) -> str:
-    """CSI talk during the Head's review and the content phase, course-level discussion, and
-    anything the content team says stay CSI-only."""
+def visibility_for(actor: Actor, rollout: CourseRollout | None, reason_for: str = "") -> str:
+    """CSI talk during the Head's review, course-level discussion, CSI's findings for the
+    content team, and anything the content team says stay CSI-only."""
     if actor.is_university_scoped:
         return Visibility.EXTERNAL
-    if (rollout is None or rollout.status in INTERNAL_DISCUSSION_STATUSES
-            or actor.role == Role.CONTENT_TEAM):
+    if (rollout is None or rollout.status in CSI_HEAD_REVIEW_STATUSES
+            or actor.role == Role.CONTENT_TEAM or reason_for in INTERNAL_REASONS):
         return Visibility.INTERNAL
     return Visibility.EXTERNAL
 
@@ -76,7 +76,7 @@ def post_communication(
     elif channel == CommunicationChannel.PLATFORM:
         raise DomainError("Interaction logs need an offline channel: call, email or meeting.")
 
-    visibility = visibility_for(actor, rollout)
+    visibility = visibility_for(actor, rollout, reason_for)
     entry = CommunicationEntry(
         course=course,
         rollout=rollout,

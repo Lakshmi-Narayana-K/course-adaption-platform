@@ -11,16 +11,24 @@ import { formatDateTime, labelFor } from "../lib/format";
 import { EASE_OUT, staggerIn } from "../lib/motion";
 import { useApi } from "../lib/useApi";
 
-const STATUS_TABS: (RolloutStatus | "")[] = ["", "awaiting_university_review", "university_edits_requested", "approved_by_university", "live"];
+const STATUS_TABS: (RolloutStatus | "")[] = [
+  "",
+  "awaiting_university_review",
+  "university_edits_requested",
+  "approved_by_university",
+  "with_content_team",
+  "ready_for_csi_testing",
+  "university_beta_review",
+  "beta_changes_requested",
+  "beta_approved_by_university",
+  "production_check",
+  "live",
+];
 const CSI_STATUS_TABS: (RolloutStatus | "")[] = [
   "",
   "awaiting_csi_head",
   "csi_head_changes_requested",
-  ...STATUS_TABS.slice(1, -1),
-  "with_content_team",
-  "ready_for_csi_testing",
-  "university_beta_review",
-  "live",
+  ...STATUS_TABS.slice(1),
 ];
 
 export function RolloutsPage() {
@@ -46,7 +54,7 @@ export function RolloutsPage() {
         title="Rollouts"
         subtitle={
           can("view_internal")
-            ? "Each course sent to a university for a semester: university review and approval, then the content team, CSI testing and Live."
+            ? "Each course sent to a university for a semester: university review and approval, then the content team, beta testing, the production check and Live."
             : "Courses CSI has sent you for review this semester."
         }
       />
@@ -101,7 +109,7 @@ export function RolloutsPage() {
                 </Td>
                 <Td>{rollout.term.name}</Td>
                 <Td>
-                  <StatusPill status={rollout.status} />
+                  <StatusPill status={rollout.status} stage={rollout.content_stage} />
                 </Td>
                 <Td>
                   <span className="flex flex-col items-start gap-1">

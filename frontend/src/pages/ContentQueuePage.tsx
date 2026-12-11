@@ -12,7 +12,7 @@ import { useApi } from "../lib/useApi";
 /** The content team's queue (only their team's rollouts): work handed to them, what is back with CSI for testing, and what went live. */
 export function ContentQueuePage() {
   const queue = useApi(() => api.get<Rollout[]>("/rollouts/", { status: "with_content_team" }), []);
-  const testing = useApi(() => api.get<Rollout[]>("/rollouts/", { status: "ready_for_csi_testing,university_beta_review" }), []);
+  const testing = useApi(() => api.get<Rollout[]>("/rollouts/", { status: "ready_for_csi_testing,university_beta_review,beta_changes_requested,beta_approved_by_university,production_check" }), []);
   const live = useApi(() => api.get<Rollout[]>("/rollouts/", { status: "live" }), []);
   const waiting = [...(queue.data ?? [])].sort((a, b) => (a.handed_to_content_at ?? "").localeCompare(b.handed_to_content_at ?? ""));
   const recent = [...(live.data ?? [])].sort((a, b) => (b.live_at ?? "").localeCompare(a.live_at ?? "")).slice(0, 10);
@@ -21,7 +21,7 @@ export function ContentQueuePage() {
     <div className="space-y-6">
       <PageHeader
         title="Content queue"
-        subtitle="Courses the university approved and CSI handed to your team. Build the content from the approved document, load it, update the stage as you go, then hand it back to CSI with a beta link for testing."
+        subtitle="Courses the university approved and CSI handed to your team. Build the content from the approved document, load it, update the stage as you go, push it to beta for CSI testing, then to production."
       />
       <ErrorBanner message={queue.error ?? testing.error ?? live.error} />
       <Card title={`With your team (${waiting.length})`}>
@@ -52,11 +52,11 @@ export function ContentQueuePage() {
           <EmptyState>Nothing handed over right now.</EmptyState>
         )}
       </Card>
-      <Card title={`Back with CSI for testing (${testing.data?.length ?? 0})`}>
+      <Card title={`With CSI on beta or production (${testing.data?.length ?? 0})`}>
         {testing.loading && !testing.data ? (
           <Spinner />
         ) : testing.data?.length ? (
-          <Table headers={["Rollout", "Status", "Coordinator", "Handed back"]}>
+          <Table headers={["Rollout", "Status", "Coordinator", "Pushed to beta"]}>
             {testing.data.map((rollout, index) => (
               <motion.tr key={rollout.id} {...staggerIn(index)} className="hover:bg-gray-50">
                 <Td>
@@ -73,7 +73,7 @@ export function ContentQueuePage() {
             ))}
           </Table>
         ) : (
-          <EmptyState>Nothing with CSI for testing.</EmptyState>
+          <EmptyState>Nothing with CSI right now.</EmptyState>
         )}
       </Card>
       <Card title="Recently live">

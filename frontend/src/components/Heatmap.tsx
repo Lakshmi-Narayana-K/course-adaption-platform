@@ -13,6 +13,9 @@ const CELLS: Record<RolloutStatus, { label: string; tone: string }> = {
   with_content_team: { label: "Content team", tone: "bg-lime-200 text-lime-900" },
   ready_for_csi_testing: { label: "CSI testing", tone: "bg-fuchsia-200 text-fuchsia-900" },
   university_beta_review: { label: "Beta review", tone: "bg-cyan-100 text-cyan-900" },
+  beta_changes_requested: { label: "Beta changes", tone: "bg-amber-100 text-amber-900" },
+  beta_approved_by_university: { label: "Beta approved", tone: "bg-emerald-100 text-emerald-900" },
+  production_check: { label: "Prod check", tone: "bg-indigo-200 text-indigo-900" },
   live: { label: "Live", tone: "bg-emerald-300 text-emerald-900" },
 };
 

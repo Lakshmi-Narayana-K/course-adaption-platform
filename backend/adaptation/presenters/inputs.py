@@ -55,13 +55,27 @@ class RaiseForApprovalInput(serializers.Serializer):
     ask_csi_head = serializers.BooleanField(required=False, default=False)
 
 
+class EditsInput(serializers.Serializer):
+    edits = serializers.ListField(child=serializers.CharField(allow_blank=True), allow_empty=False)
+
+
+class RequestedEditInput(serializers.Serializer):
+    done = serializers.BooleanField()
+
+
 class TransitionInput(serializers.Serializer):
     action = serializers.CharField()
+    edits = serializers.ListField(child=serializers.CharField(allow_blank=True), required=False,
+                                  default=list)
     reason = serializers.CharField(required=False, allow_blank=True, default="")
     on_behalf_of = serializers.CharField(required=False, allow_blank=True, default="")
     content_team_id = serializers.UUIDField(required=False, allow_null=True)
     beta_url = serializers.URLField(required=False, allow_blank=True, default="",
                                     max_length=1000)
+    prod_url = serializers.URLField(required=False, allow_blank=True, default="",
+                                    max_length=1000)
+    prod_access = serializers.CharField(required=False, allow_blank=True, default="",
+                                        trim_whitespace=False)
     beta_access = serializers.CharField(required=False, allow_blank=True, default="",
                                         trim_whitespace=False)
 

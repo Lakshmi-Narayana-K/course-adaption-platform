@@ -15,6 +15,11 @@ when a coordinator asks (and then the rollout waits for the Head's decision):
     Awaiting CSI Head approval ──Request Changes──▶ Changes requested by CSI Head
     Ready for CSI testing / University reviewing beta ──Send back to content team──▶
     With content team
+
+    University reviewing beta ──Beta looks good──▶ Beta approved by university
+    University reviewing beta ──Request beta changes──▶ Beta changes requested
+    Beta changes requested ──Send back to content team / Share beta again──▶ ...
+    Once the beta is shared, production waits for the university's beta approval.
 """
 
 from dataclasses import dataclass
@@ -48,7 +53,8 @@ def _t(action, label, from_states, to_state, permission, *, requires_reason=Fals
     )
 
 
-CSI_TESTING = [RS.READY_FOR_CSI_TESTING, RS.UNIVERSITY_BETA_REVIEW]
+BETA_TESTING = [RS.READY_FOR_CSI_TESTING, RS.UNIVERSITY_BETA_REVIEW,
+                RS.BETA_CHANGES_REQUESTED, RS.BETA_APPROVED_BY_UNIVERSITY]
 
 ROLLOUT_TRANSITIONS: tuple[Transition, ...] = (
     _t("approve_and_send", "Approve & Send to University", [RS.AWAITING_CSI_HEAD],
@@ -67,11 +73,22 @@ ROLLOUT_TRANSITIONS: tuple[Transition, ...] = (
        RS.EDITS_REQUESTED_BY_UNIVERSITY, Permission.REVIEW_ROLLOUT, requires_reason=True),
     _t("hand_over_to_content", "Hand over to content team", [RS.APPROVED_BY_UNIVERSITY],
        RS.WITH_CONTENT_TEAM, Permission.MANAGE_COURSES),
-    _t("ready_for_testing", "Hand back to CSI for testing", [RS.WITH_CONTENT_TEAM],
+    _t("ready_for_testing", "Pushed to beta", [RS.WITH_CONTENT_TEAM],
        RS.READY_FOR_CSI_TESTING, Permission.PREPARE_CONTENT),
-    _t("share_beta_with_university", "Shared beta with university", [RS.READY_FOR_CSI_TESTING],
+    _t("push_to_production", "Pushed to production",
+       [RS.WITH_CONTENT_TEAM, RS.READY_FOR_CSI_TESTING, RS.BETA_APPROVED_BY_UNIVERSITY],
+       RS.PRODUCTION_CHECK, Permission.PREPARE_CONTENT),
+    _t("share_beta_with_university", "Shared beta with university",
+       [RS.READY_FOR_CSI_TESTING, RS.BETA_CHANGES_REQUESTED],
        RS.UNIVERSITY_BETA_REVIEW, Permission.MANAGE_COURSES),
-    _t("request_content_fixes", "Send back to content team", CSI_TESTING,
-       RS.WITH_CONTENT_TEAM, Permission.MANAGE_COURSES, requires_reason=True),
-    _t("go_live", "Mark Live", CSI_TESTING, RS.LIVE, Permission.MANAGE_COURSES),
+    _t("approve_beta", "Beta looks good", [RS.UNIVERSITY_BETA_REVIEW],
+       RS.BETA_APPROVED_BY_UNIVERSITY, Permission.REVIEW_ROLLOUT),
+    _t("request_beta_changes", "Request beta changes", [RS.UNIVERSITY_BETA_REVIEW],
+       RS.BETA_CHANGES_REQUESTED, Permission.REVIEW_ROLLOUT, requires_reason=True),
+    _t("record_beta_approval", "Record university's beta approval", [RS.UNIVERSITY_BETA_REVIEW],
+       RS.BETA_APPROVED_BY_UNIVERSITY, Permission.MANAGE_COURSES, requires_reason=True),
+    _t("request_content_fixes", "Send back to content team",
+       [*BETA_TESTING, RS.PRODUCTION_CHECK], RS.WITH_CONTENT_TEAM, Permission.MANAGE_COURSES,
+       requires_reason=True),
+    _t("go_live", "Mark Live", [RS.PRODUCTION_CHECK], RS.LIVE, Permission.MANAGE_COURSES),
 )

@@ -10,6 +10,7 @@ from adaptation.models import (
     CourseVersion,
     Notification,
     Program,
+    RequestedEdit,
     Term,
     University,
     UniversityContact,
@@ -108,7 +109,14 @@ class CourseRolloutAdmin(admin.ModelAdmin):
                     "status_changed_at")
     list_filter = ("status", "term", "university", "content_team")
     search_fields = ("university__code", "course__code")
-    exclude = ("beta_access_encrypted",)
+    exclude = ("beta_access_encrypted", "prod_access_encrypted")
+
+
+@admin.register(RequestedEdit)
+class RequestedEditAdmin(admin.ModelAdmin):
+    list_display = ("rollout", "description", "added_later", "done_at")
+    list_filter = ("added_later",)
+    readonly_fields = ("request_log",)
 
 
 @admin.register(CommunicationEntry)

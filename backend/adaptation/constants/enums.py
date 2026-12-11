@@ -33,8 +33,11 @@ class RolloutStatus(models.TextChoices):
     EDITS_REQUESTED_BY_UNIVERSITY = "university_edits_requested", "Edits requested by university"
     APPROVED_BY_UNIVERSITY = "approved_by_university", "Approved by university"
     WITH_CONTENT_TEAM = "with_content_team", "With content team"
-    READY_FOR_CSI_TESTING = "ready_for_csi_testing", "Ready for CSI testing"
+    READY_FOR_CSI_TESTING = "ready_for_csi_testing", "Beta testing"
     UNIVERSITY_BETA_REVIEW = "university_beta_review", "University reviewing beta"
+    BETA_CHANGES_REQUESTED = "beta_changes_requested", "Beta changes requested"
+    BETA_APPROVED_BY_UNIVERSITY = "beta_approved_by_university", "Beta approved by university"
+    PRODUCTION_CHECK = "production_check", "Production check"
     LIVE = "live", "Live"
 
 
@@ -42,10 +45,12 @@ class RolloutStatus(models.TextChoices):
 CSI_HEAD_REVIEW_STATUSES = frozenset({
     RolloutStatus.AWAITING_CSI_HEAD, RolloutStatus.CHANGES_REQUESTED_BY_CSI_HEAD,
 })
-# After the university's approval: content preparation, CSI testing and the beta review.
+# After the university's approval: content preparation, beta testing (with the university's
+# beta review) and CSI's check on production.
 CONTENT_PHASE_STATUSES = frozenset({
     RolloutStatus.WITH_CONTENT_TEAM, RolloutStatus.READY_FOR_CSI_TESTING,
-    RolloutStatus.UNIVERSITY_BETA_REVIEW,
+    RolloutStatus.UNIVERSITY_BETA_REVIEW, RolloutStatus.BETA_CHANGES_REQUESTED,
+    RolloutStatus.BETA_APPROVED_BY_UNIVERSITY, RolloutStatus.PRODUCTION_CHECK,
 })
 # CSI may upload a new version only while the document is with CSI.
 CSI_EDITABLE_STATUSES = CSI_HEAD_REVIEW_STATUSES | {RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY}
@@ -68,15 +73,17 @@ WAITING_ON_BY_STATUS = {
     RolloutStatus.WITH_CONTENT_TEAM: WaitingOn.CONTENT_TEAM,
     RolloutStatus.READY_FOR_CSI_TESTING: WaitingOn.CSI_TEAM,
     RolloutStatus.UNIVERSITY_BETA_REVIEW: WaitingOn.UNIVERSITY,
+    RolloutStatus.BETA_CHANGES_REQUESTED: WaitingOn.CSI_TEAM,
+    RolloutStatus.BETA_APPROVED_BY_UNIVERSITY: WaitingOn.CONTENT_TEAM,
+    RolloutStatus.PRODUCTION_CHECK: WaitingOn.CSI_TEAM,
     RolloutStatus.LIVE: WaitingOn.NOBODY,
 }
 
-# The content phase is internal (CSI relays the beta review offline): the university keeps
-# seeing its approval until Live.
+# Only the CSI Head's review is hidden: the university sees its edit request as still open.
+# Every content-phase step is visible to it.
 STATUS_AS_SEEN_BY_UNIVERSITY = {
     RolloutStatus.AWAITING_CSI_HEAD: RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY,
     RolloutStatus.CHANGES_REQUESTED_BY_CSI_HEAD: RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY,
-    **{status: RolloutStatus.APPROVED_BY_UNIVERSITY for status in CONTENT_PHASE_STATUSES},
 }
 
 

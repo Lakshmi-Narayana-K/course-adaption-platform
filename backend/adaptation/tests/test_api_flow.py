@@ -77,7 +77,10 @@ def test_full_flow_through_the_api(world):
     assert handed.data["status"] == "with_content_team"
     assert handed.data["content_team"]["name"] == "Python team"
     assert handed.data["content_stage"] == "course_creation"
-    assert univ.get(f"/api/v1/rollouts/{rollout_id}/").data["status"] == "approved_by_university"
+    university_handed = univ.get(f"/api/v1/rollouts/{rollout_id}/").data
+    assert university_handed["status"] == "with_content_team"
+    assert university_handed["content_stage"] == "course_creation"
+    assert university_handed["content_team"] is None
 
     content = world.client(world.content)
     staged = content.post(f"/api/v1/rollouts/{rollout_id}/content-stage/",
@@ -96,6 +99,13 @@ def test_full_flow_through_the_api(world):
     assert retested.data["requests"][0]["state"] == "addressed"
     assert _transition(csi, rollout_id, "share_beta_with_university").data["status"] == (
         "university_beta_review")
+    assert _transition(csi, rollout_id, "go_live").status_code == 400
+    assert _transition(univ, rollout_id, "approve_beta").data["status"] == (
+        "beta_approved_by_university")
+    prod = _transition(content, rollout_id, "push_to_production",
+                       prod_url="https://learn.ua.example.edu/py101", prod_access="admin / P#1")
+    assert prod.data["status"] == "production_check"
+    assert prod.data["has_prod_access"] is True
     assert _transition(content, rollout_id, "go_live").status_code == 403
     live = _transition(csi, rollout_id, "go_live", reason="UA confirmed on email")
     assert live.data["status"] == "live"
@@ -110,18 +120,24 @@ def test_full_flow_through_the_api(world):
         "content_stage_updated", "status_changed:ready_for_testing",
         "status_changed:request_content_fixes", "comment_posted",
         "status_changed:ready_for_testing", "status_changed:share_beta_with_university",
+        "status_changed:approve_beta", "status_changed:push_to_production",
         "status_changed:go_live",
     ]
     university_view = [entry["event_type"] for entry in univ.get(
         f"/api/v1/audit-logs/?rollout={rollout_id}").data]
     assert university_view == [
         "sent_to_university", "status_changed:request_edits", "comment_posted",
-        "sent_to_university", "status_changed:approve", "status_changed:go_live",
+        "sent_to_university", "status_changed:approve", "status_changed:hand_over_to_content",
+        "status_changed:ready_for_testing", "status_changed:request_content_fixes",
+        "status_changed:ready_for_testing", "status_changed:share_beta_with_university",
+        "status_changed:approve_beta", "status_changed:push_to_production",
+        "status_changed:go_live",
     ]
     university_detail = univ.get(f"/api/v1/rollouts/{rollout_id}/").data
     assert [r["requested_by"] for r in university_detail["requests"]] == ["university"]
-    assert university_detail["beta_url"] is None
+    assert university_detail["beta_url"] == beta["beta_url"]
     assert university_detail["content_team"] is None
+    assert university_detail["content_stage_note"] is None
 
 
 def test_invalid_actions_return_clear_errors(world):
@@ -141,11 +157,13 @@ def test_meta_exposes_enums_permissions_and_workflows(world):
     assert [s["value"] for s in data["enums"]["RolloutStatus"]] == [
         "awaiting_csi_head", "csi_head_changes_requested", "awaiting_university_review",
         "university_edits_requested", "approved_by_university", "with_content_team",
-        "ready_for_csi_testing", "university_beta_review", "live",
+        "ready_for_csi_testing", "university_beta_review", "beta_changes_requested",
+        "beta_approved_by_university", "production_check", "live",
     ]
     assert data["role_permissions"]["platform_admin"] == ["view_dashboard", "view_internal"]
     assert {t["action"] for t in data["workflows"]["rollout"]} == {
         "approve_and_send", "request_changes", "send_to_university", "submit_to_csi_head",
         "approve", "request_edits", "hand_over_to_content", "ready_for_testing",
-        "share_beta_with_university", "request_content_fixes", "go_live",
+        "push_to_production", "share_beta_with_university", "approve_beta",
+        "request_beta_changes", "record_beta_approval", "request_content_fixes", "go_live",
     }

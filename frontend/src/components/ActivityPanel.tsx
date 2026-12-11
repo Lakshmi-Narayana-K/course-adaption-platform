@@ -8,6 +8,7 @@ import { useAuth, useCan } from "../auth/AuthContext";
 import { formatDateTime, formatDuration, labelFor } from "../lib/format";
 import { EASE_OUT } from "../lib/motion";
 import { errorMessage, useApi } from "../lib/useApi";
+import { FileDropzone } from "./FileDropzone";
 import { Badge, Button, EmptyState, ErrorBanner, Field, Input, Modal, Select, Spinner, TextArea } from "./ui";
 
 type Scope = { rollout: string } | { course: string };
@@ -36,9 +37,14 @@ const EVENT_TEXT: Record<string, string> = {
   "status_changed:request_edits": "requested edits",
   "status_changed:hand_over_to_content": "handed it over to the content team",
   content_stage_updated: "updated the content stage",
-  "status_changed:ready_for_testing": "handed it back to CSI for testing",
+  edits_added: "added more edits",
+  "status_changed:ready_for_testing": "pushed it to beta for CSI testing",
+  "status_changed:push_to_production": "pushed it to production",
   "status_changed:request_content_fixes": "sent it back to the content team",
   "status_changed:share_beta_with_university": "shared the beta with the university for review",
+  "status_changed:approve_beta": "approved the beta",
+  "status_changed:request_beta_changes": "requested changes to the beta",
+  "status_changed:record_beta_approval": "recorded the university's beta approval",
   "status_changed:go_live": "marked the rollout live",
 };
 
@@ -46,6 +52,8 @@ const REASON_EVENTS = new Set([
   "status_changed:request_changes",
   "status_changed:request_edits",
   "status_changed:request_content_fixes",
+  "status_changed:request_beta_changes",
+  "status_changed:record_beta_approval",
   "base_version_changes_requested",
   "course_edit_changes_requested",
 ]);
@@ -139,7 +147,14 @@ function EventItem({ log }: { log: AuditLog }) {
         <div className="text-gray-800">
           <span className="font-medium">{log.actor.full_name}</span>
           {log.on_behalf_of && <span className="text-gray-500"> on behalf of {log.on_behalf_of}</span>}
-          <span className="text-gray-600"> {EVENT_TEXT[log.event_type] ?? log.event_type.replace("status_changed:", "").replace(/_/g, " ")}</span>
+          <span className="text-gray-600">
+            {" "}
+            {log.event_type === "content_stage_updated" && typeof log.after_data.stage === "string"
+              ? `moved the stage to ${log.after_data.stage}`
+              : log.event_type === "requested_edit_marked"
+                ? `${log.after_data.done ? "marked done" : "reopened"} the edit “${String(log.after_data.edit ?? "")}”`
+              : (EVENT_TEXT[log.event_type] ?? log.event_type.replace("status_changed:", "").replace(/_/g, " "))}
+          </span>
         </div>
         {log.to_status && (
           <div className="text-xs text-gray-500">
@@ -319,13 +334,12 @@ function InteractionModal({
         <Field label="Summary">
           <TextArea rows={4} value={body} onChange={(event) => setBody(event.target.value)} />
         </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Link (email thread, minutes)">
-            <Input type="url" value={attachmentUrl} onChange={(event) => setAttachmentUrl(event.target.value)} />
-          </Field>
-          <Field label="Attachment">
-            <input type="file" aria-label="Attachment" onChange={(event) => setFile(event.target.files?.[0] ?? null)} className="text-sm" />
-          </Field>
+        <Field label="Link (email thread, minutes)">
+          <Input type="url" value={attachmentUrl} onChange={(event) => setAttachmentUrl(event.target.value)} />
+        </Field>
+        <div className="text-sm">
+          <span className="mb-1 block font-medium text-gray-900">Attachment</span>
+          <FileDropzone file={file} onChange={setFile} label="Attachment" hint="Any file: minutes, email, recording" />
         </div>
         <Field label="On behalf of (optional)">
           <Input value={onBehalfOf} onChange={(event) => setOnBehalfOf(event.target.value)} />

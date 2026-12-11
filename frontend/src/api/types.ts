@@ -22,6 +22,9 @@ export type RolloutStatus =
   | "with_content_team"
   | "ready_for_csi_testing"
   | "university_beta_review"
+  | "beta_changes_requested"
+  | "beta_approved_by_university"
+  | "production_check"
   | "live";
 /** What the content team is working on while a rollout is with them. */
 export type ContentStage = "course_creation" | "content_loading" | "fixing_issues";
@@ -178,9 +181,21 @@ export interface AvailableAction {
  * revision ("with_csi_head" while the Head reviews it); a CSI Head round until the coordinator
  * resubmits; a CSI round to the content team until they hand back for testing.
  */
+export interface RequestedEdit {
+  id: string;
+  description: string;
+  added_later: boolean;
+  /** Null for a university until the revision reaches it. */
+  done: boolean | null;
+  done_at: string | null;
+  done_by: UserBrief | null;
+}
+
 export interface RequestRound {
   id: string;
   requested_by: "university" | "csi_head" | "csi_team";
+  /** A university round is about the course document or the beta. */
+  about: "document" | "beta";
   requested_by_user: UserBrief;
   requested_at: string;
   reason: string;
@@ -188,6 +203,8 @@ export interface RequestRound {
   state: "open" | "with_csi_head" | "addressed";
   addressed_at: string | null;
   addressed_version: string | null;
+  /** The separate points of a university's request (empty for older or CSI rounds). */
+  edits: RequestedEdit[];
 }
 
 export interface Rollout {
@@ -241,6 +258,13 @@ export interface RolloutDetail extends Rollout {
   beta_url: string | null;
   has_beta_access: boolean | null;
   can_reveal_beta_access: boolean | null;
+  /** The note explaining the current content stage (internal only). */
+  content_stage_note: { note: string; by: UserBrief; at: string } | null;
+  /** Where the course runs for students; universities get it once the course is live. */
+  prod_url: string | null;
+  pushed_to_prod_at: string | null;
+  has_prod_access: boolean | null;
+  can_reveal_prod_access: boolean | null;
 }
 
 export interface EditSla {

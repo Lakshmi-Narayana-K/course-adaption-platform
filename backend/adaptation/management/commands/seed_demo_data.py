@@ -64,7 +64,7 @@ WAITING_ON_RECIPIENT = (
     | Q(recipient__profile__role=Role.CSI_MEMBER, rollout__status__in=(
         RolloutStatus.CHANGES_REQUESTED_BY_CSI_HEAD, RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY,
         RolloutStatus.APPROVED_BY_UNIVERSITY, RolloutStatus.READY_FOR_CSI_TESTING,
-        RolloutStatus.UNIVERSITY_BETA_REVIEW))
+        RolloutStatus.UNIVERSITY_BETA_REVIEW, RolloutStatus.PRODUCTION_CHECK))
     | Q(recipient__profile__role=Role.CONTENT_TEAM, rollout__status=RolloutStatus.WITH_CONTENT_TEAM)
     | Q(recipient__profile__role__in=UNIVERSITY_ROLES,
         rollout__status=RolloutStatus.AWAITING_UNIVERSITY_REVIEW)
@@ -239,6 +239,14 @@ class Command(BaseCommand):
                          beta_access=f"Tester login: csi.{code}@beta.example.com / "
                                      f"Beta#{rollout.university.code}2026")
 
+    def _prod(self, rollout, actor, note=""):
+        code = f"{rollout.course.code}-{rollout.university.code}".lower()
+        return self._act(rollout, actor, "push_to_production", note,
+                         prod_url=f"https://learn.{rollout.university.code.lower()}.example.edu/"
+                                  f"{code}",
+                         prod_access=f"Admin login: csi.{code}@niat.example.com / "
+                                     f"Prod#{rollout.university.code}2026")
+
     def _stage(self, rollout, actor, stage, note=""):
         rollout.refresh_from_db()
         return rollout_ops.update_content_stage(actor, rollout, stage=stage, note=note)
@@ -306,8 +314,15 @@ class Command(BaseCommand):
         web_svu = self._raise("WEB301", ["SVU"], actor=self.csi2_actor)[0]
         self._comment(self.aur_member, "Our students haven't done Docker before. Can the "
                       "deployment module start with a containers primer?", rollout=web_aur)
-        self._act(web_aur, aur, "request_edits",
-                  "Add a one-week containers primer before the Deployment & CI module.")
+        self._act(web_aur, aur, "request_edits", edits=[
+            "Add a one-week containers primer before the Deployment & CI module.",
+            "Move the testing unit before deployment, with 6 hours of labs.",
+            "Give each unit an hour estimate so we can map it to our timetable.",
+        ])
+        rollout_ops.mark_requested_edit(self.csi_actor, web_aur.requested_edits.first(),
+                                        done=True)
+        rollout_ops.add_requested_edits(aur, web_aur, edits=[
+            "Add a mini project at the end of the React unit."])
         self._edits_due_in(web_aur, 5)
         self._comment(self.csi_actor, "Working on the primer with the content team; revised "
                       "document coming tomorrow.", rollout=web_aur)
@@ -351,6 +366,13 @@ class Command(BaseCommand):
         self._act(py_cdu, self.csi2_actor, "share_beta_with_university",
                   "Shared the beta with CDU's academic coordinator on a call.")
 
+        # WEB301 CDU: beta tested; the content team pushed it to production for CSI's check.
+        web_cdu = self._raise("WEB301", ["CDU"], actor=self.csi2_actor)[0]
+        self._act(web_cdu, cdu, "approve")
+        self._act(web_cdu, self.csi2_actor, "hand_over_to_content", content_team=self.web_team)
+        self._beta(web_cdu, self.content2_actor)
+        self._prod(web_cdu, self.content2_actor, "Beta passed CSI testing; pushed to CDU's LMS.")
+
         # PY101 SVU: live after one edit round returned within SLA.
         py_svu = self._raise("PY101", ["SVU"], actor=self.csi2_actor)[0]
         self._act(py_svu, svu, "request_edits", "Add a mini project on file handling.")
@@ -361,6 +383,7 @@ class Command(BaseCommand):
         self._act(py_svu, self.csi2_actor, "hand_over_to_content",
                   content_team=self.python_team)
         self._beta(py_svu, self.content_actor)
+        self._prod(py_svu, self.content_actor, "Beta signed off; same build pushed to SVU's LMS.")
         self._act(py_svu, self.csi2_actor, "go_live", "SVU confirmed the beta on email.")
         self._age(py_svu, 10)
 
@@ -374,6 +397,7 @@ class Command(BaseCommand):
         self._act(dsa_svu, svu, "approve")
         self._act(dsa_svu, self.csi2_actor, "hand_over_to_content", content_team=self.web_team)
         self._beta(dsa_svu, self.content2_actor)
+        self._prod(dsa_svu, self.content2_actor)
         self._act(dsa_svu, self.csi2_actor, "go_live")
         self._age(dsa_svu, 6)
 

@@ -4,7 +4,7 @@ from django.utils import timezone
 from adaptation.constants.enums import AuditEntityType, ContentStage, RolloutStatus
 from adaptation.constants.permissions import Permission
 from adaptation.domain import access_policy as policy
-from adaptation.domain.access_policy import Actor
+from adaptation.domain.access_policy import Actor, can_view_internal
 from adaptation.domain.audit import record_audit, snapshot
 from adaptation.domain.encryption import decrypt, encrypt
 from adaptation.domain.state_machine import rollout_state_machine
@@ -12,7 +12,15 @@ from adaptation.exceptions import DomainError, PermissionDeniedError
 from adaptation.interactors.common import edit_sla_snapshot, edits_due_at, seconds_since
 from adaptation.interactors.communications import post_communication
 from adaptation.interactors.courses import approved_base_versions
-from adaptation.models import ContentTeam, Course, CourseRollout, Term, University
+from adaptation.models import (
+    AuditLog,
+    ContentTeam,
+    Course,
+    CourseRollout,
+    RequestedEdit,
+    Term,
+    University,
+)
 
 APPROVAL_FIELDS = ("approved_by", "approved_at", "approval_note", "approval_on_behalf_of")
 
@@ -21,6 +29,13 @@ REASON_PREFIXES = {
     "request_changes": "CSI Head requested changes: ",
     "request_edits": "Requested edits: ",
     "request_content_fixes": "Sent back to the content team: ",
+    "request_beta_changes": "Requested beta changes: ",
+    "record_beta_approval": "Recorded the university's beta approval: ",
+}
+# A university request round stays open until the status it waits for comes back.
+REQUEST_ROUND_CLOSED_BY = {
+    "request_edits": RolloutStatus.AWAITING_UNIVERSITY_REVIEW,
+    "request_beta_changes": RolloutStatus.UNIVERSITY_BETA_REVIEW,
 }
 
 
@@ -129,15 +144,24 @@ def transition_rollout(
     content_team: ContentTeam | None = None,
     beta_url: str = "",
     beta_access: str = "",
+    prod_url: str = "",
+    prod_access: str = "",
+    edits: list[str] | None = None,
 ) -> CourseRollout:
     """Move a rollout along the workflow.
 
-    Handing over needs ``content_team``; handing back for testing needs ``beta_url`` (and may
-    replace the encrypted ``beta_access`` details).
+    Handing over needs ``content_team``. Pushing to beta needs ``beta_url`` and pushing to
+    production needs ``prod_url`` (after a beta); either may replace its encrypted access details.
+    Requesting edits or beta changes takes ``edits`` (any number of points), tracked one by
+    one. Once the beta is shared, production needs the university's beta approval.
     """
     rollout = CourseRollout.objects.select_for_update().get(pk=rollout.pk)
     policy.ensure_university_access(actor, rollout.university_id)
     policy.ensure_on_behalf_of_allowed(actor, on_behalf_of)
+    edit_points = _clean_edits(edits)
+    if action in REQUEST_ROUND_CLOSED_BY:
+        edit_points = edit_points or _clean_edits([note])
+        note = _numbered(edit_points)
     transition = rollout_state_machine.validate(
         entity=rollout, action=action, role=actor.role, reason=note
     )
@@ -174,6 +198,27 @@ def transition_rollout(
             rollout.beta_access_encrypted = encrypt(beta_access)
         rollout.ready_for_testing_at = now
         extra["beta_url"] = beta_url
+    if action == "share_beta_with_university":
+        rollout.beta_shared_with_university_at = now
+    if action in ("approve_beta", "record_beta_approval"):
+        rollout.beta_approved_at = now
+    if action == "request_beta_changes":
+        rollout.beta_approved_at = None
+    if action == "push_to_production":
+        if awaits_beta_approval(rollout):
+            raise DomainError("The university is reviewing the beta. Push to production once "
+                              "they approve it.", code="beta_approval_required")
+        if not rollout.beta_url:
+            raise DomainError("Push to beta for CSI testing before production.",
+                              code="beta_required_first")
+        if not prod_url:
+            raise DomainError("Add the production link CSI should check.",
+                              code="prod_url_required")
+        rollout.prod_url = prod_url
+        if prod_access:
+            rollout.prod_access_encrypted = encrypt(prod_access)
+        rollout.pushed_to_prod_at = now
+        extra["prod_url"] = prod_url
     if action == "request_content_fixes":
         rollout.content_stage = ContentStage.FIXING_ISSUES
     if action == "go_live":
@@ -181,10 +226,97 @@ def transition_rollout(
     rollout = _move(rollout, to_status=to_status, actor_user=actor.user,
                     event_type=f"status_changed:{action}", on_behalf_of=on_behalf_of,
                     extra_after=extra)
+    if action in REQUEST_ROUND_CLOSED_BY:
+        _create_edits(rollout, _latest_request_log(rollout), edit_points, actor.user)
     if action in REASON_PREFIXES:
         post_communication(actor, rollout=rollout, body=f"{REASON_PREFIXES[action]}{note}",
                            on_behalf_of=on_behalf_of, reason_for=action)
     return rollout
+
+
+def awaits_beta_approval(rollout: CourseRollout) -> bool:
+    """Once shared, the beta must be approved by the university before production."""
+    return bool(rollout.beta_shared_with_university_at) and not rollout.beta_approved_at
+
+
+def _clean_edits(edits: list[str] | None) -> list[str]:
+    return [edit.strip() for edit in (edits or []) if edit and edit.strip()]
+
+
+def _numbered(edits: list[str]) -> str:
+    if len(edits) == 1:
+        return edits[0]
+    return "\n".join(f"{number}. {edit}" for number, edit in enumerate(edits, 1))
+
+
+def _latest_request_log(rollout: CourseRollout) -> AuditLog | None:
+    return (rollout.audit_logs.filter(event_type__in=[
+        f"status_changed:{action}" for action in REQUEST_ROUND_CLOSED_BY])
+            .order_by("-created_at").first())
+
+
+def _open_request_log(rollout: CourseRollout) -> AuditLog | None:
+    """The university's request round still waiting for a revision or a new beta, if any."""
+    log = _latest_request_log(rollout)
+    if log is None or rollout.audit_logs.filter(
+            created_at__gt=log.created_at,
+            to_status=REQUEST_ROUND_CLOSED_BY[log.event_type.split(":", 1)[1]]).exists():
+        return None
+    return log
+
+
+def _create_edits(rollout: CourseRollout, log: AuditLog, edits: list[str], user,
+                  *, added_later: bool = False) -> None:
+    RequestedEdit.objects.bulk_create([
+        RequestedEdit(rollout=rollout, request_log=log, description=edit, added_by=user,
+                      added_later=added_later)
+        for edit in edits
+    ])
+
+
+@transaction.atomic
+def add_requested_edits(actor: Actor, rollout: CourseRollout, *,
+                        edits: list[str]) -> CourseRollout:
+    """The university adds points to its open request while CSI is still working on it."""
+    policy.require(actor, Permission.REVIEW_ROLLOUT)
+    policy.ensure_university_access(actor, rollout.university_id)
+    rollout = CourseRollout.objects.select_for_update().get(pk=rollout.pk)
+    log = _open_request_log(rollout)
+    if log is None:
+        raise DomainError("There is no open edit request to add to.", code="no_open_request")
+    points = _clean_edits(edits)
+    if not points:
+        raise DomainError("Add at least one edit.", code="edits_required")
+    _create_edits(rollout, log, points, actor.user, added_later=True)
+    record_audit(
+        entity_type=AuditEntityType.ROLLOUT,
+        actor_user=actor.user,
+        event_type="edits_added",
+        rollout=rollout,
+        after={"edits": points, "note": _numbered(points)},
+    )
+    return rollout
+
+
+@transaction.atomic
+def mark_requested_edit(actor: Actor, edit: RequestedEdit, *, done: bool) -> RequestedEdit:
+    """CSI ticks off a requested edit; the university sees it with the revision or new beta."""
+    policy.require(actor, Permission.MANAGE_COURSES)
+    rollout = CourseRollout.objects.select_for_update().get(pk=edit.rollout_id)
+    if _open_request_log(rollout) != edit.request_log:
+        raise DomainError("This request was already answered with a revision.",
+                          code="request_closed")
+    edit.done_at = timezone.now() if done else None
+    edit.done_by = actor.user if done else None
+    edit.save(update_fields=["done_at", "done_by", "updated_at"])
+    record_audit(
+        entity_type=AuditEntityType.ROLLOUT,
+        actor_user=actor.user,
+        event_type="requested_edit_marked",
+        rollout=rollout,
+        after={"edit": edit.description[:200], "done": done},
+    )
+    return edit
 
 
 @transaction.atomic
@@ -196,6 +328,9 @@ def update_content_stage(actor: Actor, rollout: CourseRollout, *, stage: str,
     if rollout.status != RolloutStatus.WITH_CONTENT_TEAM:
         raise DomainError("The stage can be updated only while the rollout is with the content "
                           "team.", code="not_with_content_team")
+    if stage == ContentStage.FIXING_ISSUES and rollout.content_stage != ContentStage.FIXING_ISSUES:
+        raise DomainError("Fixing issues starts only when CSI sends the rollout back from "
+                          "testing.", code="fixing_issues_set_by_csi")
     before = snapshot(rollout, ["content_stage"])
     rollout.content_stage = stage
     rollout.save(update_fields=["content_stage", "updated_at"])
@@ -211,16 +346,29 @@ def update_content_stage(actor: Actor, rollout: CourseRollout, *, stage: str,
     return rollout
 
 
-def reveal_beta_access(actor: Actor, rollout: CourseRollout) -> str:
-    """Only the rollout's coordinator and the assigned content team may read the credentials."""
+def can_reveal_beta_access(actor: Actor, rollout: CourseRollout) -> bool:
+    """The coordinator and the assigned content team; the university once CSI shares the beta."""
     user = actor.user
-    is_coordinator = rollout.coordinator_id == user.pk
-    in_team = (rollout.content_team_id is not None
-               and rollout.content_team.members.filter(pk=user.pk).exists())
-    if not (is_coordinator or in_team):
+    if actor.is_university_scoped:
+        return rollout.beta_shared_with_university_at is not None
+    return rollout.coordinator_id == user.pk or (
+        rollout.content_team_id is not None
+        and rollout.content_team.members.filter(pk=user.pk).exists())
+
+
+def reveal_beta_access(actor: Actor, rollout: CourseRollout) -> str:
+    if not can_reveal_beta_access(actor, rollout):
         raise PermissionDeniedError("Only the rollout's coordinator and the assigned content "
                                     "team can see the beta access details.")
     return decrypt(rollout.beta_access_encrypted)
+
+
+def reveal_prod_access(actor: Actor, rollout: CourseRollout) -> str:
+    """Everyone internal may read the production logins; the university once it's live."""
+    if not can_view_internal(actor) and rollout.status != RolloutStatus.LIVE:
+        raise PermissionDeniedError("The production access details are shared once the course "
+                                    "is live.")
+    return decrypt(rollout.prod_access_encrypted)
 
 
 @transaction.atomic
