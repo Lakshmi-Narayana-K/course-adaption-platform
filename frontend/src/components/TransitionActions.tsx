@@ -11,36 +11,47 @@ export interface TransitionPayload {
   action: string;
   reason: string;
   content_team_id?: string;
-  beta_url?: string;
-  beta_access?: string;
-  prod_url?: string;
-  prod_access?: string;
+  prod_sequence_url?: string;
+  estimated_slots_required?: number;
+  available_slots_note?: string;
+  teachos_reference?: string;
   edits?: string[];
 }
 
-const PUSH_ACTIONS = new Set(["ready_for_testing", "push_to_production"]);
-const EDIT_POINT_ACTIONS = new Set(["request_edits", "request_beta_changes"]);
-const SECONDARY_ACTIONS = new Set(["request_changes", "request_edits", "request_content_fixes", "submit_to_csi_head", "request_beta_changes", "record_beta_approval"]);
+const EDIT_POINT_ACTIONS = new Set(["request_edits"]);
+const SECONDARY_ACTIONS = new Set([
+  "request_changes",
+  "request_edits",
+  "request_content_fixes",
+  "submit_to_csi_head",
+  "return_to_csi",
+]);
 
 const HINTS: Record<string, string> = {
-  submit_to_csi_head: "The rollout waits for the CSI Head. The university sees the revision only after the Head approves.",
-  hand_over_to_content: "Only the chosen team's members see this rollout. They build the content from the approved document and hand it back for testing.",
-  ready_for_testing: "CSI tests the beta. Logins are stored encrypted and shown only to the coordinator and your team.",
-  push_to_production: "CSI checks the course on production and marks it Live. Production logins are shared with CSI, and with the university once it's live.",
-  share_beta_with_university: "The university gets the beta link and logins. They approve it or request changes; production waits for their approval.",
-  approve_beta: "The content team can then push it to production. CSI checks it there before it goes live.",
-  request_beta_changes: "CSI receives these, replies in the comments and passes them on to the content team. You'll see what was addressed when the updated beta is shared.",
-  record_beta_approval: "Use when the university approved the beta outside the platform. Say who approved and how; the university sees this note.",
-  request_content_fixes: "Only the content team and CSI see this note. The university's own points stay attached for the content team.",
-  go_live: "Mark Live once the production check is done. The university sees the production link and logins from then on.",
+  submit_to_csi_head: "The rollout waits for the CSI Head. The university sees the document only after the Head approves.",
+  send_to_university: "Sends the current course document to the university's professionals for review.",
+  hand_over_to_content:
+    "Only the chosen content team sees this rollout. They build and load the course on learning.ccbp, then submit the Prod Sequence sheet.",
+  submit_prod_sequence:
+    "Submits the Prod Sequence Google Sheet and rough slot estimate to CSI so they can verify slot fit before handing over to Program Ops.",
+  request_content_fixes:
+    "Sends the rollout back to the content team to trim slots or adjust content. Only internal teams see this note.",
+  hand_over_to_program_ops:
+    "Hands the verified Prod Sequence over to Program Ops so they can load it into TeachOS via the Campus Admin Portal.",
+  return_to_csi: "Returns the rollout to CSI sequence review if slots or calendar dates need adjustment before loading.",
+  mark_loaded_in_teachos:
+    "Marks the course Live after the Prod Sequence is loaded into TeachOS and instructors are aligned. The university is notified that it is live.",
 };
 
-/** Renders one button per allowed transition; asks for a reason, team or beta link when needed. */
+/** Renders one button per allowed transition; asks for a reason, team, Prod Sequence link, or TeachOS reference when needed. */
 export function TransitionActions({
   actions,
   onSubmit,
   warnings = {},
   defaultReasons = {},
+  initialProdSequenceUrl = "",
+  initialEstimatedSlots = null,
+  initialAvailableSlotsNote = "",
 }: {
   actions: AvailableAction[];
   onSubmit: (payload: TransitionPayload) => Promise<void>;
@@ -48,14 +59,19 @@ export function TransitionActions({
   warnings?: Record<string, string>;
   /** Pre-filled, editable reason of the matching action. */
   defaultReasons?: Record<string, string>;
+  initialProdSequenceUrl?: string;
+  initialEstimatedSlots?: number | null;
+  initialAvailableSlotsNote?: string;
 }) {
   const can = useCan();
   const [pending, setPending] = useState<AvailableAction | null>(null);
   const [reason, setReason] = useState("");
   const [teamId, setTeamId] = useState("");
   const [edits, setEdits] = useState<string[]>([""]);
-  const [envUrl, setEnvUrl] = useState("");
-  const [envAccess, setEnvAccess] = useState("");
+  const [prodSequenceUrl, setProdSequenceUrl] = useState("");
+  const [estimatedSlots, setEstimatedSlots] = useState("");
+  const [availableSlotsNote, setAvailableSlotsNote] = useState("");
+  const [teachosReference, setTeachosReference] = useState("");
   const [teams, setTeams] = useState<ContentTeam[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,8 +91,10 @@ export function TransitionActions({
     setPending(next);
     setReason(defaultReasons[next.action] ?? "");
     setTeamId("");
-    setEnvUrl("");
-    setEnvAccess("");
+    setProdSequenceUrl(initialProdSequenceUrl);
+    setEstimatedSlots(initialEstimatedSlots ? String(initialEstimatedSlots) : "");
+    setAvailableSlotsNote(initialAvailableSlotsNote);
+    setTeachosReference("");
     setEdits([""]);
     setError(null);
   };
@@ -85,13 +103,20 @@ export function TransitionActions({
     if (!pending) return;
     setBusy(true);
     setError(null);
+    const parsedSlots = estimatedSlots.trim() ? Number.parseInt(estimatedSlots.trim(), 10) : undefined;
     try {
       await onSubmit({
         action: pending.action,
         reason,
         ...(action === "hand_over_to_content" && { content_team_id: teamId }),
-        ...(action === "ready_for_testing" && { beta_url: envUrl.trim(), beta_access: envAccess }),
-        ...(action === "push_to_production" && { prod_url: envUrl.trim(), prod_access: envAccess }),
+        ...(action === "submit_prod_sequence" && {
+          prod_sequence_url: prodSequenceUrl.trim(),
+          ...(parsedSlots && Number.isFinite(parsedSlots) && parsedSlots > 0 ? { estimated_slots_required: parsedSlots } : {}),
+        }),
+        ...(action === "hand_over_to_program_ops" &&
+          availableSlotsNote.trim() && { available_slots_note: availableSlotsNote.trim() }),
+        ...(action === "mark_loaded_in_teachos" &&
+          teachosReference.trim() && { teachos_reference: teachosReference.trim() }),
         ...(EDIT_POINT_ACTIONS.has(action ?? "") && { edits: filledEdits(edits) }),
       });
       setPending(null);
@@ -104,7 +129,11 @@ export function TransitionActions({
 
   const blocked =
     pending !== null &&
-    ((EDIT_POINT_ACTIONS.has(action ?? "") ? !filledEdits(edits).length : pending.requires_reason && !reason.trim()) || (action === "hand_over_to_content" && !teamId) || (PUSH_ACTIONS.has(action ?? "") && !envUrl.trim()));
+    ((EDIT_POINT_ACTIONS.has(action ?? "")
+      ? !filledEdits(edits).length
+      : pending.requires_reason && !reason.trim()) ||
+      (action === "hand_over_to_content" && !teamId) ||
+      (action === "submit_prod_sequence" && !prodSequenceUrl.trim()));
   const team = teams?.find((item) => item.id === teamId);
   const hint = action && (action !== "submit_to_csi_head" || !can("approve_outgoing")) ? HINTS[action] : undefined;
 
@@ -112,18 +141,32 @@ export function TransitionActions({
     <>
       <div className="flex flex-wrap gap-2">
         {actions.map((item) => (
-          <Button key={item.action} variant={SECONDARY_ACTIONS.has(item.action) ? "secondary" : "primary"} onClick={() => open(item)}>
+          <Button
+            key={item.action}
+            variant={SECONDARY_ACTIONS.has(item.action) ? "secondary" : "primary"}
+            onClick={() => open(item)}
+          >
             {item.label}
           </Button>
         ))}
       </div>
-      <Modal open={pending !== null} title={pending?.label ?? ""} onClose={() => setPending(null)} wide={EDIT_POINT_ACTIONS.has(action ?? "")}>
+      <Modal
+        open={pending !== null}
+        title={pending?.label ?? ""}
+        onClose={() => setPending(null)}
+        wide={EDIT_POINT_ACTIONS.has(action ?? "")}
+      >
         <div className="space-y-3">
           <ErrorBanner message={error} />
           {hint && <p className="rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-800">{hint}</p>}
-          {action && warnings[action] && <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">{warnings[action]}</p>}
+          {action && warnings[action] && (
+            <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">{warnings[action]}</p>
+          )}
           {action === "hand_over_to_content" && (
-            <Field label="Content team (required)" hint={team ? `Members: ${team.members.map((member) => member.full_name).join(", ") || "none yet"}` : undefined}>
+            <Field
+              label="Content team (required)"
+              hint={team ? `Members: ${team.members.map((member) => member.full_name).join(", ") || "none yet"}` : undefined}
+            >
               <Select
                 aria-label="Content team"
                 value={teamId}
@@ -133,21 +176,48 @@ export function TransitionActions({
               />
             </Field>
           )}
-          {PUSH_ACTIONS.has(action ?? "") && (
+          {action === "submit_prod_sequence" && (
             <>
-              <Field label={action === "push_to_production" ? "Production link (required)" : "Beta link (required)"}>
+              <Field label="Prod Sequence Google Sheet link (required)">
                 <Input
-                  aria-label={action === "push_to_production" ? "Production link" : "Beta link"}
+                  aria-label="Prod Sequence link"
                   type="url"
-                  placeholder="https://"
-                  value={envUrl}
-                  onChange={(event) => setEnvUrl(event.target.value)}
+                  placeholder="https://docs.google.com/spreadsheets/d/…"
+                  value={prodSequenceUrl}
+                  onChange={(event) => setProdSequenceUrl(event.target.value)}
                 />
               </Field>
-              <Field label="Logins (optional)" hint="Logins or passwords CSI needs to test. Leave empty to keep what was shared before.">
-                <TextArea aria-label="Test access" value={envAccess} onChange={(event) => setEnvAccess(event.target.value)} autoComplete="off" />
+              <Field label="Estimated slots required (optional)" hint="Rough slot count for CSI to check against the university's semester calendar.">
+                <Input
+                  aria-label="Estimated slots required"
+                  type="number"
+                  min={1}
+                  placeholder="e.g. 42"
+                  value={estimatedSlots}
+                  onChange={(event) => setEstimatedSlots(event.target.value)}
+                />
               </Field>
             </>
+          )}
+          {action === "hand_over_to_program_ops" && (
+            <Field label="Available slots note (optional)" hint="Record the semester slot fit check for Program Ops.">
+              <Input
+                aria-label="Available slots note"
+                placeholder="e.g. 45 slots available, 3 buffer"
+                value={availableSlotsNote}
+                onChange={(event) => setAvailableSlotsNote(event.target.value)}
+              />
+            </Field>
+          )}
+          {action === "mark_loaded_in_teachos" && (
+            <Field label="TeachOS / Campus Admin Portal reference (optional)">
+              <Input
+                aria-label="TeachOS reference"
+                placeholder="e.g. TeachOS #PY101-CDU-2026"
+                value={teachosReference}
+                onChange={(event) => setTeachosReference(event.target.value)}
+              />
+            </Field>
           )}
           {EDIT_POINT_ACTIONS.has(action ?? "") ? (
             <EditPointsField edits={edits} onChange={setEdits} />

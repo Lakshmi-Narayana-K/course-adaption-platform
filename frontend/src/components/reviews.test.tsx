@@ -146,20 +146,17 @@ describe("useSidePanel", () => {
   });
 });
 
-describe("RequestBanner beta changes", () => {
-  it("keeps the university's open beta changes pinned under CSI's note to the content team", () => {
-    const beta = round({ id: "b1", about: "beta", reason: "", edits: [edit("e1", "Lab 2 has no data", true), edit("e2", "Typo on slide 4", false)] });
-    const fixes = round({ id: "f1", requested_by: "csi_team", requested_by_user: head, reason: "The university asked for: lab 2 data", version: null });
-    render(<RequestBanner {...props} rounds={[fixes, beta]} universityCode="MRU" internal editSla={null} />);
-    expect(screen.getByText("CSI sent it back to the content team")).toBeInTheDocument();
-    expect(screen.getByText("MRU requested 2 changes to the beta")).toBeInTheDocument();
-    expect(screen.getByText("1 of 2 done")).toBeInTheDocument();
-    expect(screen.queryByText(/Earlier requests/)).not.toBeInTheDocument();
-  });
-
-  it("tells the university CSI is on its beta changes", () => {
-    render(<RequestBanner {...props} rounds={[round({ about: "beta", edits: [edit("e1", "Lab 2 has no data", null)] })]} universityCode="MRU" internal={false} editSla={null} />);
-    expect(screen.getByText("You requested changes to the beta")).toBeInTheDocument();
-    expect(screen.getByText(/notified when the updated beta is shared/)).toBeInTheDocument();
+describe("RequestBanner Program Ops return", () => {
+  it("shows when Program Ops returned a rollout to CSI sequence review", () => {
+    const returned = round({
+      id: "p1",
+      requested_by: "program_ops",
+      requested_by_user: head,
+      reason: "Slot 14 clashes with exam week",
+      version: null,
+    });
+    render(<RequestBanner {...props} rounds={[returned]} universityCode="MRU" internal editSla={null} />);
+    expect(screen.getByText("Program Ops returned it to CSI")).toBeInTheDocument();
+    expect(screen.getByText("Slot 14 clashes with exam week")).toBeInTheDocument();
   });
 });

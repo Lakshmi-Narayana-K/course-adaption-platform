@@ -72,7 +72,7 @@ export function ContentStageStepper({
               </span>
               <span className="flex flex-col">
                 {CONTENT_STAGE_LABELS[stage]}
-                {fixing && !active && <span className="text-[11px] font-normal text-gray-400">Starts when CSI sends it back from testing</span>}
+                {fixing && !active && <span className="text-[11px] font-normal text-gray-400">Starts when CSI sends it back from sequence & slot review</span>}
               </span>
             </button>
             {active && rollout.content_stage_note && !open && (

@@ -1,14 +1,18 @@
 from django.db import transaction
 from django.utils import timezone
 
-from adaptation.constants.enums import AuditEntityType, ContentStage, RolloutStatus
+from adaptation.constants.enums import (
+    AuditEntityType,
+    ContentStage,
+    InitiatedBySide,
+    RolloutStatus,
+)
 from adaptation.constants.permissions import Permission
 from adaptation.domain import access_policy as policy
-from adaptation.domain.access_policy import Actor, can_view_internal
+from adaptation.domain.access_policy import Actor
 from adaptation.domain.audit import record_audit, snapshot
-from adaptation.domain.encryption import decrypt, encrypt
 from adaptation.domain.state_machine import rollout_state_machine
-from adaptation.exceptions import DomainError, PermissionDeniedError
+from adaptation.exceptions import DomainError
 from adaptation.interactors.common import edit_sla_snapshot, edits_due_at, seconds_since
 from adaptation.interactors.communications import post_communication
 from adaptation.interactors.courses import approved_base_versions
@@ -29,13 +33,11 @@ REASON_PREFIXES = {
     "request_changes": "CSI Head requested changes: ",
     "request_edits": "Requested edits: ",
     "request_content_fixes": "Sent back to the content team: ",
-    "request_beta_changes": "Requested beta changes: ",
-    "record_beta_approval": "Recorded the university's beta approval: ",
+    "return_to_csi": "Program Ops returned to CSI: ",
 }
 # A university request round stays open until the status it waits for comes back.
 REQUEST_ROUND_CLOSED_BY = {
     "request_edits": RolloutStatus.AWAITING_UNIVERSITY_REVIEW,
-    "request_beta_changes": RolloutStatus.UNIVERSITY_BETA_REVIEW,
 }
 
 
@@ -48,11 +50,14 @@ def raise_for_approval(
     universities: list[University],
     coordinator=None,
     ask_csi_head: bool = False,
+    is_tentative: bool = False,
+    initiated_by_side: str = InitiatedBySide.CSI,
+    start_in_prep: bool = False,
 ) -> list[CourseRollout]:
     """Create one rollout per university from the course's latest approved base version.
 
-    Rollouts go straight to the university unless a coordinator asks the CSI Head to approve
-    first; then they wait for the Head's decision.
+    Rollouts go straight to the university unless CSI starts in preparation (to tailor the
+    document with SMEs before sending v1) or a coordinator asks the CSI Head to approve first.
     """
     policy.require(actor, Permission.MANAGE_COURSES)
     base_version = approved_base_versions(course).first()
@@ -65,9 +70,15 @@ def raise_for_approval(
         raise DomainError("Select at least one university.")
 
     now = timezone.now()
-    sends_directly = actor.can(Permission.APPROVE_OUTGOING) or not ask_csi_head
-    status = (RolloutStatus.AWAITING_UNIVERSITY_REVIEW if sends_directly
-              else RolloutStatus.AWAITING_CSI_HEAD)
+    if start_in_prep:
+        sends_directly = False
+        status = RolloutStatus.PREPARING_FOR_UNIVERSITY
+        event_type = "rollout_prepared"
+    else:
+        sends_directly = actor.can(Permission.APPROVE_OUTGOING) or not ask_csi_head
+        status = (RolloutStatus.AWAITING_UNIVERSITY_REVIEW if sends_directly
+                  else RolloutStatus.AWAITING_CSI_HEAD)
+        event_type = "sent_to_university" if sends_directly else "raised_for_approval"
     created: list[CourseRollout] = []
     for university in universities:
         if university.program_id != course.program_id:
@@ -82,16 +93,18 @@ def raise_for_approval(
             base_version=base_version, current_version=base_version,
             released_version=base_version if sends_directly else None,
             status=status, status_changed_at=now,
+            is_tentative=is_tentative, initiated_by_side=initiated_by_side,
             raised_by=actor.user, raised_at=now,
             sent_to_university_at=now if sends_directly else None,
         )
         record_audit(
             entity_type=AuditEntityType.ROLLOUT,
             actor_user=actor.user,
-            event_type="sent_to_university" if sends_directly else "raised_for_approval",
+            event_type=event_type,
             rollout=rollout,
             to_status=status,
-            after={"version": base_version.label, "term": term.code},
+            after={"version": base_version.label, "term": term.code,
+                   **({"tentative": True} if is_tentative else {})},
         )
         created.append(rollout)
     return created
@@ -142,18 +155,18 @@ def transition_rollout(
     note: str = "",
     on_behalf_of: str = "",
     content_team: ContentTeam | None = None,
-    beta_url: str = "",
-    beta_access: str = "",
-    prod_url: str = "",
-    prod_access: str = "",
+    prod_sequence_url: str = "",
+    estimated_slots_required: int | None = None,
+    available_slots_note: str = "",
+    teachos_reference: str = "",
     edits: list[str] | None = None,
 ) -> CourseRollout:
     """Move a rollout along the workflow.
 
-    Handing over needs ``content_team``. Pushing to beta needs ``beta_url`` and pushing to
-    production needs ``prod_url`` (after a beta); either may replace its encrypted access details.
-    Requesting edits or beta changes takes ``edits`` (any number of points), tracked one by
-    one. Once the beta is shared, production needs the university's beta approval.
+    Handing over to content needs ``content_team``. Submitting a Prod Sequence needs a
+    ``prod_sequence_url`` (reusing any link already saved) and optionally records
+    ``estimated_slots_required``. Requesting edits takes ``edits`` (any number of points),
+    tracked one by one.
     """
     rollout = CourseRollout.objects.select_for_update().get(pk=rollout.pk)
     policy.ensure_university_access(actor, rollout.university_id)
@@ -190,39 +203,30 @@ def transition_rollout(
         rollout.content_stage = ContentStage.COURSE_CREATION
         rollout.handed_to_content_at = now
         extra["content_team"] = content_team.name
-    if action == "ready_for_testing":
-        if not beta_url:
-            raise DomainError("Add the beta link CSI should test.", code="beta_url_required")
-        rollout.beta_url = beta_url
-        if beta_access:
-            rollout.beta_access_encrypted = encrypt(beta_access)
-        rollout.ready_for_testing_at = now
-        extra["beta_url"] = beta_url
-    if action == "share_beta_with_university":
-        rollout.beta_shared_with_university_at = now
-    if action in ("approve_beta", "record_beta_approval"):
-        rollout.beta_approved_at = now
-    if action == "request_beta_changes":
-        rollout.beta_approved_at = None
-    if action == "push_to_production":
-        if awaits_beta_approval(rollout):
-            raise DomainError("The university is reviewing the beta. Push to production once "
-                              "they approve it.", code="beta_approval_required")
-        if not rollout.beta_url:
-            raise DomainError("Push to beta for CSI testing before production.",
-                              code="beta_required_first")
-        if not prod_url:
-            raise DomainError("Add the production link CSI should check.",
-                              code="prod_url_required")
-        rollout.prod_url = prod_url
-        if prod_access:
-            rollout.prod_access_encrypted = encrypt(prod_access)
-        rollout.pushed_to_prod_at = now
-        extra["prod_url"] = prod_url
+    if action == "submit_prod_sequence":
+        link = prod_sequence_url or rollout.prod_sequence_url
+        if not link:
+            raise DomainError("Add the Prod Sequence sheet link for CSI to review.",
+                              code="prod_sequence_url_required")
+        rollout.prod_sequence_url = link
+        rollout.prod_sequence_submitted_at = now
+        extra["prod_sequence_url"] = link
+        if estimated_slots_required is not None:
+            rollout.estimated_slots_required = estimated_slots_required
+            extra["estimated_slots_required"] = estimated_slots_required
     if action == "request_content_fixes":
         rollout.content_stage = ContentStage.FIXING_ISSUES
-    if action == "go_live":
+    if action == "hand_over_to_program_ops":
+        rollout.handed_to_program_ops_at = now
+        if available_slots_note:
+            rollout.available_slots_note = available_slots_note
+            extra["available_slots_note"] = available_slots_note
+    if action == "mark_loaded_in_teachos":
+        rollout.teachos_loaded_at = now
         rollout.live_at = now
+        if teachos_reference:
+            rollout.teachos_reference = teachos_reference
+            extra["teachos_reference"] = teachos_reference
     rollout = _move(rollout, to_status=to_status, actor_user=actor.user,
                     event_type=f"status_changed:{action}", on_behalf_of=on_behalf_of,
                     extra_after=extra)
@@ -232,11 +236,6 @@ def transition_rollout(
         post_communication(actor, rollout=rollout, body=f"{REASON_PREFIXES[action]}{note}",
                            on_behalf_of=on_behalf_of, reason_for=action)
     return rollout
-
-
-def awaits_beta_approval(rollout: CourseRollout) -> bool:
-    """Once shared, the beta must be approved by the university before production."""
-    return bool(rollout.beta_shared_with_university_at) and not rollout.beta_approved_at
 
 
 def _clean_edits(edits: list[str] | None) -> list[str]:
@@ -346,31 +345,6 @@ def update_content_stage(actor: Actor, rollout: CourseRollout, *, stage: str,
     return rollout
 
 
-def can_reveal_beta_access(actor: Actor, rollout: CourseRollout) -> bool:
-    """The coordinator and the assigned content team; the university once CSI shares the beta."""
-    user = actor.user
-    if actor.is_university_scoped:
-        return rollout.beta_shared_with_university_at is not None
-    return rollout.coordinator_id == user.pk or (
-        rollout.content_team_id is not None
-        and rollout.content_team.members.filter(pk=user.pk).exists())
-
-
-def reveal_beta_access(actor: Actor, rollout: CourseRollout) -> str:
-    if not can_reveal_beta_access(actor, rollout):
-        raise PermissionDeniedError("Only the rollout's coordinator and the assigned content "
-                                    "team can see the beta access details.")
-    return decrypt(rollout.beta_access_encrypted)
-
-
-def reveal_prod_access(actor: Actor, rollout: CourseRollout) -> str:
-    """Everyone internal may read the production logins; the university once it's live."""
-    if not can_view_internal(actor) and rollout.status != RolloutStatus.LIVE:
-        raise PermissionDeniedError("The production access details are shared once the course "
-                                    "is live.")
-    return decrypt(rollout.prod_access_encrypted)
-
-
 @transaction.atomic
 def bulk_transition(actor: Actor, rollouts: list[CourseRollout], *, action: str,
                     note: str = "") -> list[CourseRollout]:
@@ -380,13 +354,30 @@ def bulk_transition(actor: Actor, rollouts: list[CourseRollout], *, action: str,
     return [transition_rollout(actor, rollout, action=action, note=note) for rollout in rollouts]
 
 
+CSI_UPDATABLE_ROLLOUT_FIELDS = (
+    "coordinator", "is_tentative", "prod_sequence_url", "estimated_slots_required",
+    "available_slots_note", "teachos_reference",
+)
+CONTENT_UPDATABLE_ROLLOUT_FIELDS = ("prod_sequence_url", "estimated_slots_required")
+
+
 @transaction.atomic
 def update_rollout(actor: Actor, rollout: CourseRollout, data: dict) -> CourseRollout:
-    policy.require(actor, Permission.MANAGE_ROLLOUTS)
-    if "coordinator" not in data:
+    if actor.can(Permission.MANAGE_ROLLOUTS):
+        allowed = CSI_UPDATABLE_ROLLOUT_FIELDS
+    elif (actor.can(Permission.PREPARE_CONTENT)
+          and rollout.status == RolloutStatus.WITH_CONTENT_TEAM):
+        allowed = CONTENT_UPDATABLE_ROLLOUT_FIELDS
+    else:
+        policy.require(actor, Permission.MANAGE_ROLLOUTS)
+        allowed = CSI_UPDATABLE_ROLLOUT_FIELDS
+    changes = {key: value for key, value in data.items() if key in allowed}
+    if not changes:
         return rollout
-    before = snapshot(rollout, ["coordinator"])
-    rollout.coordinator = data["coordinator"]
+    fields = list(changes.keys())
+    before = snapshot(rollout, fields)
+    for field, value in changes.items():
+        setattr(rollout, field, value)
     rollout.save()
     record_audit(
         entity_type=AuditEntityType.ROLLOUT,
@@ -394,6 +385,6 @@ def update_rollout(actor: Actor, rollout: CourseRollout, data: dict) -> CourseRo
         event_type="rollout_updated",
         rollout=rollout,
         before=before,
-        after=snapshot(rollout, ["coordinator"]),
+        after=snapshot(rollout, fields),
     )
     return rollout

@@ -155,6 +155,9 @@ export function CourseDetailPage() {
 
 function ShareModal({ course, existing, onClose, onShared }: { course: Course; existing: Rollout[]; onClose: () => void; onShared: () => void }) {
   const [askHead, setAskHead] = useState(false);
+  const [startInPrep, setStartInPrep] = useState(false);
+  const [isTentative, setIsTentative] = useState(false);
+  const [initiatedBySide, setInitiatedBySide] = useState<"csi" | "university" | "program_ops">("csi");
   const universities = useApi(() => api.get<University[]>("/universities/"), []);
   const terms = useApi(() => api.get<Term[]>("/terms/"), []);
   const [created, setCreated] = useState<Term[]>([]);
@@ -179,7 +182,10 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
         course_id: course.id,
         term_id: activeTerm,
         university_ids: selected,
-        ask_csi_head: askHead,
+        ask_csi_head: startInPrep ? false : askHead,
+        start_in_prep: startInPrep,
+        is_tentative: isTentative,
+        initiated_by_side: initiatedBySide,
       });
       onShared();
     } catch (err) {
@@ -194,8 +200,7 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
       <div className="space-y-3">
         <ErrorBanner message={error} />
         <p className="text-xs text-gray-500">
-          Each university gets its own rollout, starting from the latest base version ({formatDateTime(course.latest_base_version?.created_at)}), owned by that university's CSI coordinator.{" "}
-          It goes straight to the universities for review.
+          Each university gets its own rollout, starting from the latest base version ({formatDateTime(course.latest_base_version?.created_at)}), owned by that university's CSI coordinator.
         </p>
         <div className="block text-sm">
           <span className="mb-1 block font-medium text-gray-900">Semester</span>
@@ -225,13 +230,44 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
             <UniversityPicker universities={universities.data ?? []} alreadyShared={alreadyShared} selected={selected} onChange={setSelected} />
           )}
         </div>
-        <AskHeadToggle checked={askHead} onChange={setAskHead} hint="The universities see it only after the Head approves." />
+        <div className="block text-sm">
+          <label className="mb-1 block font-medium text-gray-900" htmlFor="initiated-by-side">
+            Initiated by
+          </label>
+          <select
+            id="initiated-by-side"
+            value={initiatedBySide}
+            onChange={(event) => setInitiatedBySide(event.target.value as "csi" | "university" | "program_ops")}
+            className="w-full rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-sm text-gray-900"
+          >
+            <option value="csi">CSI Team</option>
+            <option value="university">University</option>
+            <option value="program_ops">Program Ops</option>
+          </select>
+        </div>
+        <div className="space-y-2 rounded-md border border-gray-200 bg-gray-50 p-3 text-sm">
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={isTentative} onChange={(event) => setIsTentative(event.target.checked)} className="mt-1" />
+            <span>
+              <span className="font-medium text-gray-900">Mark as tentative curriculum</span>
+              <span className="block text-xs text-gray-500">Use when sharing a yearly or early-draft plan that may be revised before delivery.</span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={startInPrep} onChange={(event) => setStartInPrep(event.target.checked)} className="mt-1" />
+            <span>
+              <span className="font-medium text-gray-900">Start in prep (tailor with SMEs before sending)</span>
+              <span className="block text-xs text-gray-500">Keeps the rollout internal in “Preparing for university” so you can upload a university-specific v1 first.</span>
+            </span>
+          </label>
+        </div>
+        {!startInPrep && <AskHeadToggle checked={askHead} onChange={setAskHead} hint="The universities see it only after the Head approves." />}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
           <Button busy={busy} disabled={!activeTerm || !selected.length} onClick={share}>
-            {askHead ? "Ask the CSI Head" : "Send to universities"}
+            {startInPrep ? "Create in prep" : askHead ? "Ask the CSI Head" : "Send to universities"}
             {selected.length > 1 ? ` (${selected.length})` : ""}
           </Button>
         </div>

@@ -16,6 +16,7 @@ type Scope = { rollout: string } | { course: string };
 type TimelineItem = { kind: "message"; at: string; entry: Communication } | { kind: "event"; at: string; log: AuditLog };
 
 const EVENT_TEXT: Record<string, string> = {
+  rollout_prepared: "started preparing the course document for this university",
   raised_for_approval: "asked the CSI Head to approve this before it goes out",
   sent_to_university: "sent the course to the university for review",
   version_uploaded: "uploaded a new version",
@@ -31,29 +32,25 @@ const EVENT_TEXT: Record<string, string> = {
   rollout_updated: "updated the rollout",
   "status_changed:approve_and_send": "approved and sent it to the university",
   "status_changed:request_changes": "requested changes",
-  "status_changed:submit_to_csi_head": "asked the CSI Head to approve the revision",
-  "status_changed:send_to_university": "sent the revision to the university",
+  "status_changed:submit_to_csi_head": "asked the CSI Head to approve the document",
+  "status_changed:send_to_university": "sent the document to the university",
   "status_changed:approve": "approved the course",
   "status_changed:request_edits": "requested edits",
   "status_changed:hand_over_to_content": "handed it over to the content team",
   content_stage_updated: "updated the content stage",
   edits_added: "added more edits",
-  "status_changed:ready_for_testing": "pushed it to beta for CSI testing",
-  "status_changed:push_to_production": "pushed it to production",
-  "status_changed:request_content_fixes": "sent it back to the content team",
-  "status_changed:share_beta_with_university": "shared the beta with the university for review",
-  "status_changed:approve_beta": "approved the beta",
-  "status_changed:request_beta_changes": "requested changes to the beta",
-  "status_changed:record_beta_approval": "recorded the university's beta approval",
-  "status_changed:go_live": "marked the rollout live",
+  "status_changed:submit_prod_sequence": "submitted the Prod Sequence for CSI slot review",
+  "status_changed:request_content_fixes": "sent it back to the content team for adjustments",
+  "status_changed:hand_over_to_program_ops": "handed the Prod Sequence over to Program Ops",
+  "status_changed:return_to_csi": "returned it to CSI sequence review",
+  "status_changed:mark_loaded_in_teachos": "loaded the Prod Sequence in TeachOS and marked Live",
 };
 
 const REASON_EVENTS = new Set([
   "status_changed:request_changes",
   "status_changed:request_edits",
   "status_changed:request_content_fixes",
-  "status_changed:request_beta_changes",
-  "status_changed:record_beta_approval",
+  "status_changed:return_to_csi",
   "base_version_changes_requested",
   "course_edit_changes_requested",
 ]);

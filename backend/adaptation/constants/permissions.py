@@ -16,19 +16,26 @@ class Permission(models.TextChoices):
     MANAGE_CONTACTS = "manage_contacts", "Add and edit university contacts"
     VIEW_DASHBOARD = "view_dashboard", "View the dashboard"
     VIEW_INTERNAL = "view_internal", "See every university and CSI-internal steps"
-    PREPARE_CONTENT = "prepare_content", "Prepare course content and hand it back for testing"
+    PREPARE_CONTENT = "prepare_content", "Prepare course content and submit the Prod Sequence"
+    LOAD_TEACHOS = "load_teachos", "Load the Prod Sequence into TeachOS and mark Live"
 
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
-    Role.CSI_ADMIN: frozenset(Permission) - {Permission.REVIEW_ROLLOUT, Permission.PREPARE_CONTENT},
+    Role.CSI_ADMIN: frozenset(Permission) - {
+        Permission.REVIEW_ROLLOUT, Permission.PREPARE_CONTENT, Permission.LOAD_TEACHOS,
+    },
     Role.CSI_MEMBER: frozenset(Permission) - {
-        Permission.APPROVE_OUTGOING, Permission.REVIEW_ROLLOUT, Permission.PREPARE_CONTENT,
+        Permission.APPROVE_OUTGOING, Permission.REVIEW_ROLLOUT,
+        Permission.PREPARE_CONTENT, Permission.LOAD_TEACHOS,
     },
     Role.UNIVERSITY_ADMIN: frozenset({Permission.REVIEW_ROLLOUT, Permission.COMMENT}),
     Role.UNIVERSITY_MEMBER: frozenset({Permission.COMMENT}),
     Role.PLATFORM_ADMIN: frozenset({Permission.VIEW_DASHBOARD, Permission.VIEW_INTERNAL}),
     Role.CONTENT_TEAM: frozenset({
         Permission.PREPARE_CONTENT, Permission.COMMENT, Permission.VIEW_INTERNAL,
+    }),
+    Role.PROGRAM_OPS: frozenset({
+        Permission.LOAD_TEACHOS, Permission.COMMENT, Permission.VIEW_INTERNAL,
     }),
 }
 

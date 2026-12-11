@@ -1,4 +1,11 @@
-export type Role = "csi_admin" | "csi_member" | "university_admin" | "university_member" | "platform_admin" | "content_team";
+export type Role =
+  | "csi_admin"
+  | "csi_member"
+  | "university_admin"
+  | "university_member"
+  | "platform_admin"
+  | "content_team"
+  | "program_ops";
 
 export type Permission =
   | "manage_courses"
@@ -11,26 +18,27 @@ export type Permission =
   | "manage_contacts"
   | "view_dashboard"
   | "view_internal"
-  | "prepare_content";
+  | "prepare_content"
+  | "load_teachos";
+
+export type InitiatedBySide = "csi" | "university" | "program_ops";
 
 export type RolloutStatus =
+  | "preparing_for_university"
   | "awaiting_csi_head"
   | "csi_head_changes_requested"
   | "awaiting_university_review"
   | "university_edits_requested"
   | "approved_by_university"
   | "with_content_team"
-  | "ready_for_csi_testing"
-  | "university_beta_review"
-  | "beta_changes_requested"
-  | "beta_approved_by_university"
-  | "production_check"
+  | "csi_sequence_review"
+  | "with_program_ops"
   | "live";
 /** What the content team is working on while a rollout is with them. */
-export type ContentStage = "course_creation" | "content_loading" | "fixing_issues";
+export type ContentStage = "course_creation" | "portal_loading" | "prod_sequence_prep" | "fixing_issues";
 /** The CSI Head's review of a coordinator's base version or course edit. */
 export type ReviewStatus = "awaiting_csi_head" | "approved" | "changes_requested" | "superseded";
-export type WaitingOn = "csi_head" | "csi_team" | "university" | "content_team" | "nobody";
+export type WaitingOn = "csi_head" | "csi_team" | "university" | "content_team" | "program_ops" | "nobody";
 export type SlaStatus = "on_track" | "at_risk" | "breached" | "met";
 
 export interface Choice {
@@ -193,9 +201,8 @@ export interface RequestedEdit {
 
 export interface RequestRound {
   id: string;
-  requested_by: "university" | "csi_head" | "csi_team";
-  /** A university round is about the course document or the beta. */
-  about: "document" | "beta";
+  requested_by: "university" | "csi_head" | "csi_team" | "program_ops";
+  about: "document";
   requested_by_user: UserBrief;
   requested_at: string;
   reason: string;
@@ -203,7 +210,7 @@ export interface RequestRound {
   state: "open" | "with_csi_head" | "addressed";
   addressed_at: string | null;
   addressed_version: string | null;
-  /** The separate points of a university's request (empty for older or CSI rounds). */
+  /** The separate points of a university's request (empty for older or internal rounds). */
   edits: RequestedEdit[];
 }
 
@@ -219,6 +226,9 @@ export interface Rollout {
   status_display: string;
   status_changed_at: string;
   waiting_on: WaitingOn;
+  is_tentative: boolean;
+  initiated_by_side: InitiatedBySide;
+  initiated_by_side_display: string;
   /** Open university edit request: the clock runs until the revision is back with them. */
   edit_sla: EditSla | null;
   edits_requested_at: string | null;
@@ -227,12 +237,18 @@ export interface Rollout {
   raised_at: string;
   sent_to_university_at: string | null;
   approved_at: string | null;
-  /** Content phase, internal roles only (null for universities). */
+  /** Post-approval internal delivery phase (null for universities). */
   handed_to_content_at: string | null;
   content_team: { id: string; name: string } | null;
   content_stage: ContentStage | "" | null;
   content_stage_display: string | null;
-  ready_for_testing_at: string | null;
+  prod_sequence_url: string | null;
+  prod_sequence_submitted_at: string | null;
+  estimated_slots_required: number | null;
+  available_slots_note: string | null;
+  handed_to_program_ops_at: string | null;
+  teachos_loaded_at: string | null;
+  teachos_reference: string | null;
   live_at: string | null;
   updated_at: string;
 }
@@ -254,17 +270,8 @@ export interface RolloutDetail extends Rollout {
   versions: CourseVersion[];
   /** Newest first. */
   requests: RequestRound[];
-  /** Where CSI tests the prepared course; the access details are revealed on request. */
-  beta_url: string | null;
-  has_beta_access: boolean | null;
-  can_reveal_beta_access: boolean | null;
   /** The note explaining the current content stage (internal only). */
   content_stage_note: { note: string; by: UserBrief; at: string } | null;
-  /** Where the course runs for students; universities get it once the course is live. */
-  prod_url: string | null;
-  pushed_to_prod_at: string | null;
-  has_prod_access: boolean | null;
-  can_reveal_prod_access: boolean | null;
 }
 
 export interface EditSla {

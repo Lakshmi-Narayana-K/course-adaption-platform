@@ -92,39 +92,36 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
 }
 
 const STATUS_TONES: Record<RolloutStatus, string> = {
+  preparing_for_university: "bg-slate-100 text-slate-800 ring-slate-600/30",
   awaiting_csi_head: "bg-violet-50 text-violet-800 ring-violet-600/30",
   csi_head_changes_requested: "bg-orange-50 text-orange-800 ring-orange-600/30",
   awaiting_university_review: "bg-sky-50 text-sky-800 ring-sky-600/30",
   university_edits_requested: "bg-amber-50 text-amber-800 ring-amber-600/30",
   approved_by_university: "bg-blue-50 text-blue-800 ring-blue-600/30",
   with_content_team: "bg-teal-50 text-teal-800 ring-teal-600/30",
-  ready_for_csi_testing: "bg-fuchsia-50 text-fuchsia-800 ring-fuchsia-600/30",
-  university_beta_review: "bg-cyan-50 text-cyan-800 ring-cyan-600/30",
-  beta_changes_requested: "bg-amber-50 text-amber-800 ring-amber-600/30",
-  beta_approved_by_university: "bg-emerald-50 text-emerald-800 ring-emerald-600/30",
-  production_check: "bg-indigo-50 text-indigo-800 ring-indigo-600/30",
+  csi_sequence_review: "bg-fuchsia-50 text-fuchsia-800 ring-fuchsia-600/30",
+  with_program_ops: "bg-indigo-50 text-indigo-800 ring-indigo-600/30",
   live: "bg-emerald-50 text-emerald-800 ring-emerald-600/30",
 };
 
 export const STATUS_LABELS: Record<RolloutStatus, string> = {
+  preparing_for_university: "Preparing for university",
   awaiting_csi_head: "Awaiting CSI Head approval",
   csi_head_changes_requested: "Changes requested by CSI Head",
   awaiting_university_review: "Awaiting university review",
   university_edits_requested: "Edits requested by university",
   approved_by_university: "Approved by university",
   with_content_team: "With content team",
-  ready_for_csi_testing: "Beta testing",
-  university_beta_review: "University reviewing beta",
-  beta_changes_requested: "Beta changes requested",
-  beta_approved_by_university: "Beta approved by university",
-  production_check: "Production check",
+  csi_sequence_review: "CSI sequence & slot review",
+  with_program_ops: "With Program Ops (TeachOS)",
   live: "Live",
 };
 
 export const CONTENT_STAGE_LABELS: Record<ContentStage, string> = {
   course_creation: "Course creation",
-  content_loading: "Content loading",
-  fixing_issues: "Fixing issues from testing",
+  portal_loading: "Loading on learning.ccbp",
+  prod_sequence_prep: "Preparing Prod Sequence",
+  fixing_issues: "Adjusting slots / content",
 };
 
 /** With the content team, the pill names the stage instead ("Content team · Content loading"). */

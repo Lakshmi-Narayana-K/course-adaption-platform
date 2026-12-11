@@ -95,26 +95,49 @@ describe("TransitionActions", () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ action: "hand_over_to_content", content_team_id: "t1" })));
   });
 
-  it("requires a beta link before handing back for testing", async () => {
+  it("requires a Prod Sequence link before submitting for CSI review", async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<TransitionActions actions={[{ action: "ready_for_testing", label: "Hand back to CSI for testing", to_state: "ready_for_csi_testing", requires_reason: false }]} onSubmit={onSubmit} />);
-    fireEvent.click(screen.getByRole("button", { name: "Hand back to CSI for testing" }));
+    render(
+      <TransitionActions
+        actions={[{ action: "submit_prod_sequence", label: "Submit Prod Sequence", to_state: "csi_sequence_review", requires_reason: false }]}
+        onSubmit={onSubmit}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Submit Prod Sequence" }));
     const confirm = screen.getByRole("button", { name: "Confirm" });
     expect(confirm).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Beta link"), { target: { value: "https://beta.example.com" } });
-    fireEvent.change(screen.getByLabelText("Test access"), { target: { value: "user: tester" } });
+    fireEvent.change(screen.getByLabelText("Prod Sequence link"), {
+      target: { value: "https://docs.google.com/spreadsheets/d/seq-1" },
+    });
+    fireEvent.change(screen.getByLabelText("Estimated slots required"), { target: { value: "42" } });
     fireEvent.click(confirm);
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ beta_url: "https://beta.example.com", beta_access: "user: tester" })));
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "submit_prod_sequence",
+          prod_sequence_url: "https://docs.google.com/spreadsheets/d/seq-1",
+          estimated_slots_required: 42,
+        }),
+      ),
+    );
   });
 
-  it("asks for the production link when pushing to production", async () => {
+  it("captures TeachOS reference when Program Ops marks Live", async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<TransitionActions actions={[{ action: "push_to_production", label: "Pushed to production", to_state: "production_check", requires_reason: false }]} onSubmit={onSubmit} />);
-    fireEvent.click(screen.getByRole("button", { name: "Pushed to production" }));
-    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Production link"), { target: { value: "https://learn.example.edu/py101" } });
+    render(
+      <TransitionActions
+        actions={[{ action: "mark_loaded_in_teachos", label: "Loaded in TeachOS (Go Live)", to_state: "live", requires_reason: false }]}
+        onSubmit={onSubmit}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Loaded in TeachOS (Go Live)" }));
+    fireEvent.change(screen.getByLabelText("TeachOS reference"), { target: { value: "TeachOS #PY101-CDU" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ action: "push_to_production", prod_url: "https://learn.example.edu/py101" })));
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "mark_loaded_in_teachos", teachos_reference: "TeachOS #PY101-CDU" }),
+      ),
+    );
   });
 
   it("renders nothing when no actions are available", () => {

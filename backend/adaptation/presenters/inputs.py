@@ -6,6 +6,7 @@ from adaptation.constants.enums import (
     CommunicationChannel,
     CommunicationEntryType,
     ContentStage,
+    InitiatedBySide,
 )
 
 
@@ -53,6 +54,11 @@ class RaiseForApprovalInput(serializers.Serializer):
     university_ids = serializers.ListField(child=serializers.UUIDField(), allow_empty=False)
     coordinator_id = serializers.IntegerField(required=False, allow_null=True)
     ask_csi_head = serializers.BooleanField(required=False, default=False)
+    is_tentative = serializers.BooleanField(required=False, default=False)
+    initiated_by_side = serializers.ChoiceField(
+        choices=InitiatedBySide.choices, required=False, default=InitiatedBySide.CSI,
+    )
+    start_in_prep = serializers.BooleanField(required=False, default=False)
 
 
 class EditsInput(serializers.Serializer):
@@ -70,14 +76,14 @@ class TransitionInput(serializers.Serializer):
     reason = serializers.CharField(required=False, allow_blank=True, default="")
     on_behalf_of = serializers.CharField(required=False, allow_blank=True, default="")
     content_team_id = serializers.UUIDField(required=False, allow_null=True)
-    beta_url = serializers.URLField(required=False, allow_blank=True, default="",
-                                    max_length=1000)
-    prod_url = serializers.URLField(required=False, allow_blank=True, default="",
-                                    max_length=1000)
-    prod_access = serializers.CharField(required=False, allow_blank=True, default="",
-                                        trim_whitespace=False)
-    beta_access = serializers.CharField(required=False, allow_blank=True, default="",
-                                        trim_whitespace=False)
+    prod_sequence_url = serializers.URLField(required=False, allow_blank=True, default="",
+                                             max_length=1000)
+    estimated_slots_required = serializers.IntegerField(required=False, allow_null=True,
+                                                        min_value=1, max_value=500)
+    available_slots_note = serializers.CharField(required=False, allow_blank=True, default="",
+                                                 max_length=255)
+    teachos_reference = serializers.CharField(required=False, allow_blank=True, default="",
+                                              max_length=255)
 
 
 class ContentStageInput(serializers.Serializer):
@@ -93,6 +99,12 @@ class BulkTransitionInput(serializers.Serializer):
 
 class RolloutUpdateInput(serializers.Serializer):
     coordinator_id = serializers.IntegerField(required=False, allow_null=True)
+    is_tentative = serializers.BooleanField(required=False)
+    prod_sequence_url = serializers.URLField(required=False, allow_blank=True, max_length=1000)
+    estimated_slots_required = serializers.IntegerField(required=False, allow_null=True,
+                                                        min_value=1, max_value=500)
+    available_slots_note = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    teachos_reference = serializers.CharField(required=False, allow_blank=True, max_length=255)
 
 
 class CommunicationInput(serializers.Serializer):

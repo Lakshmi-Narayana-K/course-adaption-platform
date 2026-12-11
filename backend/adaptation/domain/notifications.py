@@ -30,6 +30,7 @@ UNIVERSITY = "university"
 COURSE_TEAM = "course_team"
 PROPOSER = "proposer"
 CONTENT_TEAM = "content_team"
+PROGRAM_OPS = "program_ops"
 
 
 @dataclass(frozen=True)
@@ -49,14 +50,13 @@ RULES: tuple[Rule, ...] = (
     Rule("status_changed:request_changes", COORDINATOR, "CSI Head requested changes on {rollout}"),
     Rule("status_changed:submit_to_csi_head", HEAD, "{rollout} is waiting for your approval"),
     Rule("status_changed:send_to_university", UNIVERSITY,
-         "The revised {course} is ready for your review"),
+         "{course} is ready for your review"),
     Rule("status_changed:send_to_university", HEAD,
-         "The revised {rollout} was sent to the university"),
+         "{rollout} was sent to the university"),
     Rule("status_changed:request_edits", COORDINATOR, "{university} requested edits on {course}"),
     Rule("status_changed:request_edits", HEAD, "{university} requested edits on {course}"),
     Rule("edits_added", COORDINATOR, "{university} added more edits on {course}"),
     Rule("edits_added", HEAD, "{university} added more edits on {course}"),
-    Rule("edits_added", CONTENT_TEAM, "{university} added more edits on {course}"),
     Rule("status_changed:approve", COORDINATOR,
          "{university} approved {course}: hand it over to a content team"),
     Rule("status_changed:approve", HEAD, "{university} approved {course}"),
@@ -66,38 +66,27 @@ RULES: tuple[Rule, ...] = (
          "{rollout} was handed over to the content team"),
     Rule("content_stage_updated", COORDINATOR, "Content team update on {rollout}"),
     Rule("content_stage_updated", HEAD, "Content team update on {rollout}"),
-    Rule("status_changed:ready_for_testing", COORDINATOR,
-         "{rollout} was pushed to beta: test it"),
-    Rule("status_changed:ready_for_testing", HEAD, "{rollout} was pushed to beta"),
-    Rule("status_changed:push_to_production", COORDINATOR,
-         "{rollout} was pushed to production: check it and mark Live"),
-    Rule("status_changed:push_to_production", HEAD, "{rollout} was pushed to production"),
-    Rule("status_changed:hand_over_to_content", UNIVERSITY, "CSI started preparing {course}"),
-    Rule("status_changed:share_beta_with_university", UNIVERSITY,
-         "The beta of {course} is ready for your review"),
-    Rule("status_changed:push_to_production", UNIVERSITY,
-         "{course} was pushed to production; CSI is checking it"),
-    Rule("status_changed:request_beta_changes", COORDINATOR,
-         "{university} requested changes to the beta of {course}"),
-    Rule("status_changed:request_beta_changes", CONTENT_TEAM,
-         "{university} requested changes to the beta of {course}"),
-    Rule("status_changed:approve_beta", COORDINATOR, "{university} approved the beta of {course}"),
-    Rule("status_changed:approve_beta", CONTENT_TEAM,
-         "{university} approved the beta of {course}: push it to production"),
-    Rule("status_changed:record_beta_approval", CONTENT_TEAM,
-         "CSI recorded {university}'s beta approval of {course}: push it to production"),
-    Rule("status_changed:share_beta_with_university", HEAD,
-         "{university} is reviewing the beta of {course}"),
-    Rule("status_changed:share_beta_with_university", CONTENT_TEAM,
-         "{university} is reviewing the beta of {course}"),
+    Rule("status_changed:submit_prod_sequence", COORDINATOR,
+         "Prod Sequence submitted for {rollout}: check slots and hand over to Program Ops"),
+    Rule("status_changed:submit_prod_sequence", HEAD,
+         "Prod Sequence submitted for {rollout}"),
     Rule("status_changed:request_content_fixes", CONTENT_TEAM,
-         "CSI sent {rollout} back for fixes"),
+         "CSI sent {rollout} back for slot or content adjustments"),
     Rule("status_changed:request_content_fixes", HEAD,
          "{rollout} was sent back to the content team"),
-    Rule("status_changed:go_live", COORDINATOR, "{rollout} is live"),
-    Rule("status_changed:go_live", HEAD, "{rollout} is live"),
-    Rule("status_changed:go_live", CONTENT_TEAM, "{rollout} is live"),
-    Rule("status_changed:go_live", UNIVERSITY, "{course} is live"),
+    Rule("status_changed:hand_over_to_program_ops", PROGRAM_OPS,
+         "{rollout} is ready to load into TeachOS"),
+    Rule("status_changed:hand_over_to_program_ops", HEAD,
+         "{rollout} was handed over to Program Ops"),
+    Rule("status_changed:return_to_csi", COORDINATOR,
+         "Program Ops returned {rollout} to CSI"),
+    Rule("status_changed:return_to_csi", HEAD,
+         "Program Ops returned {rollout} to CSI"),
+    Rule("status_changed:mark_loaded_in_teachos", COORDINATOR,
+         "{rollout} is loaded in TeachOS and live"),
+    Rule("status_changed:mark_loaded_in_teachos", HEAD, "{rollout} is live"),
+    Rule("status_changed:mark_loaded_in_teachos", CONTENT_TEAM, "{rollout} is live"),
+    Rule("status_changed:mark_loaded_in_teachos", UNIVERSITY, "{course} is live"),
     Rule("base_version_uploaded", COURSE_TEAM, "New base version for {course}"),
     Rule("course_updated", COURSE_TEAM, "Course details of {course} were updated"),
     Rule("base_version_submitted", HEAD, "{version} of {course} is waiting for your approval"),
@@ -156,7 +145,15 @@ def _rule_recipients(log: AuditLog) -> list[tuple[str, str, list]]:
     for rule in RULES:
         if rule.event_type != log.event_type:
             continue
-        title = rule.title.format(**_placeholders(log))
+        template = rule.title
+        if (log.event_type == "status_changed:send_to_university"
+                and (log.before_data or {}).get("status") == "university_edits_requested"):
+            template = (
+                "The revised {course} is ready for your review"
+                if rule.audience == UNIVERSITY
+                else "The revised {rollout} was sent to the university"
+            )
+        title = template.format(**_placeholders(log))
         pending.append((title, rule.audience, _audience(rule.audience, log)))
     return pending
 
@@ -174,10 +171,6 @@ def _detail(log: AuditLog, *, for_university: bool) -> str:
         entry = CommunicationEntry.objects.filter(pk=after.get("entry_id")).first()
         return _clip(entry.body) if entry else ""
     if for_university:
-        if log.event_type == "status_changed:share_beta_with_university":
-            return f"Beta: {log.rollout.beta_url}"
-        if log.event_type == "status_changed:go_live" and log.rollout.prod_url:
-            return f"Production: {log.rollout.prod_url}"
         released = after.get("released_version")
         return f"Version {released} is ready for you." if released else ""
     lines = []
@@ -195,10 +188,14 @@ def _detail(log: AuditLog, *, for_university: bool) -> str:
         previous = (log.before_data or {}).get(field, "")
         lines.append(f"{FIELD_LABELS.get(field, field)}: "
                      f"{_clip(previous, 60) or '(empty)'} → {_clip(value, 60) or '(empty)'}")
-    if after.get("beta_url"):
-        lines.append(f"Beta: {after['beta_url']}")
-    if after.get("prod_url"):
-        lines.append(f"Production: {after['prod_url']}")
+    if after.get("prod_sequence_url"):
+        lines.append(f"Prod Sequence: {after['prod_sequence_url']}")
+    if after.get("estimated_slots_required"):
+        lines.append(f"Estimated slots: {after['estimated_slots_required']}")
+    if after.get("available_slots_note"):
+        lines.append(f"Available slots: {after['available_slots_note']}")
+    if after.get("teachos_reference"):
+        lines.append(f"TeachOS: {after['teachos_reference']}")
     if after.get("note"):
         lines.append(f"“{_clip(after['note'], 200)}”")
     return "\n".join(lines)[:DETAIL_LIMIT * 2]
@@ -261,6 +258,9 @@ def _audience(audience: str, log: AuditLog) -> list:
         if rollout.content_team_id is None:
             return []
         return list(users.filter(content_teams=rollout.content_team_id))
+    if audience == PROGRAM_OPS:
+        return list(users.filter(profile__role=Role.PROGRAM_OPS,
+                                 profile__program_id=rollout.course.program_id))
     if audience == UNIVERSITY:
         if rollout.sent_to_university_at is None:
             return []

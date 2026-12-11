@@ -20,6 +20,7 @@ const STATE_TEXT: Record<RequestRound["state"], string> = {
 function requester(round: RequestRound, universityCode: string, internal: boolean): string {
   if (round.requested_by === "csi_head") return "CSI Head";
   if (round.requested_by === "csi_team") return "CSI";
+  if (round.requested_by === "program_ops") return "Program Ops";
   return internal ? universityCode : "You";
 }
 
@@ -57,14 +58,11 @@ export function RequestBanner(props: RequestBannerProps) {
   if (!rounds.length) return null;
   const [latest, ...rest] = rounds;
   const active = latest.state !== "addressed";
-  // CSI's note to the content team doesn't hide the university's beta changes it passes on.
-  const openBeta = active ? rest.find((round) => round.about === "beta" && round.state !== "addressed") : undefined;
-  const earlier = (active ? rest : rounds).filter((round) => round !== openBeta);
+  const earlier = active ? rest : rounds;
 
   return (
     <div className="space-y-2">
       {active && <ActiveRequest round={latest} {...props} />}
-      {openBeta && <ActiveRequest round={openBeta} {...props} />}
       {earlier.length > 0 && (
         <div className="rounded-lg border border-gray-200 bg-white px-4 py-2">
           <DisclosureButton open={showEarlier} onToggle={() => setShowEarlier((value) => !value)}>
@@ -134,29 +132,26 @@ function ActiveRequest({ round, universityCode, internal, editSla, rolloutId, ca
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fromUniversity = round.requested_by === "university";
-  const aboutBeta = round.about === "beta";
   const who = requester(round, universityCode, internal);
   const count = round.edits.length;
   const title = fromUniversity
-    ? aboutBeta
-      ? `${who} requested ${count > 1 ? `${count} changes` : "changes"} to the beta`
-      : `${who} requested ${count > 1 ? `${count} edits` : "edits"}`
+    ? `${who} requested ${count > 1 ? `${count} edits` : "edits"}`
     : round.requested_by === "csi_team"
       ? "CSI sent it back to the content team"
-      : "CSI Head requested changes";
-  const nextStep = aboutBeta
-    ? internal
-      ? "CSI replies to the university in the comments and passes these to the content team. Tick each change once it's fixed; the university sees what was addressed when the beta is shared again."
-      : "CSI is working on your changes with the content team. You'll be notified when the updated beta is shared."
-    : fromUniversity
+      : round.requested_by === "program_ops"
+        ? "Program Ops returned it to CSI"
+        : "CSI Head requested changes";
+  const nextStep = fromUniversity
     ? internal
       ? round.state === "with_csi_head"
         ? "The revision is with the CSI Head. The university sees it once it's approved."
         : "Tick each edit as you make it, then send the revision to the university (or ask the CSI Head first)."
       : "CSI is revising the document. You'll see which edits were made when the revision is ready."
     : round.requested_by === "csi_team"
-      ? "Fix what was found, then push it to beta or production again."
-      : "Update the document to address this, then ask the CSI Head again.";
+      ? "Adjust the content or slots, then resubmit the Prod Sequence to CSI."
+      : round.requested_by === "program_ops"
+        ? "Review the calendar or slot issue, adjust if needed, then hand it back over to Program Ops."
+        : "Update the document to address this, then ask the CSI Head again.";
   const progress = progressText(round);
 
   const toggle = async (edit: RequestedEdit) => {

@@ -1,4 +1,4 @@
-import { BookOpen, Gauge, Inbox, Layers, LogOut, PackageCheck, Users } from "lucide-react";
+import { BookOpen, Gauge, Inbox, Layers, LogOut, PackageCheck, Rocket, Users } from "lucide-react";
 import { motion } from "motion/react";
 import type { ComponentType } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
@@ -29,16 +29,18 @@ const sameForAll = (text: string): Record<Role, string> => ({
   university_member: text,
   platform_admin: text,
   content_team: text,
+  program_ops: text,
 });
 
-/** Sidebar follows the work: a course document is uploaded, sent to each university, then prepared by a content team. */
+/** Sidebar follows the work: a course document is uploaded, sent to each university, prepared by content, then loaded into TeachOS by Program Ops. */
 const NAV: NavSection[] = [
   {
     title: "Overview",
     items: [
       { to: "/dashboard", label: "Dashboard", icon: Gauge, permission: "view_dashboard", hint: sameForAll("Where everything stands") },
       { to: "/approvals", label: "Approvals", icon: Inbox, permission: "approve_outgoing", hint: sameForAll("What coordinators asked me") },
-      { to: "/content", label: "Content queue", icon: PackageCheck, permission: "prepare_content", hint: sameForAll("Prepare, load, hand back") },
+      { to: "/content", label: "Content queue", icon: PackageCheck, permission: "prepare_content", hint: sameForAll("Build, load, submit Prod Sequence") },
+      { to: "/program-ops", label: "Program Ops", icon: Rocket, permission: "load_teachos", hint: sameForAll("Load Prod Sequence in TeachOS") },
     ],
   },
   {
@@ -56,6 +58,7 @@ const NAV: NavSection[] = [
           university_member: "Courses sent to you",
           platform_admin: "NIAT course documents",
           content_team: "Approved course documents",
+          program_ops: "Course documents",
         },
       },
       {
@@ -64,11 +67,12 @@ const NAV: NavSection[] = [
         icon: Layers,
         hint: {
           csi_admin: "Monitor every rollout",
-          csi_member: "Revise, hand over, test, go Live",
+          csi_member: "Prep, send, review slots, hand over",
           university_admin: "Approve or request edits",
           university_member: "Review and comment",
           platform_admin: "Each university's progress",
-          content_team: "Every university's rollout",
+          content_team: "Your team's rollouts",
+          program_ops: "Every university's rollout",
         },
       },
     ],

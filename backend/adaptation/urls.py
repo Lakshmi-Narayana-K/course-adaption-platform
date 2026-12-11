@@ -36,8 +36,6 @@ urlpatterns = [
     path("rollouts/<uuid:pk>/transition/", rollouts.RolloutTransitionView.as_view()),
     path("rollouts/<uuid:pk>/versions/", rollouts.RolloutVersionListView.as_view()),
     path("rollouts/<uuid:pk>/content-stage/", rollouts.RolloutContentStageView.as_view()),
-    path("rollouts/<uuid:pk>/beta-access/", rollouts.RolloutBetaAccessView.as_view()),
-    path("rollouts/<uuid:pk>/prod-access/", rollouts.RolloutProdAccessView.as_view()),
     path("rollouts/<uuid:pk>/edits/", rollouts.RolloutEditsView.as_view()),
     path("rollouts/<uuid:pk>/edits/<uuid:edit_id>/", rollouts.RolloutRequestedEditView.as_view()),
     path("communications/", communications.CommunicationListView.as_view()),

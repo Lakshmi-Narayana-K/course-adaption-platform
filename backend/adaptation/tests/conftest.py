@@ -39,6 +39,7 @@ class World:
         self.platform = self._user("platform", Role.PLATFORM_ADMIN)
         self.content = self._user("content", Role.CONTENT_TEAM)
         self.content_other = self._user("content_other", Role.CONTENT_TEAM)
+        self.program_ops = self._user("program_ops", Role.PROGRAM_OPS)
         self.team = ContentTeam.objects.create(program=self.program, name="Python team")
         self.team.members.add(self.content)
         self.other_team = ContentTeam.objects.create(program=self.program, name="Web team")

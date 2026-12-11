@@ -62,10 +62,11 @@ ACADEMIC_HEADS = {
 WAITING_ON_RECIPIENT = (
     Q(recipient__profile__role=Role.CSI_ADMIN, rollout__status=RolloutStatus.AWAITING_CSI_HEAD)
     | Q(recipient__profile__role=Role.CSI_MEMBER, rollout__status__in=(
-        RolloutStatus.CHANGES_REQUESTED_BY_CSI_HEAD, RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY,
-        RolloutStatus.APPROVED_BY_UNIVERSITY, RolloutStatus.READY_FOR_CSI_TESTING,
-        RolloutStatus.UNIVERSITY_BETA_REVIEW, RolloutStatus.PRODUCTION_CHECK))
+        RolloutStatus.PREPARING_FOR_UNIVERSITY, RolloutStatus.CHANGES_REQUESTED_BY_CSI_HEAD,
+        RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY, RolloutStatus.APPROVED_BY_UNIVERSITY,
+        RolloutStatus.CSI_SEQUENCE_REVIEW))
     | Q(recipient__profile__role=Role.CONTENT_TEAM, rollout__status=RolloutStatus.WITH_CONTENT_TEAM)
+    | Q(recipient__profile__role=Role.PROGRAM_OPS, rollout__status=RolloutStatus.WITH_PROGRAM_OPS)
     | Q(recipient__profile__role__in=UNIVERSITY_ROLES,
         rollout__status=RolloutStatus.AWAITING_UNIVERSITY_REVIEW)
     | Q(recipient__profile__role=Role.CSI_ADMIN, rollout__isnull=True,
@@ -154,8 +155,10 @@ class Command(BaseCommand):
         self._user("demo_platform_admin", "Rahul", "Attuluri", Role.PLATFORM_ADMIN, staff=True)
         deepa = self._user("demo_content", "Deepa", "Menon", Role.CONTENT_TEAM)
         vikram = self._user("demo_content2", "Vikram", "Nair", Role.CONTENT_TEAM)
+        sanjay = self._user("demo_program_ops", "Sanjay", "Kulkarni", Role.PROGRAM_OPS)
         self.content_actor = build_actor(deepa)
         self.content2_actor = build_actor(vikram)
+        self.program_ops_actor = build_actor(sanjay)
         self.python_team = ContentTeam.objects.create(program=self.program,
                                                       name="Python & Databases Content Team")
         self.python_team.members.add(deepa)
@@ -220,11 +223,13 @@ class Command(BaseCommand):
     # Helpers
     # ------------------------------------------------------------------ #
 
-    def _raise(self, course, universities, *, actor=None, ask_csi_head=False):
+    def _raise(self, course, universities, *, actor=None, ask_csi_head=False,
+               is_tentative=False, start_in_prep=False, initiated_by_side="csi"):
         return rollout_ops.raise_for_approval(
             actor or self.csi_actor, course=self.courses[course], term=self.term,
             universities=[self.universities[code] for code in universities],
-            ask_csi_head=ask_csi_head,
+            ask_csi_head=ask_csi_head, is_tentative=is_tentative,
+            start_in_prep=start_in_prep, initiated_by_side=initiated_by_side,
         )
 
     def _act(self, rollout, actor, action, reason="", **extra):
@@ -232,20 +237,22 @@ class Command(BaseCommand):
         return rollout_ops.transition_rollout(actor, rollout, action=action, note=reason,
                                               **extra)
 
-    def _beta(self, rollout, actor, note=""):
+    def _sequence(self, rollout, actor, note="", *, slots=42):
         code = f"{rollout.course.code}-{rollout.university.code}".lower()
-        return self._act(rollout, actor, "ready_for_testing", note,
-                         beta_url=f"https://beta.learning.example.com/{code}",
-                         beta_access=f"Tester login: csi.{code}@beta.example.com / "
-                                     f"Beta#{rollout.university.code}2026")
+        return self._act(
+            rollout, actor, "submit_prod_sequence", note,
+            prod_sequence_url=f"https://docs.google.com/spreadsheets/d/prod-seq-{code}",
+            estimated_slots_required=slots,
+        )
 
-    def _prod(self, rollout, actor, note=""):
-        code = f"{rollout.course.code}-{rollout.university.code}".lower()
-        return self._act(rollout, actor, "push_to_production", note,
-                         prod_url=f"https://learn.{rollout.university.code.lower()}.example.edu/"
-                                  f"{code}",
-                         prod_access=f"Admin login: csi.{code}@niat.example.com / "
-                                     f"Prod#{rollout.university.code}2026")
+    def _to_program_ops(self, rollout, actor, note="", *, slots_note="45 slots available"):
+        return self._act(rollout, actor, "hand_over_to_program_ops", note,
+                         available_slots_note=slots_note)
+
+    def _teachos_live(self, rollout, note=""):
+        code = f"{rollout.course.code}-{rollout.university.code}".upper()
+        return self._act(rollout, self.program_ops_actor, "mark_loaded_in_teachos", note,
+                         teachos_reference=f"TeachOS #{code}-2026")
 
     def _stage(self, rollout, actor, stage, note=""):
         rollout.refresh_from_db()
@@ -336,44 +343,52 @@ class Command(BaseCommand):
         self._comment(self.csi2_actor, "React split is done, Anitha. Can you sign off before "
                       "it goes back to SVU?", rollout=web_svu)
 
-        # DB201: AUR approved and with the content team (loading); CDU approved, ready to hand
-        # over.
+        # DB201: AUR approved and with the content team (loading on learning.ccbp); CDU approved,
+        # ready to hand over; MRU in pre-send prep (SME alignment before v1 goes out, tentative).
         cdu = self.university_actors["CDU"]
-        db_aur = self._raise("DB201", ["AUR"])[0]
+        db_aur = self._raise("DB201", ["AUR"], initiated_by_side="university")[0]
         db_cdu = self._raise("DB201", ["CDU"], actor=self.csi2_actor)[0]
+        db_mru = self._raise("DB201", ["MRU"], start_in_prep=True, is_tentative=True,
+                             initiated_by_side="program_ops")[0]
+        self._comment(self.csi_actor, "Aligning with SMEs on MRU's NoSQL requirement before "
+                      "sharing v1.", rollout=db_mru)
         self._act(db_aur, aur, "approve", "Looks good. Approved for the odd semester.")
         self._act(db_cdu, cdu, "approve", "Approved after the Dean's review call.")
         self._act(db_aur, self.csi_actor, "hand_over_to_content",
-                  "AUR wants the SQL labs on their own LMS.", content_team=self.python_team)
-        self._stage(db_aur, self.content_actor, ContentStage.CONTENT_LOADING,
-                    "Slides and lab notebooks are done; loading to AUR's LMS by Friday.")
+                  "Approved syllabus handed over for learning.ccbp + Prod Sequence.",
+                  content_team=self.python_team)
+        self._stage(db_aur, self.content_actor, ContentStage.PORTAL_LOADING,
+                    "Slides and lab notebooks are done; loading on learning.ccbp by Friday.")
 
-        # DSA201 CDU: back with CSI for testing after one round of fixes.
+        # DSA201 CDU: Prod Sequence submitted to CSI for slot review after one round of trimming.
         dsa_cdu = self._raise("DSA201", ["CDU"], actor=self.csi2_actor)[0]
         self._act(dsa_cdu, cdu, "approve")
         self._act(dsa_cdu, self.csi2_actor, "hand_over_to_content", content_team=self.web_team)
-        self._beta(dsa_cdu, self.content2_actor, "All modules loaded.")
+        self._sequence(dsa_cdu, self.content2_actor, "Initial sequence ready.", slots=56)
         self._act(dsa_cdu, self.csi2_actor, "request_content_fixes",
-                  "Graph practice set 3 has no test cases; the recursion videos don't play.")
-        self._beta(dsa_cdu, self.content2_actor, "Test cases added and videos re-encoded.")
+                  "CDU has only 46 slots this semester; please trim practice sets to fit.")
+        self._sequence(dsa_cdu, self.content2_actor,
+                       "Trimmed optional practice sets to 44 slots.", slots=44)
 
-        # PY101 CDU: CSI tested it and shared the beta with CDU for a final look.
+        # PY101 CDU: CSI verified slots and handed over to Program Ops for TeachOS loading.
         py_cdu = self._raise("PY101", ["CDU"], actor=self.csi2_actor)[0]
         self._act(py_cdu, cdu, "approve")
         self._act(py_cdu, self.csi2_actor, "hand_over_to_content",
                   content_team=self.python_team)
-        self._beta(py_cdu, self.content_actor)
-        self._act(py_cdu, self.csi2_actor, "share_beta_with_university",
-                  "Shared the beta with CDU's academic coordinator on a call.")
+        self._sequence(py_cdu, self.content_actor, "All topics loaded on learning.ccbp.", slots=40)
+        self._to_program_ops(py_cdu, self.csi2_actor,
+                             "Fits CDU's 45-slot calendar with 5 buffer slots.",
+                             slots_note="45 available + 5 buffer")
 
-        # WEB301 CDU: beta tested; the content team pushed it to production for CSI's check.
+        # WEB301 CDU: handed over to Program Ops, currently waiting for TeachOS loading.
         web_cdu = self._raise("WEB301", ["CDU"], actor=self.csi2_actor)[0]
         self._act(web_cdu, cdu, "approve")
         self._act(web_cdu, self.csi2_actor, "hand_over_to_content", content_team=self.web_team)
-        self._beta(web_cdu, self.content2_actor)
-        self._prod(web_cdu, self.content2_actor, "Beta passed CSI testing; pushed to CDU's LMS.")
+        self._sequence(web_cdu, self.content2_actor, "Sequence finalized.", slots=42)
+        self._to_program_ops(web_cdu, self.csi2_actor, "Ready for Campus Admin Portal upload.",
+                             slots_note="44 available")
 
-        # PY101 SVU: live after one edit round returned within SLA.
+        # PY101 SVU: live after one edit round returned within SLA and TeachOS load.
         py_svu = self._raise("PY101", ["SVU"], actor=self.csi2_actor)[0]
         self._act(py_svu, svu, "request_edits", "Add a mini project on file handling.")
         self._version(py_svu, "Adds a file-handling mini project for SVU.",
@@ -382,9 +397,9 @@ class Command(BaseCommand):
         self._act(py_svu, svu, "approve")
         self._act(py_svu, self.csi2_actor, "hand_over_to_content",
                   content_team=self.python_team)
-        self._beta(py_svu, self.content_actor)
-        self._prod(py_svu, self.content_actor, "Beta signed off; same build pushed to SVU's LMS.")
-        self._act(py_svu, self.csi2_actor, "go_live", "SVU confirmed the beta on email.")
+        self._sequence(py_svu, self.content_actor, slots=38)
+        self._to_program_ops(py_svu, self.csi2_actor, slots_note="42 available")
+        self._teachos_live(py_svu, "Loaded in TeachOS and instructors aligned.")
         self._age(py_svu, 10)
 
         # DSA201 SVU: live, but its edit round came back after the SLA.
@@ -396,9 +411,9 @@ class Command(BaseCommand):
         self._act(dsa_svu, self.csi2_actor, "send_to_university")
         self._act(dsa_svu, svu, "approve")
         self._act(dsa_svu, self.csi2_actor, "hand_over_to_content", content_team=self.web_team)
-        self._beta(dsa_svu, self.content2_actor)
-        self._prod(dsa_svu, self.content2_actor)
-        self._act(dsa_svu, self.csi2_actor, "go_live")
+        self._sequence(dsa_svu, self.content2_actor, slots=44)
+        self._to_program_ops(dsa_svu, self.csi2_actor, slots_note="46 available")
+        self._teachos_live(dsa_svu)
         self._age(dsa_svu, 6)
 
         post_communication(

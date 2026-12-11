@@ -1,4 +1,4 @@
-import { ExternalLink, KeyRound } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../api/client";
@@ -7,97 +7,9 @@ import { useCan } from "../auth/AuthContext";
 import { formatDateTime, timeSince } from "../lib/format";
 import { errorMessage } from "../lib/useApi";
 import { ContentStageStepper } from "./ContentStage";
-import { Button, Card, ErrorBanner } from "./ui";
+import { Card, ErrorBanner } from "./ui";
 
-/** One environment the course was pushed to: its link and logins revealed on request. */
-function Environment({
-  title,
-  url,
-  pushedAt,
-  hasAccess,
-  canReveal,
-  accessPath,
-  restrictedHint,
-}: {
-  title: string;
-  url: string;
-  pushedAt: string | null;
-  hasAccess: boolean | null;
-  canReveal: boolean | null;
-  accessPath: string;
-  restrictedHint: string;
-}) {
-  const [access, setAccess] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const reveal = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const data = await api.get<Record<string, string>>(accessPath);
-      setAccess(Object.values(data)[0] ?? "");
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="space-y-1.5 border-t border-gray-100 pt-3">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-xs font-medium uppercase tracking-wide text-gray-500">{title}</span>
-        {pushedAt && <span className="text-xs text-gray-400">{formatDateTime(pushedAt)}</span>}
-      </div>
-      <ErrorBanner message={error} />
-      <a href={url} target="_blank" rel="noreferrer noopener" className="flex items-center gap-1 break-all text-blue-600 hover:underline">
-        {url} <ExternalLink className="size-3.5 shrink-0" />
-      </a>
-      {access !== null ? (
-        <pre className="whitespace-pre-wrap break-words rounded-md bg-gray-50 px-3 py-2 font-mono text-xs text-gray-800">{access}</pre>
-      ) : canReveal ? (
-        <Button variant="secondary" busy={busy} onClick={() => void reveal()}>
-          <KeyRound className="size-4" /> Show logins
-        </Button>
-      ) : (
-        hasAccess && <p className="text-xs text-gray-500">{restrictedHint}</p>
-      )}
-    </div>
-  );
-}
-
-function BetaEnvironment({ rollout }: { rollout: RolloutDetail }) {
-  if (!rollout.beta_url) return null;
-  return (
-    <Environment
-      title="Beta"
-      url={rollout.beta_url}
-      pushedAt={rollout.ready_for_testing_at}
-      hasAccess={rollout.has_beta_access}
-      canReveal={rollout.can_reveal_beta_access}
-      accessPath={`/rollouts/${rollout.id}/beta-access/`}
-      restrictedHint="Beta logins are visible only to the coordinator and the content team."
-    />
-  );
-}
-
-function ProductionEnvironment({ rollout }: { rollout: RolloutDetail }) {
-  if (!rollout.prod_url || (rollout.status !== "production_check" && rollout.status !== "live")) return null;
-  return (
-    <Environment
-      title="Production"
-      url={rollout.prod_url}
-      pushedAt={rollout.pushed_to_prod_at}
-      hasAccess={rollout.has_prod_access}
-      canReveal={rollout.can_reveal_prod_access}
-      accessPath={`/rollouts/${rollout.id}/prod-access/`}
-      restrictedHint="Logins are shared once the course is live."
-    />
-  );
-}
-
-/** Internal view of the content phase: who has it, what they're doing, and the beta and production to test. */
+/** Internal view of the content phase: assigned team, stage stepper, and Prod Sequence + slot estimate. */
 export function ContentPanel({ rollout, onChanged }: { rollout: RolloutDetail; onChanged: () => Promise<void> }) {
   const can = useCan();
   const [busy, setBusy] = useState(false);
@@ -119,7 +31,7 @@ export function ContentPanel({ rollout, onChanged }: { rollout: RolloutDetail; o
   };
 
   return (
-    <Card title="Content team">
+    <Card title="Content & Prod Sequence">
       <div className="space-y-3 text-sm">
         <ErrorBanner message={error} />
         <div>
@@ -129,30 +41,82 @@ export function ContentPanel({ rollout, onChanged }: { rollout: RolloutDetail; o
             {rollout.status === "with_content_team" && ` · with them for ${timeSince(rollout.status_changed_at)}`}
           </div>
         </div>
-        {rollout.status === "with_content_team" && <ContentStageStepper rollout={rollout} editable={canUpdateStage} busy={busy} onSubmit={updateStage} />}
-        <BetaEnvironment rollout={rollout} />
-        <ProductionEnvironment rollout={rollout} />
+        {rollout.status === "with_content_team" && (
+          <ContentStageStepper rollout={rollout} editable={canUpdateStage} busy={busy} onSubmit={updateStage} />
+        )}
+        {rollout.prod_sequence_url && (
+          <div className="space-y-1.5 border-t border-gray-100 pt-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-xs font-medium uppercase tracking-wide text-gray-500">Prod Sequence</span>
+              {rollout.prod_sequence_submitted_at && (
+                <span className="text-xs text-gray-400">{formatDateTime(rollout.prod_sequence_submitted_at)}</span>
+              )}
+            </div>
+            <a
+              href={rollout.prod_sequence_url}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="flex items-center gap-1 break-all text-blue-600 hover:underline"
+            >
+              {rollout.prod_sequence_url} <ExternalLink className="size-3.5 shrink-0" />
+            </a>
+            {(rollout.estimated_slots_required || rollout.available_slots_note) && (
+              <div className="flex flex-wrap gap-3 pt-1 text-xs text-gray-600">
+                {rollout.estimated_slots_required && (
+                  <span>
+                    Estimated slots: <strong className="text-gray-900">{rollout.estimated_slots_required}</strong>
+                  </span>
+                )}
+                {rollout.available_slots_note && (
+                  <span>
+                    Slot fit note: <strong className="text-gray-900">{rollout.available_slots_note}</strong>
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </Card>
   );
 }
 
-/** The university's view of the content phase: the stage, the beta once CSI shares it, and production once live. */
-export function CourseProgressPanel({ rollout }: { rollout: RolloutDetail }) {
-  if (!rollout.handed_to_content_at) return null;
-  const live = rollout.status === "live";
+/** Internal view of the Program Ops / TeachOS loading stage. */
+export function ProgramOpsPanel({ rollout }: { rollout: RolloutDetail }) {
+  if (!rollout.handed_to_program_ops_at && !rollout.teachos_loaded_at) return null;
   return (
-    <Card title={live ? "Your live course" : "Course preparation"}>
-      <div className="space-y-3 text-sm">
-        {!live && (
-          <div className="text-xs text-gray-500">
-            CSI started preparing it {formatDateTime(rollout.handed_to_content_at)}. You'll be notified at each step.
+    <Card title="Program Ops · TeachOS">
+      <dl className="space-y-2 text-sm">
+        {rollout.handed_to_program_ops_at && (
+          <div>
+            <dt className="text-xs uppercase tracking-wide text-gray-400">Handed to Program Ops</dt>
+            <dd className="mt-0.5 text-gray-800">
+              {formatDateTime(rollout.handed_to_program_ops_at)}
+              {rollout.status === "with_program_ops" && (
+                <span className="text-xs text-gray-500"> · waiting {timeSince(rollout.status_changed_at)}</span>
+              )}
+            </dd>
           </div>
         )}
-        {rollout.status === "with_content_team" && <ContentStageStepper rollout={rollout} editable={false} busy={false} onSubmit={async () => {}} />}
-        {!live && <BetaEnvironment rollout={rollout} />}
-        <ProductionEnvironment rollout={rollout} />
-      </div>
+        {rollout.available_slots_note && (
+          <div>
+            <dt className="text-xs uppercase tracking-wide text-gray-400">CSI slot note</dt>
+            <dd className="mt-0.5 text-gray-800">{rollout.available_slots_note}</dd>
+          </div>
+        )}
+        {rollout.teachos_loaded_at && (
+          <div>
+            <dt className="text-xs uppercase tracking-wide text-gray-400">Loaded in TeachOS</dt>
+            <dd className="mt-0.5 text-gray-800">{formatDateTime(rollout.teachos_loaded_at)}</dd>
+          </div>
+        )}
+        {rollout.teachos_reference && (
+          <div>
+            <dt className="text-xs uppercase tracking-wide text-gray-400">TeachOS reference</dt>
+            <dd className="mt-0.5 font-mono text-xs text-gray-800">{rollout.teachos_reference}</dd>
+          </div>
+        )}
+      </dl>
     </Card>
   );
 }

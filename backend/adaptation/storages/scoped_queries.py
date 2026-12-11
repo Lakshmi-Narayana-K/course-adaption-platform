@@ -9,9 +9,9 @@ from django.db.models import F, OuterRef, Q, QuerySet, Subquery
 from django.db.models.functions import Coalesce
 
 from adaptation.constants.enums import (
-    CSI_HEAD_REVIEW_STATUSES,
     ReviewStatus,
     Role,
+    RolloutStatus,
     Visibility,
 )
 from adaptation.domain.access_policy import Actor, can_view_internal
@@ -126,13 +126,24 @@ def communications(actor: Actor) -> QuerySet:
     )
 
 
+UNIVERSITY_VISIBLE_TO_STATUSES = (
+    "",
+    RolloutStatus.AWAITING_UNIVERSITY_REVIEW,
+    RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY,
+    RolloutStatus.APPROVED_BY_UNIVERSITY,
+    RolloutStatus.LIVE,
+)
+
+
 def audit_logs(actor: Actor) -> QuerySet:
-    """Universities don't see the CSI Head's review steps, only their outcome."""
+    """Universities only see external-boundary status transitions and external events."""
     queryset = AuditLog.objects.select_related("actor")
     if actor.is_university_scoped:
-        return queryset.filter(rollout__in=_released_rollouts(actor)).exclude(
-            Q(to_status__in=CSI_HEAD_REVIEW_STATUSES)
-            | Q(event_type__in=CONTENT_PHASE_EVENTS)
+        return queryset.filter(
+            rollout__in=_released_rollouts(actor),
+            to_status__in=UNIVERSITY_VISIBLE_TO_STATUSES,
+        ).exclude(
+            Q(event_type__in=CONTENT_PHASE_EVENTS)
             | Q(event_type__in=HEAD_SEND_BACK_EVENTS)
             | Q(event_type__in=REVISION_PROGRESS_EVENTS)
             | Q(event_type="comment_posted", after_data__visibility=Visibility.INTERNAL)

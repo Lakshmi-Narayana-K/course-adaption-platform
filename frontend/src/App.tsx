@@ -11,6 +11,7 @@ import { ContentQueuePage } from "./pages/ContentQueuePage";
 import { CourseDetailPage } from "./pages/CourseDetailPage";
 import { CoursesPage } from "./pages/CoursesPage";
 import { LoginPage } from "./pages/LoginPage";
+import { ProgramOpsQueuePage } from "./pages/ProgramOpsQueuePage";
 import { RolloutDetailPage } from "./pages/RolloutDetailPage";
 import { RolloutsPage } from "./pages/RolloutsPage";
 
@@ -24,7 +25,14 @@ export function App() {
   const canViewInternal = Boolean(user?.permissions.includes("view_internal"));
   const canApprove = Boolean(user?.permissions.includes("approve_outgoing"));
   const canPrepareContent = Boolean(user?.permissions.includes("prepare_content"));
-  const home = canViewDashboard ? "/dashboard" : canPrepareContent ? "/content" : "/rollouts";
+  const canLoadTeachOs = Boolean(user?.permissions.includes("load_teachos"));
+  const home = canViewDashboard
+    ? "/dashboard"
+    : canPrepareContent
+      ? "/content"
+      : canLoadTeachOs
+        ? "/program-ops"
+        : "/rollouts";
 
   return (
     <MotionConfig reducedMotion="user">
@@ -45,6 +53,7 @@ export function App() {
             )}
             {canApprove && <Route path="/approvals" element={<ApprovalsPage />} />}
             {canPrepareContent && <Route path="/content" element={<ContentQueuePage />} />}
+            {canLoadTeachOs && <Route path="/program-ops" element={<ProgramOpsQueuePage />} />}
             <Route path="/rollouts" element={<RolloutsPage />} />
             <Route path="/rollouts/:rolloutId" element={<RolloutDetailPage />} />
             <Route path="/courses" element={<CoursesPage />} />

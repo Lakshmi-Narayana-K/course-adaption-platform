@@ -10,6 +10,7 @@ from adaptation.constants.enums import (
     CommunicationEntryType,
     ContactDesignation,
     ContentStage,
+    InitiatedBySide,
     ReviewStatus,
     Role,
     RolloutStatus,
@@ -311,15 +312,20 @@ class CourseRollout(TimeStampedModel):
         ContentTeam, on_delete=models.PROTECT, null=True, blank=True, related_name="rollouts"
     )
     content_stage = models.CharField(max_length=30, choices=ContentStage.choices, blank=True)
-    # Where CSI tests the prepared course; the access details are stored encrypted.
-    beta_url = models.URLField(max_length=1000, blank=True)
-    beta_access_encrypted = models.TextField(blank=True)
-    ready_for_testing_at = models.DateTimeField(null=True, blank=True)
-    beta_shared_with_university_at = models.DateTimeField(null=True, blank=True)
-    beta_approved_at = models.DateTimeField(null=True, blank=True)
-    prod_url = models.URLField(max_length=1000, blank=True)
-    prod_access_encrypted = models.TextField(blank=True)
-    pushed_to_prod_at = models.DateTimeField(null=True, blank=True)
+    # Multi-semester / advance curriculum sharing may be flagged as tentative.
+    is_tentative = models.BooleanField(default=False)
+    initiated_by_side = models.CharField(
+        max_length=20, choices=InitiatedBySide.choices, default=InitiatedBySide.CSI,
+    )
+    # Content Team delivers the Prod Sequence (sheet link for v1) and a rough slot estimate.
+    prod_sequence_url = models.URLField(max_length=1000, blank=True)
+    prod_sequence_submitted_at = models.DateTimeField(null=True, blank=True)
+    estimated_slots_required = models.PositiveIntegerField(null=True, blank=True)
+    available_slots_note = models.CharField(max_length=255, blank=True)
+    # Program Ops loads the Prod Sequence via Campus Admin Portal into TeachOS -> Live.
+    handed_to_program_ops_at = models.DateTimeField(null=True, blank=True)
+    teachos_loaded_at = models.DateTimeField(null=True, blank=True)
+    teachos_reference = models.CharField(max_length=255, blank=True)
     live_at = models.DateTimeField(null=True, blank=True)
     raised_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="raised_rollouts"

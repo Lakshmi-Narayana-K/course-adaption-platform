@@ -5,17 +5,15 @@ import type { Heatmap as HeatmapData, RolloutStatus } from "../api/types";
 import { EmptyState, STATUS_LABELS } from "./ui";
 
 const CELLS: Record<RolloutStatus, { label: string; tone: string }> = {
+  preparing_for_university: { label: "Prep (CSI)", tone: "bg-slate-200 text-slate-900" },
   awaiting_csi_head: { label: "With CSI Head", tone: "bg-violet-200 text-violet-900" },
   csi_head_changes_requested: { label: "Head asked changes", tone: "bg-orange-200 text-orange-900" },
   awaiting_university_review: { label: "University review", tone: "bg-sky-200 text-sky-900" },
   university_edits_requested: { label: "Edits requested", tone: "bg-amber-200 text-amber-900" },
   approved_by_university: { label: "Approved", tone: "bg-blue-200 text-blue-900" },
   with_content_team: { label: "Content team", tone: "bg-lime-200 text-lime-900" },
-  ready_for_csi_testing: { label: "CSI testing", tone: "bg-fuchsia-200 text-fuchsia-900" },
-  university_beta_review: { label: "Beta review", tone: "bg-cyan-100 text-cyan-900" },
-  beta_changes_requested: { label: "Beta changes", tone: "bg-amber-100 text-amber-900" },
-  beta_approved_by_university: { label: "Beta approved", tone: "bg-emerald-100 text-emerald-900" },
-  production_check: { label: "Prod check", tone: "bg-indigo-200 text-indigo-900" },
+  csi_sequence_review: { label: "Sequence & slots", tone: "bg-fuchsia-200 text-fuchsia-900" },
+  with_program_ops: { label: "Program Ops", tone: "bg-indigo-200 text-indigo-900" },
   live: { label: "Live", tone: "bg-emerald-300 text-emerald-900" },
 };
 

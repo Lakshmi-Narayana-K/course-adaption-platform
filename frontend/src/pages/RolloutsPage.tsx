@@ -6,29 +6,30 @@ import { api } from "../api/client";
 import type { Rollout, RolloutStatus, Term, University } from "../api/types";
 import { useAuth, useCan } from "../auth/AuthContext";
 import { VersionBadge } from "../components/VersionTimeline";
-import { Card, EmptyState, ErrorBanner, PageHeader, Select, SlaPill, Spinner, STATUS_LABELS, StatusPill, Table, Td } from "../components/ui";
+import { Badge, Card, EmptyState, ErrorBanner, PageHeader, Select, SlaPill, Spinner, STATUS_LABELS, StatusPill, Table, Td } from "../components/ui";
 import { formatDateTime, labelFor } from "../lib/format";
 import { EASE_OUT, staggerIn } from "../lib/motion";
 import { useApi } from "../lib/useApi";
 
-const STATUS_TABS: (RolloutStatus | "")[] = [
+const UNIVERSITY_STATUS_TABS: (RolloutStatus | "")[] = [
   "",
   "awaiting_university_review",
   "university_edits_requested",
   "approved_by_university",
-  "with_content_team",
-  "ready_for_csi_testing",
-  "university_beta_review",
-  "beta_changes_requested",
-  "beta_approved_by_university",
-  "production_check",
   "live",
 ];
-const CSI_STATUS_TABS: (RolloutStatus | "")[] = [
+const INTERNAL_STATUS_TABS: (RolloutStatus | "")[] = [
   "",
+  "preparing_for_university",
   "awaiting_csi_head",
   "csi_head_changes_requested",
-  ...STATUS_TABS.slice(1),
+  "awaiting_university_review",
+  "university_edits_requested",
+  "approved_by_university",
+  "with_content_team",
+  "csi_sequence_review",
+  "with_program_ops",
+  "live",
 ];
 
 export function RolloutsPage() {
@@ -54,14 +55,14 @@ export function RolloutsPage() {
         title="Rollouts"
         subtitle={
           can("view_internal")
-            ? "Each course sent to a university for a semester: university review and approval, then the content team, beta testing, the production check and Live."
+            ? "Each course adapted for a university semester: CSI prep, university approval, content & Prod Sequence, slot review, Program Ops TeachOS loading, and Live."
             : "Courses CSI has sent you for review this semester."
         }
       />
       <Card>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex rounded-md border border-gray-200 bg-white p-0.5" role="tablist" aria-label="Rollout status">
-            {(can("view_internal") ? CSI_STATUS_TABS : STATUS_TABS).map((value) => (
+          <div className="flex flex-wrap rounded-md border border-gray-200 bg-white p-0.5" role="tablist" aria-label="Rollout status">
+            {(can("view_internal") ? INTERNAL_STATUS_TABS : UNIVERSITY_STATUS_TABS).map((value) => (
               <button
                 key={value || "all"}
                 type="button"
@@ -103,9 +104,12 @@ export function RolloutsPage() {
               <motion.tr key={rollout.id} {...staggerIn(index)} className="hover:bg-gray-50">
                 <Td className="font-medium">{rollout.university.code}</Td>
                 <Td>
-                  <Link to={`/rollouts/${rollout.id}`} className="text-blue-600 hover:underline">
-                    {rollout.course.code} · {rollout.course.title}
-                  </Link>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Link to={`/rollouts/${rollout.id}`} className="text-blue-600 hover:underline">
+                      {rollout.course.code} · {rollout.course.title}
+                    </Link>
+                    {rollout.is_tentative && <Badge tone="amber">Tentative</Badge>}
+                  </div>
                 </Td>
                 <Td>{rollout.term.name}</Td>
                 <Td>

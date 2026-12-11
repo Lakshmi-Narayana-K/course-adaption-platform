@@ -25,20 +25,29 @@ const SLA_SLICES: { status: OpenSla; label: string; color: AvailableChartColorsK
 ];
 
 const ROLLOUT_ORDER: RolloutStatus[] = [
+  "preparing_for_university",
   "awaiting_csi_head",
   "csi_head_changes_requested",
   "awaiting_university_review",
   "university_edits_requested",
   "approved_by_university",
   "with_content_team",
-  "ready_for_csi_testing",
-  "university_beta_review",
-  "beta_changes_requested",
-  "beta_approved_by_university",
-  "production_check",
+  "csi_sequence_review",
+  "with_program_ops",
   "live",
 ];
-const STATUS_COLORS: AvailableChartColorsKeys[] = ["violet", "amber", "cyan", "pink", "blue", "lime", "fuchsia", "gray", "red", "cyan", "indigo", "emerald"];
+const STATUS_COLORS: AvailableChartColorsKeys[] = [
+  "gray",
+  "violet",
+  "amber",
+  "cyan",
+  "pink",
+  "blue",
+  "lime",
+  "fuchsia",
+  "indigo",
+  "emerald",
+];
 
 const count = (value: number) => value.toLocaleString();
 
@@ -66,7 +75,12 @@ export default function DashboardPage() {
           <Stat label="Waiting on the CSI Head" value={data.waiting_on.csi_head ?? 0} tone="indigo" hint="Only what coordinators asked the Head to approve" />
         </FadeIn>
         <FadeIn delay={0.05}>
-          <Stat label="Waiting on CSI coordinators" value={data.waiting_on.csi_team ?? 0} tone="amber" hint={`${data.open_edit_requests} university edit requests open · ${data.rollouts_by_status.approved_by_university ?? 0} to hand over · ${data.rollouts_by_status.ready_for_csi_testing ?? 0} to test`} />
+          <Stat
+            label="Waiting on CSI coordinators"
+            value={data.waiting_on.csi_team ?? 0}
+            tone="amber"
+            hint={`${data.open_edit_requests} edits open · ${data.rollouts_by_status.approved_by_university ?? 0} to hand over · ${data.rollouts_by_status.csi_sequence_review ?? 0} sequence reviews`}
+          />
         </FadeIn>
         <FadeIn delay={0.1}>
           <Card>
@@ -90,7 +104,12 @@ export default function DashboardPage() {
           </Card>
         </FadeIn>
         <FadeIn delay={0.15}>
-          <Stat label="Live rollouts" value={`${data.rollouts_by_status.live ?? 0} / ${rolloutTotal}`} tone="emerald" hint={`${data.rollouts_by_status.with_content_team ?? 0} with the content team`} />
+          <Stat
+            label="Live rollouts"
+            value={`${data.rollouts_by_status.live ?? 0} / ${rolloutTotal}`}
+            tone="emerald"
+            hint={`${data.rollouts_by_status.with_content_team ?? 0} with content · ${data.rollouts_by_status.with_program_ops ?? 0} with Program Ops`}
+          />
         </FadeIn>
       </div>
 

@@ -72,43 +72,53 @@ def test_full_flow_through_the_api(world):
     assert approved.data["status"] == "approved_by_university"
     missing_team = _transition(csi, rollout_id, "hand_over_to_content")
     assert missing_team.data["code"] == "content_team_required"
-    handed = _transition(csi, rollout_id, "hand_over_to_content", reason="Use UA's LMS",
+    handed = _transition(csi, rollout_id, "hand_over_to_content", reason="Load on learning.ccbp",
                          content_team_id=str(world.team.pk))
     assert handed.data["status"] == "with_content_team"
     assert handed.data["content_team"]["name"] == "Python team"
     assert handed.data["content_stage"] == "course_creation"
     university_handed = univ.get(f"/api/v1/rollouts/{rollout_id}/").data
-    assert university_handed["status"] == "with_content_team"
-    assert university_handed["content_stage"] == "course_creation"
+    assert university_handed["status"] == "approved_by_university"
+    assert university_handed["content_stage"] is None
     assert university_handed["content_team"] is None
 
     content = world.client(world.content)
     staged = content.post(f"/api/v1/rollouts/{rollout_id}/content-stage/",
-                          {"stage": "content_loading", "note": "Slides done"}, format="json")
-    assert staged.data["content_stage_display"] == "Content loading"
-    assert _transition(content, rollout_id, "ready_for_testing").data["code"] == (
-        "beta_url_required")
-    beta = {"beta_url": "https://beta.example.com/dsa", "beta_access": "tester / pw1"}
-    tested = _transition(content, rollout_id, "ready_for_testing", **beta)
-    assert tested.data["status"] == "ready_for_csi_testing"
-    assert tested.data["has_beta_access"] is True
-    fixes = _transition(csi, rollout_id, "request_content_fixes", reason="Lab 2 is empty")
+                          {"stage": "portal_loading", "note": "Slides done"}, format="json")
+    assert staged.data["content_stage_display"] == "Loading on learning.ccbp"
+    assert _transition(content, rollout_id, "submit_prod_sequence").data["code"] == (
+        "prod_sequence_url_required")
+    seq = {"prod_sequence_url": "https://docs.google.com/spreadsheets/d/dsa-seq",
+           "estimated_slots_required": 46}
+    submitted = _transition(content, rollout_id, "submit_prod_sequence", **seq)
+    assert submitted.data["status"] == "csi_sequence_review"
+    assert submitted.data["estimated_slots_required"] == 46
+    fixes = _transition(csi, rollout_id, "request_content_fixes", reason="Trim to 42 slots")
     assert fixes.data["content_stage"] == "fixing_issues"
     assert fixes.data["requests"][0]["requested_by"] == "csi_team"
-    retested = _transition(content, rollout_id, "ready_for_testing", **beta)
-    assert retested.data["requests"][0]["state"] == "addressed"
-    assert _transition(csi, rollout_id, "share_beta_with_university").data["status"] == (
-        "university_beta_review")
-    assert _transition(csi, rollout_id, "go_live").status_code == 400
-    assert _transition(univ, rollout_id, "approve_beta").data["status"] == (
-        "beta_approved_by_university")
-    prod = _transition(content, rollout_id, "push_to_production",
-                       prod_url="https://learn.ua.example.edu/py101", prod_access="admin / P#1")
-    assert prod.data["status"] == "production_check"
-    assert prod.data["has_prod_access"] is True
-    assert _transition(content, rollout_id, "go_live").status_code == 403
-    live = _transition(csi, rollout_id, "go_live", reason="UA confirmed on email")
+    resubmitted = _transition(content, rollout_id, "submit_prod_sequence",
+                              prod_sequence_url=seq["prod_sequence_url"],
+                              estimated_slots_required=42)
+    assert resubmitted.data["requests"][0]["state"] == "addressed"
+    handed_ops = _transition(csi, rollout_id, "hand_over_to_program_ops",
+                             available_slots_note="44 slots available")
+    assert handed_ops.data["status"] == "with_program_ops"
+    assert handed_ops.data["available_slots_note"] == "44 slots available"
+
+    program_ops = world.client(world.program_ops)
+    assert _transition(csi, rollout_id, "mark_loaded_in_teachos").status_code == 403
+    returned = _transition(program_ops, rollout_id, "return_to_csi",
+                           reason="Slot 14 clashes with exam week")
+    assert returned.data["status"] == "csi_sequence_review"
+    assert returned.data["requests"][0]["requested_by"] == "program_ops"
+    rehanded = _transition(csi, rollout_id, "hand_over_to_program_ops",
+                           available_slots_note="Shifted around exam week")
+    assert rehanded.data["requests"][0]["state"] == "addressed"
+    live = _transition(program_ops, rollout_id, "mark_loaded_in_teachos",
+                       reason="Loaded in Campus Admin Portal",
+                       teachos_reference="TeachOS #DSA-UA-2026")
     assert live.data["status"] == "live"
+    assert live.data["teachos_reference"] == "TeachOS #DSA-UA-2026"
 
     events = list(AuditLog.objects.filter(rollout_id=rollout_id)
                   .values_list("event_type", flat=True))
@@ -117,25 +127,23 @@ def test_full_flow_through_the_api(world):
         "status_changed:request_edits", "comment_posted", "version_uploaded",
         "status_changed:submit_to_csi_head", "status_changed:approve_and_send",
         "status_changed:approve", "status_changed:hand_over_to_content",
-        "content_stage_updated", "status_changed:ready_for_testing",
+        "content_stage_updated", "status_changed:submit_prod_sequence",
         "status_changed:request_content_fixes", "comment_posted",
-        "status_changed:ready_for_testing", "status_changed:share_beta_with_university",
-        "status_changed:approve_beta", "status_changed:push_to_production",
-        "status_changed:go_live",
+        "status_changed:submit_prod_sequence", "status_changed:hand_over_to_program_ops",
+        "status_changed:return_to_csi", "comment_posted",
+        "status_changed:hand_over_to_program_ops", "status_changed:mark_loaded_in_teachos",
     ]
     university_view = [entry["event_type"] for entry in univ.get(
         f"/api/v1/audit-logs/?rollout={rollout_id}").data]
     assert university_view == [
         "sent_to_university", "status_changed:request_edits", "comment_posted",
-        "sent_to_university", "status_changed:approve", "status_changed:hand_over_to_content",
-        "status_changed:ready_for_testing", "status_changed:request_content_fixes",
-        "status_changed:ready_for_testing", "status_changed:share_beta_with_university",
-        "status_changed:approve_beta", "status_changed:push_to_production",
-        "status_changed:go_live",
+        "sent_to_university", "status_changed:approve",
+        "status_changed:mark_loaded_in_teachos",
     ]
     university_detail = univ.get(f"/api/v1/rollouts/{rollout_id}/").data
     assert [r["requested_by"] for r in university_detail["requests"]] == ["university"]
-    assert university_detail["beta_url"] == beta["beta_url"]
+    assert university_detail["status"] == "live"
+    assert university_detail["prod_sequence_url"] is None
     assert university_detail["content_team"] is None
     assert university_detail["content_stage_note"] is None
 
@@ -143,7 +151,7 @@ def test_full_flow_through_the_api(world):
 def test_invalid_actions_return_clear_errors(world):
     rollout = world.raise_rollout()
     client = world.client(world.csi)
-    response = _transition(client, rollout.pk, "go_live")
+    response = _transition(client, rollout.pk, "hand_over_to_program_ops")
     assert response.status_code == 400
     assert "not allowed" in response.data["detail"]
     assert _transition(client, rollout.pk, "nope").status_code == 400
@@ -155,15 +163,16 @@ def test_invalid_actions_return_clear_errors(world):
 def test_meta_exposes_enums_permissions_and_workflows(world):
     data = world.client(world.univ_a).get("/api/v1/meta/").data
     assert [s["value"] for s in data["enums"]["RolloutStatus"]] == [
-        "awaiting_csi_head", "csi_head_changes_requested", "awaiting_university_review",
-        "university_edits_requested", "approved_by_university", "with_content_team",
-        "ready_for_csi_testing", "university_beta_review", "beta_changes_requested",
-        "beta_approved_by_university", "production_check", "live",
+        "preparing_for_university", "awaiting_csi_head", "csi_head_changes_requested",
+        "awaiting_university_review", "university_edits_requested", "approved_by_university",
+        "with_content_team", "csi_sequence_review", "with_program_ops", "live",
     ]
     assert data["role_permissions"]["platform_admin"] == ["view_dashboard", "view_internal"]
+    assert data["role_permissions"]["program_ops"] == [
+        "comment", "load_teachos", "view_internal"]
     assert {t["action"] for t in data["workflows"]["rollout"]} == {
         "approve_and_send", "request_changes", "send_to_university", "submit_to_csi_head",
-        "approve", "request_edits", "hand_over_to_content", "ready_for_testing",
-        "push_to_production", "share_beta_with_university", "approve_beta",
-        "request_beta_changes", "record_beta_approval", "request_content_fixes", "go_live",
+        "approve", "request_edits", "hand_over_to_content", "submit_prod_sequence",
+        "request_content_fixes", "hand_over_to_program_ops", "return_to_csi",
+        "mark_loaded_in_teachos",
     }

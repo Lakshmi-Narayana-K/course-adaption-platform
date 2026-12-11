@@ -105,11 +105,11 @@ class ContentTeamAdmin(admin.ModelAdmin):
 
 @admin.register(CourseRollout)
 class CourseRolloutAdmin(admin.ModelAdmin):
-    list_display = ("university", "course", "term", "status", "coordinator", "content_team",
-                    "status_changed_at")
-    list_filter = ("status", "term", "university", "content_team")
+    list_display = ("university", "course", "term", "status", "is_tentative", "coordinator",
+                    "content_team", "status_changed_at")
+    list_filter = ("status", "is_tentative", "initiated_by_side", "term", "university",
+                   "content_team")
     search_fields = ("university__code", "course__code")
-    exclude = ("beta_access_encrypted", "prod_access_encrypted")
 
 
 @admin.register(RequestedEdit)

@@ -66,6 +66,9 @@ class RolloutListView(ActorAPIView):
                                                 data["university_ids"]),
             coordinator=get_coordinator_or_404(data.get("coordinator_id")),
             ask_csi_head=data["ask_csi_head"],
+            is_tentative=data["is_tentative"],
+            initiated_by_side=data["initiated_by_side"],
+            start_in_prep=data["start_in_prep"],
         )
         return Response(RolloutListSerializer(created, many=True, context=self.context()).data,
                         status=status.HTTP_201_CREATED)
@@ -99,8 +102,11 @@ class RolloutTransitionView(ActorAPIView):
             on_behalf_of=data["on_behalf_of"],
             content_team=get_scoped_or_404(scoped_queries.content_teams(self.actor), team_id)
             if team_id else None,
-            beta_url=data["beta_url"], beta_access=data["beta_access"],
-            prod_url=data["prod_url"], prod_access=data["prod_access"], edits=data["edits"],
+            prod_sequence_url=data["prod_sequence_url"],
+            estimated_slots_required=data.get("estimated_slots_required"),
+            available_slots_note=data["available_slots_note"],
+            teachos_reference=data["teachos_reference"],
+            edits=data["edits"],
         )
         return Response(RolloutDetailSerializer(rollout, context=self.context()).data)
 
@@ -113,13 +119,6 @@ class RolloutContentStageView(ActorAPIView):
         rollout = rollout_interactors.update_content_stage(self.actor, rollout,
                                                            **payload.validated_data)
         return Response(RolloutDetailSerializer(rollout, context=self.context()).data)
-
-
-class RolloutBetaAccessView(ActorAPIView):
-    def get(self, request, pk):
-        rollout = get_scoped_or_404(scoped_queries.rollouts(self.actor), pk)
-        return Response({"beta_access": rollout_interactors.reveal_beta_access(self.actor,
-                                                                               rollout)})
 
 
 class RolloutEditsView(ActorAPIView):
@@ -141,13 +140,6 @@ class RolloutRequestedEditView(ActorAPIView):
         rollout_interactors.mark_requested_edit(self.actor, edit, **payload.validated_data)
         rollout.refresh_from_db()
         return Response(RolloutDetailSerializer(rollout, context=self.context()).data)
-
-
-class RolloutProdAccessView(ActorAPIView):
-    def get(self, request, pk):
-        rollout = get_scoped_or_404(scoped_queries.rollouts(self.actor), pk)
-        return Response({"prod_access": rollout_interactors.reveal_prod_access(self.actor,
-                                                                               rollout)})
 
 
 class RolloutBulkTransitionView(ActorAPIView):

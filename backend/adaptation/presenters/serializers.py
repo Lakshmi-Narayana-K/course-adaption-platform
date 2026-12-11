@@ -16,7 +16,6 @@ from adaptation.domain.access_policy import can_view_internal
 from adaptation.domain.state_machine import rollout_state_machine
 from adaptation.interactors.common import edit_sla_snapshot
 from adaptation.interactors.courses import approved_base_versions
-from adaptation.interactors.rollouts import awaits_beta_approval, can_reveal_beta_access
 from adaptation.models import (
     AuditLog,
     CommunicationEntry,
@@ -40,7 +39,7 @@ REQUESTED_BY = {
     "request_edits": "university",
     "request_changes": "csi_head",
     "request_content_fixes": "csi_team",
-    "request_beta_changes": "university",
+    "return_to_csi": "program_ops",
 }
 
 
@@ -242,13 +241,13 @@ class ContentTeamSerializer(serializers.ModelSerializer):
         return [user_brief(user) for user in obj.members.all()]
 
 
-# The university follows the content phase by stage; the team and its notes stay internal.
-CONTENT_FIELDS_HIDDEN_FROM_UNIVERSITY = ("content_team", "content_stage_note")
-# The beta reaches the university only once CSI shares it.
-BETA_FIELDS_SHARED_WITH_UNIVERSITY = ("beta_url", "has_beta_access", "can_reveal_beta_access")
-# Production details reach the university only once the course is live.
-PROD_FIELDS_SHARED_WHEN_LIVE = ("prod_url", "pushed_to_prod_at", "has_prod_access",
-                                "can_reveal_prod_access")
+# Post-approval internal fields: the university's role ends at document approval.
+CONTENT_FIELDS_HIDDEN_FROM_UNIVERSITY = (
+    "handed_to_content_at", "content_team", "content_stage", "content_stage_display",
+    "content_stage_note", "prod_sequence_url", "prod_sequence_submitted_at",
+    "estimated_slots_required", "available_slots_note", "handed_to_program_ops_at",
+    "teachos_loaded_at", "teachos_reference",
+)
 
 # Events that set the content stage; the latest one's note explains the current stage.
 CONTENT_STAGE_EVENTS = ("content_stage_updated", "status_changed:hand_over_to_content",
@@ -269,15 +268,20 @@ class RolloutListSerializer(serializers.ModelSerializer):
     content_team = serializers.SerializerMethodField()
     content_stage_display = serializers.CharField(source="get_content_stage_display",
                                                   read_only=True)
+    initiated_by_side_display = serializers.CharField(source="get_initiated_by_side_display",
+                                                      read_only=True)
 
     class Meta:
         model = CourseRollout
         fields = [
             "id", "university", "course", "term", "coordinator", "base_version",
             "current_version", "status", "status_display", "status_changed_at", "waiting_on",
-            "edit_sla", "edits_requested_at", "newer_base_version_number", "raised_at",
+            "edit_sla", "edits_requested_at", "newer_base_version_number", "is_tentative",
+            "initiated_by_side", "initiated_by_side_display", "raised_at",
             "sent_to_university_at", "approved_at", "handed_to_content_at", "content_team",
-            "content_stage", "content_stage_display", "ready_for_testing_at", "live_at",
+            "content_stage", "content_stage_display", "prod_sequence_url",
+            "prod_sequence_submitted_at", "estimated_slots_required", "available_slots_note",
+            "handed_to_program_ops_at", "teachos_loaded_at", "teachos_reference", "live_at",
             "updated_at",
         ]
 
@@ -315,12 +319,7 @@ class RolloutListSerializer(serializers.ModelSerializer):
         if _is_university(self.context):
             data["current_version"] = version_brief(instance.released_version,
                                                     instance.university.code)
-            hidden = CONTENT_FIELDS_HIDDEN_FROM_UNIVERSITY
-            if instance.beta_shared_with_university_at is None:
-                hidden += BETA_FIELDS_SHARED_WITH_UNIVERSITY
-            if instance.status != RolloutStatus.LIVE:
-                hidden += PROD_FIELDS_SHARED_WHEN_LIVE
-            for field in hidden:
+            for field in CONTENT_FIELDS_HIDDEN_FROM_UNIVERSITY:
                 if field in data:
                     data[field] = None
             masked = STATUS_AS_SEEN_BY_UNIVERSITY.get(instance.status)
@@ -355,27 +354,14 @@ class RolloutDetailSerializer(RolloutListSerializer):
     available_actions = serializers.SerializerMethodField()
     versions = serializers.SerializerMethodField()
     requests = serializers.SerializerMethodField()
-    has_beta_access = serializers.SerializerMethodField()
-    can_reveal_beta_access = serializers.SerializerMethodField()
     content_stage_note = serializers.SerializerMethodField()
-    has_prod_access = serializers.SerializerMethodField()
-    can_reveal_prod_access = serializers.SerializerMethodField()
 
     class Meta(RolloutListSerializer.Meta):
         fields = RolloutListSerializer.Meta.fields + [
             "approved_by", "approval_note", "approval_on_behalf_of", "raised_by",
-            "released_version", "available_actions", "versions", "requests", "beta_url",
-            "has_beta_access", "can_reveal_beta_access", "content_stage_note", "prod_url",
-            "pushed_to_prod_at", "has_prod_access", "can_reveal_prod_access",
+            "released_version", "available_actions", "versions", "requests",
+            "content_stage_note",
         ]
-
-    def get_has_prod_access(self, obj) -> bool:
-        return bool(obj.prod_access_encrypted)
-
-    def get_can_reveal_prod_access(self, obj) -> bool:
-        actor = self.context.get("actor")
-        return bool(actor and obj.prod_access_encrypted
-                    and (can_view_internal(actor) or obj.status == RolloutStatus.LIVE))
 
     def get_content_stage_note(self, obj) -> dict | None:
         if obj.status != RolloutStatus.WITH_CONTENT_TEAM:
@@ -387,22 +373,13 @@ class RolloutDetailSerializer(RolloutListSerializer):
             return None
         return {"note": note, "by": user_brief(latest.actor), "at": latest.created_at}
 
-    def get_has_beta_access(self, obj) -> bool:
-        return bool(obj.beta_access_encrypted)
-
-    def get_can_reveal_beta_access(self, obj) -> bool:
-        actor = self.context.get("actor")
-        if actor is None or not obj.beta_access_encrypted:
-            return False
-        return can_reveal_beta_access(actor, obj)
-
     def get_requests(self, obj) -> list[dict]:
         """Every round of changes asked for, newest first.
 
         A university round stays open until CSI sends a revision; a CSI Head round until the
-        coordinator resubmits; a CSI round to the content team until they hand back for
-        testing. Universities see only their own rounds, and a revision waiting for the Head
-        still counts as open for them.
+        coordinator resubmits; a CSI round to the content team until they submit the Prod
+        Sequence; a Program Ops return until CSI hands back to Program Ops. Universities see
+        only their own rounds, and a revision waiting for the Head still counts as open for them.
         """
         logs = (AuditLog.objects.filter(rollout=obj, event_type__startswith="status_changed:")
                 .select_related("actor__profile").order_by("created_at"))
@@ -416,7 +393,7 @@ class RolloutDetailSerializer(RolloutListSerializer):
                 rounds.append({
                     "id": str(log.pk),
                     "requested_by": REQUESTED_BY[action],
-                    "about": "beta" if action == "request_beta_changes" else "document",
+                    "about": "document",
                     "requested_by_user": user_brief(log.actor),
                     "requested_at": log.created_at,
                     "reason": log.after_data.get("note", ""),
@@ -430,13 +407,12 @@ class RolloutDetailSerializer(RolloutListSerializer):
             for round_ in rounds:
                 if round_["state"] == "addressed":
                     continue
-                if round_["about"] == "beta":
-                    if log.to_status == RolloutStatus.UNIVERSITY_BETA_REVIEW:
+                if round_["requested_by"] == "csi_team":
+                    if log.to_status == RolloutStatus.CSI_SEQUENCE_REVIEW:
                         round_.update(state="addressed", addressed_at=log.created_at)
                     continue
-                if round_["requested_by"] == "csi_team":
-                    if log.to_status in (RolloutStatus.READY_FOR_CSI_TESTING,
-                                         RolloutStatus.PRODUCTION_CHECK):
+                if round_["requested_by"] == "program_ops":
+                    if log.to_status == RolloutStatus.WITH_PROGRAM_OPS:
                         round_.update(state="addressed", addressed_at=log.created_at)
                     continue
                 if log.to_status == RolloutStatus.AWAITING_UNIVERSITY_REVIEW:
@@ -467,10 +443,7 @@ class RolloutDetailSerializer(RolloutListSerializer):
         return version_brief(obj.released_version, obj.university.code)
 
     def get_available_actions(self, obj):
-        actions = _available_actions(rollout_state_machine, obj.status, self.context.get("actor"))
-        if awaits_beta_approval(obj):
-            actions = [item for item in actions if item["action"] != "push_to_production"]
-        return actions
+        return _available_actions(rollout_state_machine, obj.status, self.context.get("actor"))
 
     def get_versions(self, obj):
         """Newest first, ending with the base version the rollout started from.

@@ -24,8 +24,8 @@ from adaptation.presenters.serializers import (
 from adaptation.storages import scoped_queries
 
 META_ENUMS = (
-    "Role", "ContactDesignation", "RolloutStatus", "WaitingOn", "SlaStatus", "ContentStage",
-    "CommunicationEntryType", "CommunicationChannel", "Visibility",
+    "Role", "InitiatedBySide", "ContactDesignation", "RolloutStatus", "WaitingOn", "SlaStatus",
+    "ContentStage", "CommunicationEntryType", "CommunicationChannel", "Visibility",
 )
 
 

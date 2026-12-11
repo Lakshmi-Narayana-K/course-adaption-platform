@@ -2,11 +2,13 @@ from django.db import transaction
 from django.utils import timezone
 
 from adaptation.constants.enums import (
+    CONTENT_PHASE_STATUSES,
     CSI_HEAD_REVIEW_STATUSES,
     AuditEntityType,
     CommunicationChannel,
     CommunicationEntryType,
     Role,
+    RolloutStatus,
     Visibility,
 )
 from adaptation.constants.permissions import Permission
@@ -17,17 +19,21 @@ from adaptation.exceptions import DomainError
 from adaptation.models import CommunicationEntry, Course, CourseRollout, UniversityContact
 from adaptation.storages.artifact_storage import ArtifactStorageService
 
-# Reasons CSI gives the content team are QA findings, not messages for the university.
-INTERNAL_REASONS = frozenset({"request_content_fixes"})
+# Reasons exchanged between CSI, Content Team, and Program Ops are strictly internal.
+INTERNAL_REASONS = frozenset({"request_content_fixes", "return_to_csi"})
+INTERNAL_DISCUSSION_STATUSES = (
+    CSI_HEAD_REVIEW_STATUSES | CONTENT_PHASE_STATUSES | {RolloutStatus.PREPARING_FOR_UNIVERSITY}
+)
 
 
 def visibility_for(actor: Actor, rollout: CourseRollout | None, reason_for: str = "") -> str:
-    """CSI talk during the Head's review, course-level discussion, CSI's findings for the
-    content team, and anything the content team says stay CSI-only."""
+    """CSI prep, Head review, post-approval internal work (Content Team + Program Ops),
+    and course-level discussion stay internal; university talks stay external."""
     if actor.is_university_scoped:
         return Visibility.EXTERNAL
-    if (rollout is None or rollout.status in CSI_HEAD_REVIEW_STATUSES
-            or actor.role == Role.CONTENT_TEAM or reason_for in INTERNAL_REASONS):
+    if (rollout is None or rollout.status in INTERNAL_DISCUSSION_STATUSES
+            or actor.role in (Role.CONTENT_TEAM, Role.PROGRAM_OPS)
+            or reason_for in INTERNAL_REASONS):
         return Visibility.INTERNAL
     return Visibility.EXTERNAL
 
