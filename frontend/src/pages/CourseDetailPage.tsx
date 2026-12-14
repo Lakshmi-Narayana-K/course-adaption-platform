@@ -45,7 +45,21 @@ export function CourseDetailPage() {
     <div className="space-y-6">
       <PageHeader
         title={`${course.data.code} · ${course.data.title}`}
-        subtitle={course.data.description}
+        subtitle={
+          <span className="flex flex-wrap items-center gap-2">
+            {course.data.description && <span>{course.data.description}</span>}
+            {course.data.weekly_ldp_classes > 0 && (
+              <Badge tone="indigo">
+                LDP {course.data.lecture_classes_per_week}-{course.data.theory_classes_per_week}-
+                {course.data.practice_classes_per_week} ({course.data.weekly_ldp_classes}/wk)
+                {course.data.credits !== null ? ` · ${course.data.credits} credits` : ""}
+                {course.data.default_estimated_slots !== null
+                  ? ` · ${course.data.default_estimated_slots} default slots`
+                  : ""}
+              </Badge>
+            )}
+          </span>
+        }
         actions={
           <>
             {can("manage_courses") && (

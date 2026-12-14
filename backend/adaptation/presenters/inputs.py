@@ -20,6 +20,13 @@ class CourseInput(serializers.Serializer):
     title = serializers.CharField(max_length=255)
     description = serializers.CharField(required=False, allow_blank=True)
     program_id = serializers.UUIDField(required=False)
+    credits = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=20)
+    lecture_classes_per_week = serializers.IntegerField(required=False, min_value=0, max_value=20)
+    theory_classes_per_week = serializers.IntegerField(required=False, min_value=0, max_value=20)
+    practice_classes_per_week = serializers.IntegerField(required=False, min_value=0, max_value=20)
+    default_estimated_slots = serializers.IntegerField(
+        required=False, allow_null=True, min_value=1, max_value=500,
+    )
 
 
 class CourseUpdateInput(CourseInput):
@@ -103,8 +110,31 @@ class RolloutUpdateInput(serializers.Serializer):
     prod_sequence_url = serializers.URLField(required=False, allow_blank=True, max_length=1000)
     estimated_slots_required = serializers.IntegerField(required=False, allow_null=True,
                                                         min_value=1, max_value=500)
+    extra_buffer_slots = serializers.IntegerField(required=False, min_value=0, max_value=100)
     available_slots_note = serializers.CharField(required=False, allow_blank=True, max_length=255)
     teachos_reference = serializers.CharField(required=False, allow_blank=True, max_length=255)
+
+
+class TermCalendarInput(serializers.Serializer):
+    university_id = serializers.UUIDField()
+    term_id = serializers.UUIDField()
+    start_date = serializers.DateField()
+    end_date = serializers.DateField()
+    teaching_days_per_week = serializers.IntegerField(required=False, default=5,
+                                                      min_value=1, max_value=6)
+    exam_prep_days = serializers.IntegerField(required=False, default=0,
+                                              min_value=0, max_value=120)
+    excluded_days = serializers.IntegerField(required=False, default=0,
+                                             min_value=0, max_value=120)
+    buffer_slots = serializers.IntegerField(required=False, default=0, min_value=0, max_value=100)
+    notes = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class SlotPlanningInput(serializers.Serializer):
+    estimated_slots_required = serializers.IntegerField(required=False, allow_null=True,
+                                                        min_value=1, max_value=500)
+    extra_buffer_slots = serializers.IntegerField(required=False, min_value=0, max_value=100)
+    available_slots_note = serializers.CharField(required=False, allow_blank=True, max_length=255)
 
 
 class CommunicationInput(serializers.Serializer):

@@ -108,7 +108,16 @@ HEAD_COURSE_DECISION_EVENTS = {
 MESSAGE_EVENTS = {"comment_posted", "interaction_log_posted"}
 BASE_VERSION_EVENTS = {"base_version_uploaded", "base_version_submitted",
                        "base_version_approved", "base_version_changes_requested"}
-FIELD_LABELS = {"code": "Code", "title": "Title", "description": "Description"}
+FIELD_LABELS = {
+    "code": "Code",
+    "title": "Title",
+    "description": "Description",
+    "credits": "Credits",
+    "lecture_classes_per_week": "Lecture classes / week",
+    "theory_classes_per_week": "Theory classes / week",
+    "practice_classes_per_week": "Practice classes / week",
+    "default_estimated_slots": "Default estimated slots",
+}
 DETAIL_LIMIT = 300
 
 

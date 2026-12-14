@@ -123,6 +123,15 @@ class SlaStatus(models.TextChoices):
     MET = "met", "Met"
 
 
+class SlotFeasibilityStatus(models.TextChoices):
+    """Automated comparison of required course slots against semester calendar capacity."""
+
+    FITS = "fits", "Fits within base slots"
+    FITS_WITH_BUFFER = "fits_with_buffer", "Fits with buffer slots"
+    OVERFLOW = "overflow", "Exceeds available slots"
+    UNCONFIGURED = "unconfigured", "Calendar or LDP not set"
+
+
 class CommunicationEntryType(models.TextChoices):
     COMMENT = "comment", "Comment"
     INTERACTION_LOG = "interaction_log", "Interaction Log"
@@ -145,3 +154,4 @@ class AuditEntityType(models.TextChoices):
     COURSE = "course", "Course"
     COURSE_VERSION = "course_version", "Course Version"
     COMMUNICATION = "communication", "Communication"
+    TERM_CALENDAR = "term_calendar", "Term Calendar"

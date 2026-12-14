@@ -11,6 +11,7 @@ import { ContentPanel, ProgramOpsPanel } from "../components/ContentPanel";
 import { DocumentViewer } from "../components/DocumentViewer";
 import { RequestBanner } from "../components/RequestBanner";
 import { SidePanelLayout, SidePanelToggle, useSidePanel } from "../components/SidePanelLayout";
+import { SlotFeasibilityCard } from "../components/SlotFeasibilityCard";
 import { StatusStepper } from "../components/StatusStepper";
 import { TransitionActions, type TransitionPayload } from "../components/TransitionActions";
 import { VersionTimeline } from "../components/VersionTimeline";
@@ -250,6 +251,7 @@ export function RolloutDetailPage() {
           <div className="space-y-6">
             {internal && (
               <>
+                <SlotFeasibilityCard rollout={data} onChanged={refresh} />
                 <ContentPanel key={`${data.status}-${data.content_stage}`} rollout={data} onChanged={refresh} />
                 <ProgramOpsPanel rollout={data} />
               </>

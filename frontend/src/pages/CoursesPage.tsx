@@ -39,7 +39,7 @@ export function CoursesPage() {
         {loading && !data ? (
           <Spinner />
         ) : data?.length ? (
-          <Table headers={["Code", "Title", "Latest base version", "Description"]}>
+          <Table headers={["Code", "Title", "LDP / Credits", "Latest base version", "Description"]}>
             {data.map((course, index) => (
               <motion.tr key={course.id} {...staggerIn(index)} className="hover:bg-gray-50">
                 <Td>
@@ -48,6 +48,19 @@ export function CoursesPage() {
                   </Link>
                 </Td>
                 <Td>{course.title}</Td>
+                <Td className="whitespace-nowrap text-xs text-gray-600">
+                  {course.weekly_ldp_classes > 0 ? (
+                    <span>
+                      <strong className="text-gray-900">
+                        {course.lecture_classes_per_week}-{course.theory_classes_per_week}-{course.practice_classes_per_week}
+                      </strong>
+                      {course.credits !== null && ` · ${course.credits} cr`}
+                      {course.default_estimated_slots !== null && ` · ${course.default_estimated_slots} slots`}
+                    </span>
+                  ) : (
+                    <span className="text-gray-400">Not set</span>
+                  )}
+                </Td>
                 <Td>
                   <span className="flex flex-wrap items-center gap-1.5">
                     {course.latest_base_version ? <VersionBadge version={course.latest_base_version} /> : <span className="text-xs text-gray-400">None approved yet</span>}
@@ -73,13 +86,32 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
   const [code, setCode] = useState(course?.code ?? "");
   const [title, setTitle] = useState(course?.title ?? "");
   const [description, setDescription] = useState(course?.description ?? "");
+  const [credits, setCredits] = useState(course?.credits !== null && course?.credits !== undefined ? String(course.credits) : "");
+  const [lecture, setLecture] = useState(String(course?.lecture_classes_per_week ?? 0));
+  const [theory, setTheory] = useState(String(course?.theory_classes_per_week ?? 0));
+  const [practice, setPractice] = useState(String(course?.practice_classes_per_week ?? 0));
+  const [defaultSlots, setDefaultSlots] = useState(
+    course?.default_estimated_slots !== null && course?.default_estimated_slots !== undefined
+      ? String(course.default_estimated_slots)
+      : "",
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const save = async () => {
     setBusy(true);
     setError(null);
-    const payload = { code, title, description, ...(course && { ask_csi_head: askHead }) };
+    const payload = {
+      code,
+      title,
+      description,
+      credits: credits.trim() ? Number.parseInt(credits.trim(), 10) : null,
+      lecture_classes_per_week: Math.max(0, Number.parseInt(lecture, 10) || 0),
+      theory_classes_per_week: Math.max(0, Number.parseInt(theory, 10) || 0),
+      practice_classes_per_week: Math.max(0, Number.parseInt(practice, 10) || 0),
+      default_estimated_slots: defaultSlots.trim() ? Number.parseInt(defaultSlots.trim(), 10) : null,
+      ...(course && { ask_csi_head: askHead }),
+    };
     try {
       if (course) await api.patch(`/courses/${course.id}/`, payload);
       else await api.post("/courses/", payload);
@@ -93,18 +125,42 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
   };
 
   return (
-    <Modal open={open} title={course ? "Edit course" : "New course"} onClose={onClose}>
+    <Modal open={open} title={course ? "Edit course" : "New course"} onClose={onClose} wide>
       <div className="space-y-3">
         <ErrorBanner message={error} />
-        <Field label="Code" hint="Saved in capitals without spaces, e.g. ds 202 becomes DS202.">
-          <Input value={code} onChange={(event) => setCode(event.target.value)} placeholder="e.g. DSA201" />
-        </Field>
-        <Field label="Title">
-          <Input value={title} onChange={(event) => setTitle(event.target.value)} />
-        </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Code" hint="Saved in capitals without spaces, e.g. ds 202 becomes DS202.">
+            <Input value={code} onChange={(event) => setCode(event.target.value)} placeholder="e.g. DSA201" />
+          </Field>
+          <Field label="Title">
+            <Input value={title} onChange={(event) => setTitle(event.target.value)} />
+          </Field>
+        </div>
         <Field label="Description">
           <TextArea value={description} onChange={(event) => setDescription(event.target.value)} />
         </Field>
+        <div className="rounded-md border border-gray-200 bg-gray-50 p-3">
+          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+            LDP & slot planning (classes per week)
+          </div>
+          <div className="grid gap-3 sm:grid-cols-5">
+            <Field label="Credits">
+              <Input type="number" min={0} max={20} placeholder="4" value={credits} onChange={(event) => setCredits(event.target.value)} />
+            </Field>
+            <Field label="Lecture (L)">
+              <Input type="number" min={0} max={20} value={lecture} onChange={(event) => setLecture(event.target.value)} />
+            </Field>
+            <Field label="Theory (T)">
+              <Input type="number" min={0} max={20} value={theory} onChange={(event) => setTheory(event.target.value)} />
+            </Field>
+            <Field label="Practice (P)">
+              <Input type="number" min={0} max={20} value={practice} onChange={(event) => setPractice(event.target.value)} />
+            </Field>
+            <Field label="Default slots">
+              <Input type="number" min={1} max={500} placeholder="42" value={defaultSlots} onChange={(event) => setDefaultSlots(event.target.value)} />
+            </Field>
+          </div>
+        </div>
         {course && <AskHeadToggle checked={askHead} onChange={setAskHead} hint="The course keeps its current details until the Head approves." />}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>

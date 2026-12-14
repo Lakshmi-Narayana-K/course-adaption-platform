@@ -26,6 +26,7 @@ from adaptation.models import (
     Term,
     University,
     UniversityContact,
+    UniversityTermCalendar,
 )
 
 HEAD_SEND_BACK_EVENTS = ("status_changed:request_changes",)
@@ -63,6 +64,13 @@ def terms(actor: Actor) -> QuerySet:
     if actor.is_university_scoped:
         return queryset.filter(rollouts__in=_released_rollouts(actor)).distinct()
     return _program_filter(actor, queryset)
+
+
+def term_calendars(actor: Actor) -> QuerySet:
+    if actor.is_university_scoped:
+        return UniversityTermCalendar.objects.none()
+    queryset = UniversityTermCalendar.objects.select_related("university", "term", "updated_by")
+    return _program_filter(actor, queryset, "term__program_id")
 
 
 def content_teams(actor: Actor) -> QuerySet:

@@ -17,7 +17,16 @@ from adaptation.interactors.communications import post_communication
 from adaptation.models import Course, CourseEditProposal, CourseRollout, CourseVersion, Program
 from adaptation.storages.artifact_storage import ArtifactStorageService
 
-COURSE_EDITABLE_FIELDS = ("code", "title", "description")
+COURSE_EDITABLE_FIELDS = (
+    "code",
+    "title",
+    "description",
+    "credits",
+    "lecture_classes_per_week",
+    "theory_classes_per_week",
+    "practice_classes_per_week",
+    "default_estimated_slots",
+)
 REVIEW_ACTIONS = ("approve", "request_changes")
 
 

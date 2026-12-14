@@ -10,22 +10,26 @@ from adaptation.constants.permissions import ROLE_PERMISSIONS, Permission
 from adaptation.constants.workflows import ROLLOUT_TRANSITIONS
 from adaptation.domain import access_policy as policy
 from adaptation.exceptions import DomainError
+from adaptation.interactors.calendars import upsert_term_calendar
+from adaptation.interactors.common import holidays
 from adaptation.interactors.semesters import create_semester
 from adaptation.models import Program, UniversityContact
-from adaptation.presenters.inputs import SemesterInput
+from adaptation.presenters.inputs import SemesterInput, TermCalendarInput
 from adaptation.presenters.serializers import (
     ContactSerializer,
     ContentTeamSerializer,
     ProgramSerializer,
     TermSerializer,
     UniversitySerializer,
+    UniversityTermCalendarSerializer,
     user_brief,
 )
 from adaptation.storages import scoped_queries
 
 META_ENUMS = (
     "Role", "InitiatedBySide", "ContactDesignation", "RolloutStatus", "WaitingOn", "SlaStatus",
-    "ContentStage", "CommunicationEntryType", "CommunicationChannel", "Visibility",
+    "SlotFeasibilityStatus", "ContentStage", "CommunicationEntryType", "CommunicationChannel",
+    "Visibility",
 )
 
 
@@ -166,6 +170,33 @@ class ContentTeamListView(ActorAPIView):
         policy.require(self.actor, Permission.VIEW_INTERNAL)
         return Response(ContentTeamSerializer(scoped_queries.content_teams(self.actor),
                                               many=True).data)
+
+
+class TermCalendarListView(ActorAPIView):
+    """Per-university semester calendars used for automated LDP slot feasibility."""
+
+    def get(self, request):
+        policy.require(self.actor, Permission.VIEW_INTERNAL)
+        calendars = scoped_queries.term_calendars(self.actor)
+        if term_ids := query_list(request, "term"):
+            calendars = calendars.filter(term_id__in=term_ids)
+        if university_ids := query_list(request, "university"):
+            calendars = calendars.filter(university_id__in=university_ids)
+        context = {**self.context(), "holidays": holidays()}
+        return Response(UniversityTermCalendarSerializer(calendars, many=True,
+                                                         context=context).data)
+
+    def put(self, request):
+        policy.require(self.actor, Permission.MANAGE_ROLLOUTS)
+        payload = TermCalendarInput(data=request.data)
+        payload.is_valid(raise_exception=True)
+        data = dict(payload.validated_data)
+        university = get_scoped_or_404(scoped_queries.universities(self.actor),
+                                       data.pop("university_id"))
+        term = get_scoped_or_404(scoped_queries.terms(self.actor), data.pop("term_id"))
+        calendar = upsert_term_calendar(self.actor, university=university, term=term, data=data)
+        context = {**self.context(), "holidays": holidays()}
+        return Response(UniversityTermCalendarSerializer(calendar, context=context).data)
 
 
 class UserListView(ActorAPIView):

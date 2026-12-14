@@ -14,6 +14,7 @@ from adaptation.models import (
     Term,
     University,
     UniversityContact,
+    UniversityTermCalendar,
     UserProfile,
     WorkingDayHoliday,
 )
@@ -51,6 +52,15 @@ class UniversityContactAdmin(admin.ModelAdmin):
 class TermAdmin(admin.ModelAdmin):
     list_display = ("code", "name", "program", "start_date", "end_date", "is_active")
     list_filter = ("program", "is_active")
+
+
+@admin.register(UniversityTermCalendar)
+class UniversityTermCalendarAdmin(admin.ModelAdmin):
+    list_display = (
+        "university", "term", "start_date", "end_date",
+        "teaching_days_per_week", "exam_prep_days", "excluded_days", "buffer_slots",
+    )
+    list_filter = ("term", "university", "teaching_days_per_week")
 
 
 @admin.register(WorkingDayHoliday)

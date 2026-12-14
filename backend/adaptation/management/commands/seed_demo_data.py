@@ -23,6 +23,7 @@ from adaptation.constants.enums import (
     RolloutStatus,
 )
 from adaptation.domain.access_policy import build_actor
+from adaptation.interactors import calendars as calendar_ops
 from adaptation.interactors import courses as course_ops
 from adaptation.interactors import rollouts as rollout_ops
 from adaptation.interactors.communications import post_communication
@@ -191,6 +192,33 @@ class Command(BaseCommand):
         filename = f"{course.code}-{owner}-{version_name.replace(' ', '-')}.docx"
         return SimpleUploadedFile(filename, content, content_type=DOCX_CONTENT_TYPE)
 
+    COURSE_LDP = {
+        "PY101": {"credits": 4, "lecture_classes_per_week": 2, "theory_classes_per_week": 1,
+                  "practice_classes_per_week": 2, "default_estimated_slots": 42},
+        "DSA201": {"credits": 4, "lecture_classes_per_week": 2, "theory_classes_per_week": 1,
+                   "practice_classes_per_week": 2, "default_estimated_slots": 44},
+        "WEB301": {"credits": 4, "lecture_classes_per_week": 1, "theory_classes_per_week": 1,
+                   "practice_classes_per_week": 2, "default_estimated_slots": 42},
+        "DB201": {"credits": 3, "lecture_classes_per_week": 2, "theory_classes_per_week": 0,
+                  "practice_classes_per_week": 1, "default_estimated_slots": 30},
+    }
+
+    UNIVERSITY_CALENDARS = {
+        "AUR": {"start_date": date(2026, 7, 13), "end_date": date(2026, 11, 20),
+                "teaching_days_per_week": 5, "exam_prep_days": 10, "excluded_days": 5,
+                "buffer_slots": 4, "notes": "5-day teaching week with 2 mid-sem exam breaks."},
+        "CDU": {"start_date": date(2026, 7, 20), "end_date": date(2026, 11, 14),
+                "teaching_days_per_week": 6, "exam_prep_days": 14, "excluded_days": 6,
+                "buffer_slots": 5,
+                "notes": "6-day Mon–Sat calendar; 5 buffer slots approved by Dean."},
+        "MRU": {"start_date": date(2026, 8, 3), "end_date": date(2026, 11, 27),
+                "teaching_days_per_week": 5, "exam_prep_days": 12, "excluded_days": 4,
+                "buffer_slots": 3, "notes": "Late August intake; tight odd-semester window."},
+        "SVU": {"start_date": date(2026, 7, 6), "end_date": date(2026, 11, 27),
+                "teaching_days_per_week": 5, "exam_prep_days": 8, "excluded_days": 4,
+                "buffer_slots": 4, "notes": "Standard 18-week odd semester."},
+    }
+
     def _seed_courses(self):
         self.courses = {}
         self.base_modules = {}
@@ -199,6 +227,7 @@ class Command(BaseCommand):
             course = course_ops.create_course(self.csi_actor, program=self.program, data={
                 "code": code, "title": title,
                 "description": f"Base NIAT curriculum for {title}.",
+                **self.COURSE_LDP.get(code, {}),
             })
             self.base_modules[code] = []
             course_ops.upload_base_version(
@@ -206,6 +235,10 @@ class Command(BaseCommand):
                 artifact_file=self._document(course, "Base v1", "NIAT base curriculum", [], []),
             )
             self.courses[code] = course
+        for code, cal in self.UNIVERSITY_CALENDARS.items():
+            calendar_ops.upsert_term_calendar(
+                self.csi_actor, university=self.universities[code], term=self.term, data=cal,
+            )
         self.base_modules["WEB301"] = [
             ("Deployment & CI", ["Docker basics", "CI pipelines", "Deploying to the cloud"]),
         ]

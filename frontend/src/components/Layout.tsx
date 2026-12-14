@@ -1,4 +1,4 @@
-import { BookOpen, Gauge, Inbox, Layers, LogOut, PackageCheck, Rocket, Users } from "lucide-react";
+import { BookOpen, CalendarDays, Gauge, Inbox, Layers, LogOut, PackageCheck, Rocket, Users } from "lucide-react";
 import { motion } from "motion/react";
 import type { ComponentType } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
@@ -79,7 +79,10 @@ const NAV: NavSection[] = [
   },
   {
     title: "Directory",
-    items: [{ to: "/contacts", label: "Contacts", icon: Users, permission: "view_internal", hint: sameForAll("University people CSI works with") }],
+    items: [
+      { to: "/calendars", label: "Term calendars", icon: CalendarDays, permission: "view_internal", hint: sameForAll("Teaching days & slot buffers") },
+      { to: "/contacts", label: "Contacts", icon: Users, permission: "view_internal", hint: sameForAll("University people CSI works with") },
+    ],
   },
 ];
 

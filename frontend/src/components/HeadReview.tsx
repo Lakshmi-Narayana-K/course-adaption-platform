@@ -11,7 +11,16 @@ import { cx } from "../lib/tremor/cx";
 import { errorMessage } from "../lib/useApi";
 import { Button, ErrorBanner, Field, Modal, TextArea } from "./ui";
 
-const FIELD_LABELS: Record<keyof CourseEditFields, string> = { code: "Code", title: "Title", description: "Description" };
+const FIELD_LABELS: Record<keyof CourseEditFields, string> = {
+  code: "Code",
+  title: "Title",
+  description: "Description",
+  credits: "Credits",
+  lecture_classes_per_week: "Lecture / wk",
+  theory_classes_per_week: "Theory / wk",
+  practice_classes_per_week: "Practice / wk",
+  default_estimated_slots: "Default slots",
+};
 
 /** Approve / Request changes for the CSI Head; the request needs a reason. */
 export function ReviewButtons({ endpoint, subject, onDone }: { endpoint: string; subject: string; onDone: () => void }) {

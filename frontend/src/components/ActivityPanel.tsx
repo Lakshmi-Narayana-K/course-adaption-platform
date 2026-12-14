@@ -30,6 +30,7 @@ const EVENT_TEXT: Record<string, string> = {
   course_edit_changes_requested: "requested changes to the course-details edit",
   base_version_applied: "applied the new base version",
   rollout_updated: "updated the rollout",
+  slot_planning_updated: "updated slot planning",
   "status_changed:approve_and_send": "approved and sent it to the university",
   "status_changed:request_changes": "requested changes",
   "status_changed:submit_to_csi_head": "asked the CSI Head to approve the document",
