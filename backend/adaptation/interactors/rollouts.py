@@ -356,11 +356,16 @@ def bulk_transition(actor: Actor, rollouts: list[CourseRollout], *, action: str,
 
 CSI_UPDATABLE_ROLLOUT_FIELDS = (
     "coordinator", "is_tentative", "prod_sequence_url", "estimated_slots_required",
-    "extra_buffer_slots", "available_slots_note", "teachos_reference",
+    "lecture_classes_per_week", "tutorial_classes_per_week", "practice_classes_per_week",
+    "available_slots_note", "teachos_reference",
 )
 CONTENT_UPDATABLE_ROLLOUT_FIELDS = ("prod_sequence_url", "estimated_slots_required")
 CSI_SLOT_PLANNING_FIELDS = (
-    "estimated_slots_required", "extra_buffer_slots", "available_slots_note",
+    "estimated_slots_required",
+    "lecture_classes_per_week",
+    "tutorial_classes_per_week",
+    "practice_classes_per_week",
+    "available_slots_note",
 )
 CONTENT_SLOT_PLANNING_FIELDS = ("estimated_slots_required",)
 

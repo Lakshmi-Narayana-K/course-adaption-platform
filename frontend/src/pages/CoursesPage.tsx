@@ -39,7 +39,7 @@ export function CoursesPage() {
         {loading && !data ? (
           <Spinner />
         ) : data?.length ? (
-          <Table headers={["Code", "Title", "LDP / Credits", "Latest base version", "Description"]}>
+          <Table headers={["Code", "Title", "Default LTP", "Latest base version", "Description"]}>
             {data.map((course, index) => (
               <motion.tr key={course.id} {...staggerIn(index)} className="hover:bg-gray-50">
                 <Td>
@@ -49,13 +49,12 @@ export function CoursesPage() {
                 </Td>
                 <Td>{course.title}</Td>
                 <Td className="whitespace-nowrap text-xs text-gray-600">
-                  {course.weekly_ldp_classes > 0 ? (
+                  {course.weekly_ltp_classes > 0 ? (
                     <span>
                       <strong className="text-gray-900">
-                        {course.lecture_classes_per_week}-{course.theory_classes_per_week}-{course.practice_classes_per_week}
+                        {course.lecture_classes_per_week}-{course.tutorial_classes_per_week}-{course.practice_classes_per_week}
                       </strong>
                       {course.credits !== null && ` · ${course.credits} cr`}
-                      {course.default_estimated_slots !== null && ` · ${course.default_estimated_slots} slots`}
                     </span>
                   ) : (
                     <span className="text-gray-400">Not set</span>
@@ -88,13 +87,8 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
   const [description, setDescription] = useState(course?.description ?? "");
   const [credits, setCredits] = useState(course?.credits !== null && course?.credits !== undefined ? String(course.credits) : "");
   const [lecture, setLecture] = useState(String(course?.lecture_classes_per_week ?? 0));
-  const [theory, setTheory] = useState(String(course?.theory_classes_per_week ?? 0));
+  const [tutorial, setTutorial] = useState(String(course?.tutorial_classes_per_week ?? 0));
   const [practice, setPractice] = useState(String(course?.practice_classes_per_week ?? 0));
-  const [defaultSlots, setDefaultSlots] = useState(
-    course?.default_estimated_slots !== null && course?.default_estimated_slots !== undefined
-      ? String(course.default_estimated_slots)
-      : "",
-  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -107,9 +101,8 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
       description,
       credits: credits.trim() ? Number.parseInt(credits.trim(), 10) : null,
       lecture_classes_per_week: Math.max(0, Number.parseInt(lecture, 10) || 0),
-      theory_classes_per_week: Math.max(0, Number.parseInt(theory, 10) || 0),
+      tutorial_classes_per_week: Math.max(0, Number.parseInt(tutorial, 10) || 0),
       practice_classes_per_week: Math.max(0, Number.parseInt(practice, 10) || 0),
-      default_estimated_slots: defaultSlots.trim() ? Number.parseInt(defaultSlots.trim(), 10) : null,
       ...(course && { ask_csi_head: askHead }),
     };
     try {
@@ -140,24 +133,24 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
           <TextArea value={description} onChange={(event) => setDescription(event.target.value)} />
         </Field>
         <div className="rounded-md border border-gray-200 bg-gray-50 p-3">
-          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
-            LDP & slot planning (classes per week)
+          <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
+            Default LTP (classes per week)
           </div>
-          <div className="grid gap-3 sm:grid-cols-5">
+          <p className="mb-2 text-xs text-gray-500">
+            Universities inherit this by default and can override LTP on their individual rollout.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-4">
             <Field label="Credits">
               <Input type="number" min={0} max={20} placeholder="4" value={credits} onChange={(event) => setCredits(event.target.value)} />
             </Field>
             <Field label="Lecture (L)">
               <Input type="number" min={0} max={20} value={lecture} onChange={(event) => setLecture(event.target.value)} />
             </Field>
-            <Field label="Theory (T)">
-              <Input type="number" min={0} max={20} value={theory} onChange={(event) => setTheory(event.target.value)} />
+            <Field label="Tutorial (T)">
+              <Input type="number" min={0} max={20} value={tutorial} onChange={(event) => setTutorial(event.target.value)} />
             </Field>
             <Field label="Practice (P)">
               <Input type="number" min={0} max={20} value={practice} onChange={(event) => setPractice(event.target.value)} />
-            </Field>
-            <Field label="Default slots">
-              <Input type="number" min={1} max={500} placeholder="42" value={defaultSlots} onChange={(event) => setDefaultSlots(event.target.value)} />
             </Field>
           </div>
         </div>

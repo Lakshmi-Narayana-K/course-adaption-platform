@@ -121,21 +121,23 @@ export interface SlotFeasibility {
   net_teaching_days: number | null;
   teaching_days_per_week: number | null;
   teaching_weeks: number | null;
-  weekly_ldp_classes: number;
-  course_ldp: {
+  ltp: {
     credits: number | null;
     lecture: number;
-    theory: number;
+    tutorial: number;
     practice: number;
-    default_estimated_slots: number | null;
+    weekly_total: number;
+    source: "university_override" | "course_default";
+    course_default: {
+      lecture: number;
+      tutorial: number;
+      practice: number;
+    };
   };
   base_available_slots: number | null;
-  calendar_buffer_slots: number;
-  rollout_buffer_slots: number;
-  total_buffer_slots: number;
+  buffer_slots: number;
   total_available_slots: number | null;
   required_slots: number | null;
-  required_source: "rollout_estimate" | "course_default" | null;
   delta: number | null;
   calendar_id: string | null;
 }
@@ -179,10 +181,9 @@ export interface Course {
   description: string;
   credits: number | null;
   lecture_classes_per_week: number;
-  theory_classes_per_week: number;
+  tutorial_classes_per_week: number;
   practice_classes_per_week: number;
-  weekly_ldp_classes: number;
-  default_estimated_slots: number | null;
+  weekly_ltp_classes: number;
   /** The latest base version the CSI Head approved: what new rollouts start from. */
   latest_base_version: VersionBrief | null;
   /** A coordinator's base version waiting for the CSI Head, or the latest one sent back (CSI only). */
@@ -199,9 +200,8 @@ export type CourseEditFields = Partial<
     | "description"
     | "credits"
     | "lecture_classes_per_week"
-    | "theory_classes_per_week"
+    | "tutorial_classes_per_week"
     | "practice_classes_per_week"
-    | "default_estimated_slots"
   >
 >;
 
@@ -308,8 +308,10 @@ export interface Rollout {
   content_stage_display: string | null;
   prod_sequence_url: string | null;
   prod_sequence_submitted_at: string | null;
+  lecture_classes_per_week: number | null;
+  tutorial_classes_per_week: number | null;
+  practice_classes_per_week: number | null;
   estimated_slots_required: number | null;
-  extra_buffer_slots: number | null;
   available_slots_note: string | null;
   handed_to_program_ops_at: string | null;
   teachos_loaded_at: string | null;
@@ -337,7 +339,7 @@ export interface RolloutDetail extends Rollout {
   requests: RequestRound[];
   /** The note explaining the current content stage (internal only). */
   content_stage_note: { note: string; by: UserBrief; at: string } | null;
-  /** Automated LDP + university term calendar slot feasibility (internal only). */
+  /** Automated LTP + university term calendar slot feasibility (internal only). */
   slot_feasibility: SlotFeasibility | null;
 }
 

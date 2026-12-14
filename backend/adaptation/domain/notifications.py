@@ -113,10 +113,9 @@ FIELD_LABELS = {
     "title": "Title",
     "description": "Description",
     "credits": "Credits",
-    "lecture_classes_per_week": "Lecture classes / week",
-    "theory_classes_per_week": "Theory classes / week",
-    "practice_classes_per_week": "Practice classes / week",
-    "default_estimated_slots": "Default estimated slots",
+    "lecture_classes_per_week": "Lecture / week",
+    "tutorial_classes_per_week": "Tutorial / week",
+    "practice_classes_per_week": "Practice / week",
 }
 DETAIL_LIMIT = 300
 

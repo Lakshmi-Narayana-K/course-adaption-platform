@@ -98,16 +98,16 @@ export function Layout() {
   const readOnly = !user.permissions.some((permission) => !permission.startsWith("view_"));
 
   return (
-    <div className="flex min-h-screen">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-gray-200 bg-white">
-        <div className="flex items-start justify-between gap-2 border-b border-gray-100 px-4 py-4">
+    <div className="flex h-screen overflow-hidden bg-gray-50">
+      <aside className="flex h-full w-60 shrink-0 flex-col border-r border-gray-200 bg-white">
+        <div className="flex shrink-0 items-start justify-between gap-2 border-b border-gray-100 px-4 py-4">
           <div>
             <div className="text-sm font-semibold text-blue-700">Course Adaptation</div>
             <div className="text-xs text-gray-500">{user.university?.name ?? user.program?.code ?? "Platform"}</div>
           </div>
           <NotificationBell />
         </div>
-        <nav className="flex-1 space-y-4 p-2">
+        <nav className="flex-1 space-y-4 overflow-y-auto p-2">
           {sections.map((navSection) => (
             <div key={navSection.title}>
               <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">{navSection.title}</div>
@@ -138,7 +138,7 @@ export function Layout() {
             </div>
           ))}
         </nav>
-        <div className="border-t border-gray-100 p-3 text-xs">
+        <div className="shrink-0 border-t border-gray-100 p-3 text-xs">
           <div className="font-medium text-gray-800">{user.full_name}</div>
           <div className="text-gray-500">
             {user.role_display}
@@ -150,8 +150,8 @@ export function Layout() {
           </button>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 p-6">
-        <motion.div key={location.pathname} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: EASE_OUT }}>
+      <main className="min-w-0 flex-1 overflow-y-auto p-6">
+        <motion.div key={location.pathname} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease: EASE_OUT }}>
           <Outlet />
         </motion.div>
       </main>

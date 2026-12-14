@@ -26,7 +26,7 @@ import { formatDate } from "../lib/format";
 import { staggerIn } from "../lib/motion";
 import { errorMessage, useApi } from "../lib/useApi";
 
-/** Per-university semester teaching calendars driving automated LDP slot feasibility. */
+/** Per-university semester teaching calendars driving automated LTP slot feasibility. */
 export function TermCalendarsPage() {
   const can = useCan();
   const canEdit = can("manage_rollouts");

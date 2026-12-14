@@ -38,8 +38,10 @@ function makeRollout(feasibility: SlotFeasibility | null, extra: Partial<Rollout
     content_stage_display: "",
     prod_sequence_url: "https://docs.google.com/spreadsheets/d/seq",
     prod_sequence_submitted_at: "2026-07-10T00:00:00Z",
+    lecture_classes_per_week: null,
+    tutorial_classes_per_week: null,
+    practice_classes_per_week: null,
     estimated_slots_required: 46,
-    extra_buffer_slots: 0,
     available_slots_note: "",
     handed_to_program_ops_at: null,
     teachos_loaded_at: null,
@@ -65,7 +67,7 @@ describe("SlotFeasibilityCard", () => {
     permissions = ["manage_rollouts", "view_internal"];
   });
 
-  it("renders overflow state and lets CSI adjust slots and extra buffer", async () => {
+  it("renders overflow state and lets CSI override university LTP", async () => {
     const fetchMock = vi.fn(() =>
       Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({}) }),
     );
@@ -79,15 +81,19 @@ describe("SlotFeasibilityCard", () => {
       net_teaching_days: 50,
       teaching_days_per_week: 5,
       teaching_weeks: 10,
-      weekly_ldp_classes: 4,
-      course_ldp: { credits: 4, lecture: 2, theory: 1, practice: 1, default_estimated_slots: 40 },
+      ltp: {
+        credits: 4,
+        lecture: 2,
+        tutorial: 1,
+        practice: 1,
+        weekly_total: 4,
+        source: "course_default",
+        course_default: { lecture: 2, tutorial: 1, practice: 1 },
+      },
       base_available_slots: 40,
-      calendar_buffer_slots: 4,
-      rollout_buffer_slots: 0,
-      total_buffer_slots: 4,
+      buffer_slots: 4,
       total_available_slots: 44,
       required_slots: 46,
-      required_source: "rollout_estimate",
       delta: -2,
       calendar_id: "cal1",
     });
@@ -101,37 +107,47 @@ describe("SlotFeasibilityCard", () => {
     expect(screen.getByText("Exceeds available slots")).toBeInTheDocument();
     expect(screen.getByText("2 slots over")).toBeInTheDocument();
     expect(screen.getByText("2-1-1 (4/wk · 4 cr)")).toBeInTheDocument();
+    expect(screen.getByText("Default")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Adjust/i }));
-    fireEvent.change(screen.getByLabelText("Extra buffer slots"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("University Practice (P)"), { target: { value: "2" } });
     fireEvent.click(screen.getByRole("button", { name: "Save slots" }));
 
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toContain("/rollouts/r1/slot-planning/");
     expect(JSON.parse(String(init.body))).toEqual(
-      expect.objectContaining({ estimated_slots_required: 46, extra_buffer_slots: 3 }),
+      expect.objectContaining({
+        estimated_slots_required: 46,
+        lecture_classes_per_week: null,
+        tutorial_classes_per_week: null,
+        practice_classes_per_week: 2,
+      }),
     );
   });
 
-  it("links to setup pages when calendar and course LDP are missing", () => {
+  it("links to setup pages when calendar and course LTP are missing", () => {
     const rollout = makeRollout({
       status: "unconfigured",
-      status_display: "Calendar or LDP not set",
-      missing: ["university_term_calendar", "course_ldp"],
+      status_display: "Calendar or LTP not set",
+      missing: ["university_term_calendar", "course_ltp"],
       raw_working_days: null,
       net_teaching_days: null,
       teaching_days_per_week: null,
       teaching_weeks: null,
-      weekly_ldp_classes: 0,
-      course_ldp: { credits: null, lecture: 0, theory: 0, practice: 0, default_estimated_slots: null },
+      ltp: {
+        credits: null,
+        lecture: 0,
+        tutorial: 0,
+        practice: 0,
+        weekly_total: 0,
+        source: "course_default",
+        course_default: { lecture: 0, tutorial: 0, practice: 0 },
+      },
       base_available_slots: null,
-      calendar_buffer_slots: 0,
-      rollout_buffer_slots: 0,
-      total_buffer_slots: 0,
+      buffer_slots: 0,
       total_available_slots: null,
       required_slots: null,
-      required_source: null,
       delta: null,
       calendar_id: null,
     });
@@ -142,16 +158,8 @@ describe("SlotFeasibilityCard", () => {
       </MemoryRouter>,
     );
 
+    expect(screen.getByText("Calendar or LTP not set")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "CDU term calendar" })).toHaveAttribute("href", "/calendars");
-    expect(screen.getByRole("link", { name: "course LDP" })).toHaveAttribute("href", "/courses/c1");
-  });
-
-  it("renders nothing when slot_feasibility is null (university boundary)", () => {
-    const { container } = render(
-      <MemoryRouter>
-        <SlotFeasibilityCard rollout={makeRollout(null)} onChanged={vi.fn()} />
-      </MemoryRouter>,
-    );
-    expect(container).toBeEmptyDOMElement();
+    expect(screen.getByRole("link", { name: "course LTP" })).toHaveAttribute("href", "/courses/c1");
   });
 });

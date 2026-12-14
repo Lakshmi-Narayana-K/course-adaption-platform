@@ -192,15 +192,15 @@ class Command(BaseCommand):
         filename = f"{course.code}-{owner}-{version_name.replace(' ', '-')}.docx"
         return SimpleUploadedFile(filename, content, content_type=DOCX_CONTENT_TYPE)
 
-    COURSE_LDP = {
-        "PY101": {"credits": 4, "lecture_classes_per_week": 2, "theory_classes_per_week": 1,
-                  "practice_classes_per_week": 2, "default_estimated_slots": 42},
-        "DSA201": {"credits": 4, "lecture_classes_per_week": 2, "theory_classes_per_week": 1,
-                   "practice_classes_per_week": 2, "default_estimated_slots": 44},
-        "WEB301": {"credits": 4, "lecture_classes_per_week": 1, "theory_classes_per_week": 1,
-                   "practice_classes_per_week": 2, "default_estimated_slots": 42},
-        "DB201": {"credits": 3, "lecture_classes_per_week": 2, "theory_classes_per_week": 0,
-                  "practice_classes_per_week": 1, "default_estimated_slots": 30},
+    COURSE_LTP = {
+        "PY101": {"credits": 4, "lecture_classes_per_week": 2, "tutorial_classes_per_week": 1,
+                  "practice_classes_per_week": 2},
+        "DSA201": {"credits": 4, "lecture_classes_per_week": 2, "tutorial_classes_per_week": 1,
+                   "practice_classes_per_week": 2},
+        "WEB301": {"credits": 4, "lecture_classes_per_week": 1, "tutorial_classes_per_week": 1,
+                   "practice_classes_per_week": 2},
+        "DB201": {"credits": 3, "lecture_classes_per_week": 2, "tutorial_classes_per_week": 0,
+                  "practice_classes_per_week": 1},
     }
 
     UNIVERSITY_CALENDARS = {
@@ -227,7 +227,7 @@ class Command(BaseCommand):
             course = course_ops.create_course(self.csi_actor, program=self.program, data={
                 "code": code, "title": title,
                 "description": f"Base NIAT curriculum for {title}.",
-                **self.COURSE_LDP.get(code, {}),
+                **self.COURSE_LTP.get(code, {}),
             })
             self.base_modules[code] = []
             course_ops.upload_base_version(

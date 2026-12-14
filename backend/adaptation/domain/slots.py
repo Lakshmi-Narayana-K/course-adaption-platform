@@ -1,13 +1,14 @@
-"""Pure domain engine for LDP & university semester slot feasibility.
+"""Pure domain engine for LTP & university semester slot feasibility.
 
 Replaces CSI's manual spreadsheet math:
 - Counts calendar working days between a university's semester start & end dates
   (respecting 5-day vs 6-day teaching weeks and global WorkingDayHoliday rows).
 - Subtracts exam prep days and university-specific excluded days (fests, breaks).
+- Resolves effective weekly LTP (Lecture / Tutorial / Practice): uses the rollout's
+  university-specific override if set, otherwise falls back to the Course default LTP.
 - Computes teaching weeks and base available slots:
-      base_available_slots = floor((net_teaching_days / teaching_days_per_week) * weekly_ldp)
-- Compares required slots (rollout estimate, falling back to course default) against
-  base capacity and base + calendar buffer + per-rollout extra buffer slots.
+      base_available_slots = floor((net_teaching_days / teaching_days_per_week) * weekly_ltp)
+- Compares required slots against base capacity and base + calendar buffer slots.
 """
 
 import math
@@ -65,6 +66,37 @@ def compute_calendar_capacity(
 
 
 @dataclass(frozen=True)
+class EffectiveLtp:
+    lecture: int
+    tutorial: int
+    practice: int
+    weekly_total: int
+    source: str  # "university_override" | "course_default"
+
+
+def resolve_effective_ltp(course, rollout) -> EffectiveLtp:
+    """Use rollout-level university LTP override when set, otherwise Course default LTP."""
+    r_l = getattr(rollout, "lecture_classes_per_week", None)
+    r_t = getattr(rollout, "tutorial_classes_per_week", None)
+    r_p = getattr(rollout, "practice_classes_per_week", None)
+    has_override = any(val is not None for val in (r_l, r_t, r_p))
+    lecture = int(r_l if r_l is not None else (getattr(course, "lecture_classes_per_week", 0) or 0))
+    tutorial = int(
+        r_t if r_t is not None else (getattr(course, "tutorial_classes_per_week", 0) or 0)
+    )
+    practice = int(
+        r_p if r_p is not None else (getattr(course, "practice_classes_per_week", 0) or 0)
+    )
+    return EffectiveLtp(
+        lecture=lecture,
+        tutorial=tutorial,
+        practice=practice,
+        weekly_total=lecture + tutorial + practice,
+        source="university_override" if has_override else "course_default",
+    )
+
+
+@dataclass(frozen=True)
 class SlotFeasibility:
     status: str
     status_display: str
@@ -73,14 +105,11 @@ class SlotFeasibility:
     net_teaching_days: int | None
     teaching_days_per_week: int | None
     teaching_weeks: float | None
-    weekly_ldp_classes: int
+    effective_ltp: EffectiveLtp
     base_available_slots: int | None
-    calendar_buffer_slots: int
-    rollout_buffer_slots: int
-    total_buffer_slots: int
+    buffer_slots: int
     total_available_slots: int | None
     required_slots: int | None
-    required_source: str | None
     delta: int | None
 
 
@@ -91,33 +120,21 @@ def compute_slot_feasibility(
     rollout,
     holidays: Collection[date] = (),
 ) -> SlotFeasibility:
-    """Compute slot feasibility for a rollout using its course LDP and university term calendar."""
-    weekly_ldp = int(getattr(course, "weekly_ldp_classes", 0) or 0)
+    """Compute slot feasibility for a rollout using effective LTP and university term calendar."""
+    ltp = resolve_effective_ltp(course, rollout)
     rollout_estimate = getattr(rollout, "estimated_slots_required", None)
-    course_default = getattr(course, "default_estimated_slots", None)
-    if rollout_estimate is not None:
-        required_slots = int(rollout_estimate)
-        required_source = "rollout_estimate"
-    elif course_default is not None:
-        required_slots = int(course_default)
-        required_source = "course_default"
-    else:
-        required_slots = None
-        required_source = None
-
-    rollout_buffer = int(getattr(rollout, "extra_buffer_slots", 0) or 0)
-    calendar_buffer = int(calendar.buffer_slots) if calendar is not None else 0
-    total_buffer = calendar_buffer + rollout_buffer
+    required_slots = int(rollout_estimate) if rollout_estimate is not None else None
+    buffer_slots = int(calendar.buffer_slots) if calendar is not None else 0
 
     missing: list[str] = []
     if calendar is None:
         missing.append("university_term_calendar")
-    if weekly_ldp <= 0:
-        missing.append("course_ldp")
+    if ltp.weekly_total <= 0:
+        missing.append("course_ltp")
+    if required_slots is None:
+        missing.append("required_slots")
 
     if calendar is None:
-        if required_slots is None:
-            missing.append("required_slots")
         return SlotFeasibility(
             status=SlotFeasibilityStatus.UNCONFIGURED,
             status_display=SlotFeasibilityStatus.UNCONFIGURED.label,
@@ -126,14 +143,11 @@ def compute_slot_feasibility(
             net_teaching_days=None,
             teaching_days_per_week=None,
             teaching_weeks=None,
-            weekly_ldp_classes=weekly_ldp,
+            effective_ltp=ltp,
             base_available_slots=None,
-            calendar_buffer_slots=0,
-            rollout_buffer_slots=rollout_buffer,
-            total_buffer_slots=rollout_buffer,
+            buffer_slots=0,
             total_available_slots=None,
             required_slots=required_slots,
-            required_source=required_source,
             delta=None,
         )
 
@@ -146,9 +160,7 @@ def compute_slot_feasibility(
         holidays=holidays,
     )
 
-    if weekly_ldp <= 0:
-        if required_slots is None:
-            missing.append("required_slots")
+    if ltp.weekly_total <= 0:
         return SlotFeasibility(
             status=SlotFeasibilityStatus.UNCONFIGURED,
             status_display=SlotFeasibilityStatus.UNCONFIGURED.label,
@@ -157,20 +169,17 @@ def compute_slot_feasibility(
             net_teaching_days=capacity.net_teaching_days,
             teaching_days_per_week=calendar.teaching_days_per_week,
             teaching_weeks=capacity.teaching_weeks,
-            weekly_ldp_classes=weekly_ldp,
+            effective_ltp=ltp,
             base_available_slots=None,
-            calendar_buffer_slots=calendar_buffer,
-            rollout_buffer_slots=rollout_buffer,
-            total_buffer_slots=total_buffer,
+            buffer_slots=buffer_slots,
             total_available_slots=None,
             required_slots=required_slots,
-            required_source=required_source,
             delta=None,
         )
 
     days_per_week = max(1, min(7, calendar.teaching_days_per_week))
-    base_available = math.floor((capacity.net_teaching_days / days_per_week) * weekly_ldp)
-    total_available = base_available + total_buffer
+    base_available = math.floor((capacity.net_teaching_days / days_per_week) * ltp.weekly_total)
+    total_available = base_available + buffer_slots
 
     if required_slots is None:
         return SlotFeasibility(
@@ -181,14 +190,11 @@ def compute_slot_feasibility(
             net_teaching_days=capacity.net_teaching_days,
             teaching_days_per_week=calendar.teaching_days_per_week,
             teaching_weeks=capacity.teaching_weeks,
-            weekly_ldp_classes=weekly_ldp,
+            effective_ltp=ltp,
             base_available_slots=base_available,
-            calendar_buffer_slots=calendar_buffer,
-            rollout_buffer_slots=rollout_buffer,
-            total_buffer_slots=total_buffer,
+            buffer_slots=buffer_slots,
             total_available_slots=total_available,
             required_slots=None,
-            required_source=None,
             delta=None,
         )
 
@@ -210,13 +216,10 @@ def compute_slot_feasibility(
         net_teaching_days=capacity.net_teaching_days,
         teaching_days_per_week=calendar.teaching_days_per_week,
         teaching_weeks=capacity.teaching_weeks,
-        weekly_ldp_classes=weekly_ldp,
+        effective_ltp=ltp,
         base_available_slots=base_available,
-        calendar_buffer_slots=calendar_buffer,
-        rollout_buffer_slots=rollout_buffer,
-        total_buffer_slots=total_buffer,
+        buffer_slots=buffer_slots,
         total_available_slots=total_available,
         required_slots=required_slots,
-        required_source=required_source,
         delta=delta,
     )

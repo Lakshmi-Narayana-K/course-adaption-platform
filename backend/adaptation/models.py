@@ -106,7 +106,7 @@ class Term(TimeStampedModel):
 
 
 class UniversityTermCalendar(TimeStampedModel):
-    """Per-university semester teaching calendar used for automated LDP slot feasibility."""
+    """Per-university semester teaching calendar used for automated LTP slot feasibility."""
 
     university = models.ForeignKey(
         University, on_delete=models.CASCADE, related_name="term_calendars"
@@ -177,12 +177,11 @@ class Course(TimeStampedModel):
     code = models.CharField(max_length=40)
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)
-    # Weekly LDP (Lecture / Theory-Discussion / Practice) & credit specification for slot math.
+    # Default weekly LTP (Lecture / Tutorial / Practice) & credits; overridable per rollout.
     credits = models.PositiveSmallIntegerField(null=True, blank=True)
     lecture_classes_per_week = models.PositiveSmallIntegerField(default=0)
-    theory_classes_per_week = models.PositiveSmallIntegerField(default=0)
+    tutorial_classes_per_week = models.PositiveSmallIntegerField(default=0)
     practice_classes_per_week = models.PositiveSmallIntegerField(default=0)
-    default_estimated_slots = models.PositiveSmallIntegerField(null=True, blank=True)
 
     class Meta:
         ordering = ["code"]
@@ -194,10 +193,10 @@ class Course(TimeStampedModel):
         return f"{self.code} - {self.title}"
 
     @property
-    def weekly_ldp_classes(self) -> int:
+    def weekly_ltp_classes(self) -> int:
         return (
             self.lecture_classes_per_week
-            + self.theory_classes_per_week
+            + self.tutorial_classes_per_week
             + self.practice_classes_per_week
         )
 
@@ -367,11 +366,14 @@ class CourseRollout(TimeStampedModel):
     initiated_by_side = models.CharField(
         max_length=20, choices=InitiatedBySide.choices, default=InitiatedBySide.CSI,
     )
-    # Content Team delivers the Prod Sequence (sheet link for v1) and a rough slot estimate.
+    # Optional university-specific LTP override; falls back to Course default when null.
+    lecture_classes_per_week = models.PositiveSmallIntegerField(null=True, blank=True)
+    tutorial_classes_per_week = models.PositiveSmallIntegerField(null=True, blank=True)
+    practice_classes_per_week = models.PositiveSmallIntegerField(null=True, blank=True)
+    # Content Team delivers the Prod Sequence (sheet link) and rough slot estimate.
     prod_sequence_url = models.URLField(max_length=1000, blank=True)
     prod_sequence_submitted_at = models.DateTimeField(null=True, blank=True)
     estimated_slots_required = models.PositiveIntegerField(null=True, blank=True)
-    extra_buffer_slots = models.PositiveSmallIntegerField(default=0)
     available_slots_note = models.CharField(max_length=255, blank=True)
     # Program Ops loads the Prod Sequence via Campus Admin Portal into TeachOS -> Live.
     handed_to_program_ops_at = models.DateTimeField(null=True, blank=True)

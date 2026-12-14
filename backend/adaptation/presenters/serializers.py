@@ -224,15 +224,15 @@ class CourseSerializer(serializers.ModelSerializer):
     latest_base_version = serializers.SerializerMethodField()
     pending_base_version = serializers.SerializerMethodField()
     pending_edit = serializers.SerializerMethodField()
-    weekly_ldp_classes = serializers.IntegerField(read_only=True)
+    weekly_ltp_classes = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = Course
         fields = [
             "id", "program", "code", "title", "description", "credits",
-            "lecture_classes_per_week", "theory_classes_per_week", "practice_classes_per_week",
-            "weekly_ldp_classes", "default_estimated_slots", "latest_base_version",
-            "pending_base_version", "pending_edit", "created_at", "updated_at",
+            "lecture_classes_per_week", "tutorial_classes_per_week", "practice_classes_per_week",
+            "weekly_ltp_classes", "latest_base_version", "pending_base_version", "pending_edit",
+            "created_at", "updated_at",
         ]
 
     def get_latest_base_version(self, obj):
@@ -305,8 +305,9 @@ class ContentTeamSerializer(serializers.ModelSerializer):
 CONTENT_FIELDS_HIDDEN_FROM_UNIVERSITY = (
     "handed_to_content_at", "content_team", "content_stage", "content_stage_display",
     "content_stage_note", "prod_sequence_url", "prod_sequence_submitted_at",
-    "estimated_slots_required", "extra_buffer_slots", "available_slots_note",
-    "slot_feasibility", "handed_to_program_ops_at", "teachos_loaded_at", "teachos_reference",
+    "estimated_slots_required", "lecture_classes_per_week", "tutorial_classes_per_week",
+    "practice_classes_per_week", "available_slots_note", "slot_feasibility",
+    "handed_to_program_ops_at", "teachos_loaded_at", "teachos_reference",
 )
 
 # Events that set the content stage; the latest one's note explains the current stage.
@@ -340,7 +341,8 @@ class RolloutListSerializer(serializers.ModelSerializer):
             "initiated_by_side", "initiated_by_side_display", "raised_at",
             "sent_to_university_at", "approved_at", "handed_to_content_at", "content_team",
             "content_stage", "content_stage_display", "prod_sequence_url",
-            "prod_sequence_submitted_at", "estimated_slots_required", "extra_buffer_slots",
+            "prod_sequence_submitted_at", "estimated_slots_required",
+            "lecture_classes_per_week", "tutorial_classes_per_week", "practice_classes_per_week",
             "available_slots_note", "handed_to_program_ops_at", "teachos_loaded_at",
             "teachos_reference", "live_at", "updated_at",
         ]
@@ -441,21 +443,23 @@ class RolloutDetailSerializer(RolloutListSerializer):
             "net_teaching_days": result.net_teaching_days,
             "teaching_days_per_week": result.teaching_days_per_week,
             "teaching_weeks": result.teaching_weeks,
-            "weekly_ldp_classes": result.weekly_ldp_classes,
-            "course_ldp": {
+            "ltp": {
+                "lecture": result.effective_ltp.lecture,
+                "tutorial": result.effective_ltp.tutorial,
+                "practice": result.effective_ltp.practice,
+                "weekly_total": result.effective_ltp.weekly_total,
+                "source": result.effective_ltp.source,
                 "credits": obj.course.credits,
-                "lecture": obj.course.lecture_classes_per_week,
-                "theory": obj.course.theory_classes_per_week,
-                "practice": obj.course.practice_classes_per_week,
-                "default_estimated_slots": obj.course.default_estimated_slots,
+                "course_default": {
+                    "lecture": obj.course.lecture_classes_per_week,
+                    "tutorial": obj.course.tutorial_classes_per_week,
+                    "practice": obj.course.practice_classes_per_week,
+                },
             },
             "base_available_slots": result.base_available_slots,
-            "calendar_buffer_slots": result.calendar_buffer_slots,
-            "rollout_buffer_slots": result.rollout_buffer_slots,
-            "total_buffer_slots": result.total_buffer_slots,
+            "buffer_slots": result.buffer_slots,
             "total_available_slots": result.total_available_slots,
             "required_slots": result.required_slots,
-            "required_source": result.required_source,
             "delta": result.delta,
             "calendar_id": str(calendar.pk) if calendar else None,
         }

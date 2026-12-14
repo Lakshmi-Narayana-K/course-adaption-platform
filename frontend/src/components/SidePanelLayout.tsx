@@ -97,7 +97,7 @@ export function SidePanelLayout({ open, onClose, panel, children }: { open: bool
             animate={{ width: PANEL_WIDTH + 24, opacity: 1 }}
             exit={{ width: 0, opacity: 0 }}
             transition={SLIDE}
-            className="sticky top-6 shrink-0 overflow-hidden"
+            className="sticky top-0 shrink-0 overflow-hidden"
           >
             <motion.aside
               initial={{ x: 40 }}

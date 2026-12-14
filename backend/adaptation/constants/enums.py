@@ -129,7 +129,7 @@ class SlotFeasibilityStatus(models.TextChoices):
     FITS = "fits", "Fits within base slots"
     FITS_WITH_BUFFER = "fits_with_buffer", "Fits with buffer slots"
     OVERFLOW = "overflow", "Exceeds available slots"
-    UNCONFIGURED = "unconfigured", "Calendar or LDP not set"
+    UNCONFIGURED = "unconfigured", "Calendar or LTP not set"
 
 
 class CommunicationEntryType(models.TextChoices):

@@ -11,15 +11,25 @@ import { Badge, Button, Card, ErrorBanner, Field, Input } from "./ui";
 
 const STATUS_STYLE: Record<
   SlotFeasibilityStatus,
-  { tone: "emerald" | "amber" | "rose" | "slate"; bar: string; summary: string }
+  { tone: "emerald" | "amber" | "rose" | "slate"; bar: string }
 > = {
-  fits: { tone: "emerald", bar: "bg-emerald-500", summary: "Fits within base semester slots" },
-  fits_with_buffer: { tone: "amber", bar: "bg-amber-500", summary: "Requires buffer slots to fit" },
-  overflow: { tone: "rose", bar: "bg-red-500", summary: "Exceeds available slots — trim content or negotiate buffer" },
-  unconfigured: { tone: "slate", bar: "bg-gray-300", summary: "Configure calendar, course LDP, or slot estimate" },
+  fits: { tone: "emerald", bar: "bg-emerald-500" },
+  fits_with_buffer: { tone: "amber", bar: "bg-amber-500" },
+  overflow: { tone: "rose", bar: "bg-red-500" },
+  unconfigured: { tone: "slate", bar: "bg-gray-300" },
 };
 
-/** Automated LDP + university term calendar slot feasibility card for internal teams. */
+const toFieldString = (value: number | null | undefined) =>
+  value !== null && value !== undefined ? String(value) : "";
+
+const parseNullableInt = (raw: string): number | null => {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isNaN(parsed) ? null : Math.max(0, parsed);
+};
+
+/** Automated LTP + university term calendar slot feasibility card for internal teams. */
 export function SlotFeasibilityCard({
   rollout,
   onChanged,
@@ -30,10 +40,10 @@ export function SlotFeasibilityCard({
   const can = useCan();
   const feasibility = rollout.slot_feasibility;
   const [editing, setEditing] = useState(false);
-  const [requiredInput, setRequiredInput] = useState(
-    rollout.estimated_slots_required !== null ? String(rollout.estimated_slots_required) : "",
-  );
-  const [extraBufferInput, setExtraBufferInput] = useState(String(rollout.extra_buffer_slots ?? 0));
+  const [requiredInput, setRequiredInput] = useState(toFieldString(rollout.estimated_slots_required));
+  const [lectureInput, setLectureInput] = useState(toFieldString(rollout.lecture_classes_per_week));
+  const [tutorialInput, setTutorialInput] = useState(toFieldString(rollout.tutorial_classes_per_week));
+  const [practiceInput, setPracticeInput] = useState(toFieldString(rollout.practice_classes_per_week));
   const [slotsNoteInput, setSlotsNoteInput] = useState(rollout.available_slots_note ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,15 +54,22 @@ export function SlotFeasibilityCard({
   const isContentActive = can("prepare_content") && rollout.status === "with_content_team";
   const canEdit = isCsi || isContentActive;
   const style = STATUS_STYLE[feasibility.status];
+  const ltp = feasibility.ltp;
 
   const openEditor = () => {
-    setRequiredInput(
-      rollout.estimated_slots_required !== null ? String(rollout.estimated_slots_required) : "",
-    );
-    setExtraBufferInput(String(rollout.extra_buffer_slots ?? 0));
+    setRequiredInput(toFieldString(rollout.estimated_slots_required));
+    setLectureInput(toFieldString(rollout.lecture_classes_per_week));
+    setTutorialInput(toFieldString(rollout.tutorial_classes_per_week));
+    setPracticeInput(toFieldString(rollout.practice_classes_per_week));
     setSlotsNoteInput(rollout.available_slots_note ?? "");
     setError(null);
     setEditing(true);
+  };
+
+  const resetToCourseDefault = () => {
+    setLectureInput("");
+    setTutorialInput("");
+    setPracticeInput("");
   };
 
   const save = async () => {
@@ -60,12 +77,12 @@ export function SlotFeasibilityCard({
     setError(null);
     try {
       const payload: Record<string, unknown> = {
-        estimated_slots_required: requiredInput.trim()
-          ? Number.parseInt(requiredInput.trim(), 10)
-          : null,
+        estimated_slots_required: parseNullableInt(requiredInput),
       };
       if (isCsi) {
-        payload.extra_buffer_slots = Math.max(0, Number.parseInt(extraBufferInput.trim(), 10) || 0);
+        payload.lecture_classes_per_week = parseNullableInt(lectureInput);
+        payload.tutorial_classes_per_week = parseNullableInt(tutorialInput);
+        payload.practice_classes_per_week = parseNullableInt(practiceInput);
         payload.available_slots_note = slotsNoteInput.trim();
       }
       await api.patch(`/rollouts/${rollout.id}/slot-planning/`, payload);
@@ -81,7 +98,7 @@ export function SlotFeasibilityCard({
   const totalAvail = feasibility.total_available_slots ?? 0;
   const req = feasibility.required_slots ?? 0;
   const fillPct = totalAvail > 0 ? Math.min(100, Math.round((req / totalAvail) * 100)) : 0;
-  const ldp = feasibility.course_ldp;
+  const hasLtpInput = Boolean(lectureInput.trim() || tutorialInput.trim() || practiceInput.trim());
 
   return (
     <Card
@@ -119,17 +136,13 @@ export function SlotFeasibilityCard({
           <div className="space-y-1.5">
             <div className="flex items-baseline justify-between text-xs text-gray-600">
               <span>
-                Required:{" "}
-                <strong className="text-gray-900">{feasibility.required_slots}</strong>
-                {feasibility.required_source === "course_default" && (
-                  <span className="text-gray-400"> (course default)</span>
-                )}
+                Required: <strong className="text-gray-900">{feasibility.required_slots}</strong>
               </span>
               <span>
                 Capacity:{" "}
                 <strong className="text-gray-900">{feasibility.base_available_slots}</strong>
-                {feasibility.total_buffer_slots > 0 && (
-                  <span className="text-gray-500"> + {feasibility.total_buffer_slots} buffer</span>
+                {feasibility.buffer_slots > 0 && (
+                  <span className="text-gray-500"> + {feasibility.buffer_slots} buffer</span>
                 )}
               </span>
             </div>
@@ -144,16 +157,30 @@ export function SlotFeasibilityCard({
 
         <dl className="grid grid-cols-2 gap-2 rounded-md bg-gray-50 p-2.5 text-xs">
           <div>
-            <dt className="text-gray-400">Course LDP</dt>
-            <dd className="font-medium text-gray-800">
-              {feasibility.weekly_ldp_classes > 0
-                ? `${ldp.lecture}-${ldp.theory}-${ldp.practice} (${feasibility.weekly_ldp_classes}/wk${ldp.credits ? ` · ${ldp.credits} cr` : ""})`
+            <dt className="flex flex-wrap items-center gap-1 text-gray-400">
+              <span>LTP</span>
+              {ltp.weekly_total > 0 && (
+                <span
+                  className={cx(
+                    "whitespace-nowrap rounded px-1 py-0.5 text-[10px] font-medium",
+                    ltp.source === "university_override"
+                      ? "bg-blue-100 text-blue-700"
+                      : "bg-gray-200/80 text-gray-600",
+                  )}
+                >
+                  {ltp.source === "university_override" ? `${rollout.university.code} override` : "Default"}
+                </span>
+              )}
+            </dt>
+            <dd className="mt-0.5 font-medium text-gray-800">
+              {ltp.weekly_total > 0
+                ? `${ltp.lecture}-${ltp.tutorial}-${ltp.practice} (${ltp.weekly_total}/wk${ltp.credits ? ` · ${ltp.credits} cr` : ""})`
                 : "Not set"}
             </dd>
           </div>
           <div>
             <dt className="text-gray-400">Teaching window</dt>
-            <dd className="font-medium text-gray-800">
+            <dd className="mt-0.5 font-medium text-gray-800">
               {feasibility.net_teaching_days !== null
                 ? `${feasibility.net_teaching_days}d · ${feasibility.teaching_weeks} wks`
                 : "No calendar"}
@@ -166,11 +193,8 @@ export function SlotFeasibilityCard({
             </div>
           )}
           <div>
-            <dt className="text-gray-400">Buffer slots</dt>
-            <dd className="font-medium text-gray-800">
-              +{feasibility.calendar_buffer_slots} cal
-              {feasibility.rollout_buffer_slots > 0 ? ` +${feasibility.rollout_buffer_slots} extra` : ""}
-            </dd>
+            <dt className="text-gray-400">Calendar buffer</dt>
+            <dd className="font-medium text-gray-800">+{feasibility.buffer_slots}</dd>
           </div>
         </dl>
 
@@ -184,9 +208,9 @@ export function SlotFeasibilityCard({
                   <Link to="/calendars" className="underline">
                     {rollout.university.code} term calendar
                   </Link>
-                ) : item === "course_ldp" ? (
+                ) : item === "course_ltp" ? (
                   <Link to={`/courses/${rollout.course.id}`} className="underline">
-                    course LDP
+                    course LTP
                   </Link>
                 ) : (
                   "required slots"
@@ -197,9 +221,9 @@ export function SlotFeasibilityCard({
         )}
 
         {editing && (
-          <div className="space-y-2.5 border-t border-gray-100 pt-3">
+          <div className="space-y-3 border-t border-gray-100 pt-3">
             <ErrorBanner message={error} />
-            <Field label="Estimated slots required" hint="Leave blank to fall back to course default.">
+            <Field label="Estimated slots required" hint="Total class slots needed for the Prod Sequence.">
               <Input
                 aria-label="Estimated slots required"
                 type="number"
@@ -212,20 +236,66 @@ export function SlotFeasibilityCard({
             </Field>
             {isCsi && (
               <>
-                <Field label="Extra buffer slots (this course)" hint="Negotiated extra classes on top of the term calendar buffer.">
-                  <Input
-                    aria-label="Extra buffer slots"
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={extraBufferInput}
-                    onChange={(event) => setExtraBufferInput(event.target.value)}
-                  />
-                </Field>
+                <div className="space-y-1.5 rounded-md border border-gray-200 bg-gray-50 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-gray-700">
+                      {rollout.university.code} LTP override (optional)
+                    </span>
+                    {hasLtpInput && (
+                      <button
+                        type="button"
+                        onClick={resetToCourseDefault}
+                        className="text-xs text-blue-600 hover:underline"
+                      >
+                        Reset to default ({ltp.course_default.lecture}-{ltp.course_default.tutorial}-
+                        {ltp.course_default.practice})
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-gray-500">
+                    Leave blank to inherit the course default ({ltp.course_default.lecture}-
+                    {ltp.course_default.tutorial}-{ltp.course_default.practice}).
+                  </p>
+                  <div className="grid grid-cols-3 gap-2">
+                    <Field label="Lecture (L)">
+                      <Input
+                        aria-label="University Lecture (L)"
+                        type="number"
+                        min={0}
+                        max={20}
+                        placeholder={String(ltp.course_default.lecture)}
+                        value={lectureInput}
+                        onChange={(event) => setLectureInput(event.target.value)}
+                      />
+                    </Field>
+                    <Field label="Tutorial (T)">
+                      <Input
+                        aria-label="University Tutorial (T)"
+                        type="number"
+                        min={0}
+                        max={20}
+                        placeholder={String(ltp.course_default.tutorial)}
+                        value={tutorialInput}
+                        onChange={(event) => setTutorialInput(event.target.value)}
+                      />
+                    </Field>
+                    <Field label="Practice (P)">
+                      <Input
+                        aria-label="University Practice (P)"
+                        type="number"
+                        min={0}
+                        max={20}
+                        placeholder={String(ltp.course_default.practice)}
+                        value={practiceInput}
+                        onChange={(event) => setPracticeInput(event.target.value)}
+                      />
+                    </Field>
+                  </div>
+                </div>
                 <Field label="Slot fit note (optional)">
                   <Input
                     aria-label="Slot fit note"
-                    placeholder="e.g. Dean approved 2 extra Saturday labs"
+                    placeholder="e.g. University follows 2-0-2 LTP for this batch"
                     value={slotsNoteInput}
                     onChange={(event) => setSlotsNoteInput(event.target.value)}
                   />

@@ -173,7 +173,7 @@ class ContentTeamListView(ActorAPIView):
 
 
 class TermCalendarListView(ActorAPIView):
-    """Per-university semester calendars used for automated LDP slot feasibility."""
+    """Per-university semester calendars used for automated LTP slot feasibility."""
 
     def get(self, request):
         policy.require(self.actor, Permission.VIEW_INTERNAL)

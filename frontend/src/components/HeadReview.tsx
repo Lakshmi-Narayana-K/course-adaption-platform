@@ -17,9 +17,8 @@ const FIELD_LABELS: Record<keyof CourseEditFields, string> = {
   description: "Description",
   credits: "Credits",
   lecture_classes_per_week: "Lecture / wk",
-  theory_classes_per_week: "Theory / wk",
+  tutorial_classes_per_week: "Tutorial / wk",
   practice_classes_per_week: "Practice / wk",
-  default_estimated_slots: "Default slots",
 };
 
 /** Approve / Request changes for the CSI Head; the request needs a reason. */

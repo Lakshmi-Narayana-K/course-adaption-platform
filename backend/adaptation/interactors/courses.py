@@ -23,9 +23,8 @@ COURSE_EDITABLE_FIELDS = (
     "description",
     "credits",
     "lecture_classes_per_week",
-    "theory_classes_per_week",
+    "tutorial_classes_per_week",
     "practice_classes_per_week",
-    "default_estimated_slots",
 )
 REVIEW_ACTIONS = ("approve", "request_changes")
 
