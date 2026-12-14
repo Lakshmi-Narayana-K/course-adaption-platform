@@ -103,6 +103,8 @@ def test_rollouts_list_filters_by_content_team_and_slot_status(world):
 def test_global_audit_logs_filters_and_enrichment(world):
     csi = world.client(world.csi)
     univ = world.client(world.univ_a)
+    content = world.client(world.content)
+    program_ops = world.client(world.program_ops)
     rollout = world.send()
     world.act(rollout, world.univ_a, "approve")
     csi.patch(f"/api/v1/rollouts/{rollout.pk}/slot-planning/", {
@@ -119,6 +121,10 @@ def test_global_audit_logs_filters_and_enrichment(world):
     assert len(by_event) == 1
     assert by_event[0]["rollout"] == str(rollout.pk)
 
-    # University never sees internal slot_planning_updated audit events
-    univ_logs = univ.get("/api/v1/audit-logs/").data
+    # University never sees internal slot_planning on rollout-scoped activity
+    univ_logs = univ.get(f"/api/v1/audit-logs/?rollout={rollout.pk}").data
     assert all(row["event_type"] != "slot_planning_updated" for row in univ_logs)
+
+    assert content.get("/api/v1/audit-logs/?limit=10").status_code == 403
+    assert program_ops.get("/api/v1/audit-logs/?limit=10").status_code == 403
+    assert content.get(f"/api/v1/audit-logs/?rollout={rollout.pk}").status_code == 200

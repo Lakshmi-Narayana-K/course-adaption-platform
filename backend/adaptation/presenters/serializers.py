@@ -25,9 +25,12 @@ from adaptation.models import (
     CourseEditProposal,
     CourseRollout,
     CourseVersion,
+    DeliveryFeedback,
     Program,
+    RolloutDeviation,
     Term,
     University,
+    UniversityRequirement,
     UniversityContact,
     UniversityTermCalendar,
 )
@@ -340,8 +343,9 @@ class RolloutListSerializer(serializers.ModelSerializer):
             "id", "university", "course", "term", "coordinator", "base_version",
             "current_version", "status", "status_display", "status_changed_at", "waiting_on",
             "edit_sla", "edits_requested_at", "newer_base_version_number", "is_tentative",
-            "initiated_by_side", "initiated_by_side_display", "raised_at",
+            "initiated_by_side", "initiated_by_side_display", "adaptation_request_note", "raised_at",
             "sent_to_university_at", "approved_at", "approval_reference_url",
+            "bos_meeting_date", "bos_resolution_reference", "bos_minutes_url",
             "handed_to_content_at", "content_team", "content_stage", "content_stage_display",
             "learning_portal_url", "prod_sequence_url", "prod_sequence_submitted_at",
             "estimated_slots_required", "lecture_classes_per_week", "tutorial_classes_per_week",
@@ -447,6 +451,63 @@ class RolloutListSerializer(serializers.ModelSerializer):
         return None
 
 
+class RolloutDeviationSerializer(serializers.ModelSerializer):
+    recorded_by = serializers.SerializerMethodField()
+    category_display = serializers.CharField(source="get_category_display", read_only=True)
+
+    class Meta:
+        model = RolloutDeviation
+        fields = [
+            "id", "category", "category_display", "summary", "differs_from_base", "bos_reason",
+            "recorded_by", "created_at",
+        ]
+
+    def get_recorded_by(self, obj):
+        return user_brief(obj.recorded_by)
+
+
+class UniversityRequirementSerializer(serializers.ModelSerializer):
+    recorded_by = serializers.SerializerMethodField()
+    category_display = serializers.CharField(source="get_category_display", read_only=True)
+
+    class Meta:
+        model = UniversityRequirement
+        fields = [
+            "id", "category", "category_display", "title", "body", "recorded_by",
+            "created_at", "updated_at",
+        ]
+
+    def get_recorded_by(self, obj):
+        return user_brief(obj.recorded_by)
+
+
+class DeliveryFeedbackSerializer(serializers.ModelSerializer):
+    reported_by = serializers.SerializerMethodField()
+    channel_display = serializers.CharField(source="get_channel_display", read_only=True)
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    rollout = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DeliveryFeedback
+        fields = [
+            "id", "rollout", "channel", "channel_display", "body", "zoho_ticket_url",
+            "status", "status_display", "reported_by", "created_at",
+        ]
+
+    def get_reported_by(self, obj):
+        return user_brief(obj.reported_by)
+
+    def get_rollout(self, obj):
+        r = obj.rollout
+        return {
+            "id": r.pk,
+            "label": f"{r.course.code} · {r.university.code} · {r.term.code}",
+            "university": {"id": r.university_id, "code": r.university.code, "name": r.university.name},
+            "course": {"id": r.course_id, "code": r.course.code, "title": r.course.title},
+            "term": {"id": r.term_id, "code": r.term.code},
+        }
+
+
 class RolloutDetailSerializer(RolloutListSerializer):
     approved_by = serializers.SerializerMethodField()
     raised_by = serializers.SerializerMethodField()
@@ -454,15 +515,21 @@ class RolloutDetailSerializer(RolloutListSerializer):
     available_actions = serializers.SerializerMethodField()
     versions = serializers.SerializerMethodField()
     requests = serializers.SerializerMethodField()
+    deviations = serializers.SerializerMethodField()
     content_stage_note = serializers.SerializerMethodField()
     slot_feasibility = serializers.SerializerMethodField()
 
     class Meta(RolloutListSerializer.Meta):
         fields = RolloutListSerializer.Meta.fields + [
             "approved_by", "approval_note", "approval_on_behalf_of", "raised_by",
-            "released_version", "available_actions", "versions", "requests",
+            "released_version", "available_actions", "versions", "requests", "deviations",
             "content_stage_note", "slot_feasibility",
         ]
+
+    def get_deviations(self, obj) -> list[dict]:
+        if _is_university(self.context):
+            return []
+        return RolloutDeviationSerializer(obj.deviations.all(), many=True).data
 
     def get_slot_feasibility(self, obj) -> dict | None:
         if _is_university(self.context):

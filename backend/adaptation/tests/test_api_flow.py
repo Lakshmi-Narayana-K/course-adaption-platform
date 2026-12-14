@@ -163,7 +163,8 @@ def test_invalid_actions_return_clear_errors(world):
 def test_meta_exposes_enums_permissions_and_workflows(world):
     data = world.client(world.univ_a).get("/api/v1/meta/").data
     assert [s["value"] for s in data["enums"]["RolloutStatus"]] == [
-        "preparing_for_university", "awaiting_csi_head", "csi_head_changes_requested",
+        "adaptation_requested", "adaptation_declined", "preparing_for_university",
+        "awaiting_csi_head", "csi_head_changes_requested",
         "awaiting_university_review", "university_edits_requested", "approved_by_university",
         "with_content_team", "csi_sequence_review", "with_program_ops", "live",
     ]
@@ -171,8 +172,8 @@ def test_meta_exposes_enums_permissions_and_workflows(world):
     assert data["role_permissions"]["program_ops"] == [
         "comment", "load_teachos", "view_internal"]
     assert {t["action"] for t in data["workflows"]["rollout"]} == {
-        "approve_and_send", "request_changes", "send_to_university", "submit_to_csi_head",
-        "approve", "request_edits", "hand_over_to_content", "submit_prod_sequence",
-        "request_content_fixes", "hand_over_to_program_ops", "return_to_csi",
-        "mark_loaded_in_teachos",
+        "accept_adaptation_request", "approve_and_send", "request_changes", "send_to_university",
+        "submit_to_csi_head", "approve", "request_edits", "hand_over_to_content",
+        "submit_prod_sequence", "request_content_fixes", "hand_over_to_program_ops",
+        "return_to_csi", "mark_loaded_in_teachos",
     }

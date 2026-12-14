@@ -13,6 +13,7 @@ const meta = {
     platform_admin: [],
     content_team: [],
     program_ops: [],
+    instructor_ops: [],
   },
   workflows: { rollout: [] },
 } as Meta;

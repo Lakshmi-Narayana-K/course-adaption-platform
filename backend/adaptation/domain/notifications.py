@@ -41,6 +41,12 @@ class Rule:
 
 
 RULES: tuple[Rule, ...] = (
+    Rule("adaptation_requested", COORDINATOR, "{university} requested adaptation for {course}"),
+    Rule("adaptation_requested", HEAD, "{university} requested adaptation for {course}"),
+    Rule("status_changed:accept_adaptation_request", COORDINATOR,
+         "Adaptation request accepted for {rollout}"),
+    Rule("status_changed:accept_adaptation_request", UNIVERSITY,
+         "{course} adaptation request was accepted by CSI"),
     Rule("raised_for_approval", HEAD, "{rollout} is waiting for your approval"),
     Rule("sent_to_university", UNIVERSITY, "{course} is ready for your review"),
     Rule("sent_to_university", HEAD, "{rollout} was sent to the university"),

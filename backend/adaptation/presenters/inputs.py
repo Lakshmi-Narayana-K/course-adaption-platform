@@ -52,6 +52,37 @@ class SemesterInput(serializers.Serializer):
     program_id = serializers.UUIDField(required=False)
 
 
+class RequestAdaptationInput(serializers.Serializer):
+    course_id = serializers.UUIDField()
+    term_id = serializers.UUIDField()
+    note = serializers.CharField(required=False, allow_blank=True, default="")
+    is_tentative = serializers.BooleanField(required=False, default=False)
+
+
+class DeclineAdaptationInput(serializers.Serializer):
+    reason = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class UniversityRequirementInput(serializers.Serializer):
+    category = serializers.CharField()
+    title = serializers.CharField(max_length=200)
+    body = serializers.CharField()
+
+
+class RolloutDeviationInput(serializers.Serializer):
+    category = serializers.CharField()
+    summary = serializers.CharField(max_length=255)
+    differs_from_base = serializers.CharField()
+    bos_reason = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class DeliveryFeedbackInput(serializers.Serializer):
+    rollout_id = serializers.UUIDField()
+    channel = serializers.CharField()
+    body = serializers.CharField()
+    zoho_ticket_url = serializers.URLField(required=False, allow_blank=True, default="", max_length=1000)
+
+
 class RaiseForApprovalInput(serializers.Serializer):
     course_id = serializers.UUIDField()
     term_id = serializers.UUIDField()
@@ -82,6 +113,11 @@ class TransitionInput(serializers.Serializer):
     content_team_id = serializers.UUIDField(required=False, allow_null=True)
     approval_reference_url = serializers.URLField(required=False, allow_blank=True, default="",
                                                   max_length=1000)
+    bos_meeting_date = serializers.DateField(required=False, allow_null=True)
+    bos_resolution_reference = serializers.CharField(required=False, allow_blank=True, default="",
+                                                     max_length=120)
+    bos_minutes_url = serializers.URLField(required=False, allow_blank=True, default="",
+                                           max_length=1000)
     learning_portal_url = serializers.URLField(required=False, allow_blank=True, default="",
                                                max_length=1000)
     prod_sequence_url = serializers.URLField(required=False, allow_blank=True, default="",

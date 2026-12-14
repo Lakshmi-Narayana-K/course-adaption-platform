@@ -11,11 +11,14 @@ class Role(models.TextChoices):
     PLATFORM_ADMIN = "platform_admin", "Platform Admin"
     CONTENT_TEAM = "content_team", "Content Team"
     PROGRAM_OPS = "program_ops", "Program Ops"
+    INSTRUCTOR_OPS = "instructor_ops", "Instructor Ops (Capability Manager)"
 
 
 CSI_ROLES = frozenset({Role.CSI_ADMIN, Role.CSI_MEMBER})
 UNIVERSITY_ROLES = frozenset({Role.UNIVERSITY_ADMIN, Role.UNIVERSITY_MEMBER})
-INTERNAL_ROLES = CSI_ROLES | {Role.PLATFORM_ADMIN, Role.CONTENT_TEAM, Role.PROGRAM_OPS}
+INTERNAL_ROLES = CSI_ROLES | {
+    Role.PLATFORM_ADMIN, Role.CONTENT_TEAM, Role.PROGRAM_OPS, Role.INSTRUCTOR_OPS,
+}
 
 
 class InitiatedBySide(models.TextChoices):
@@ -36,6 +39,8 @@ class ContactDesignation(models.TextChoices):
 
 
 class RolloutStatus(models.TextChoices):
+    ADAPTATION_REQUESTED = "adaptation_requested", "Adaptation requested"
+    ADAPTATION_DECLINED = "adaptation_declined", "Adaptation declined"
     PREPARING_FOR_UNIVERSITY = "preparing_for_university", "Preparing for university"
     AWAITING_CSI_HEAD = "awaiting_csi_head", "Awaiting CSI Head approval"
     CHANGES_REQUESTED_BY_CSI_HEAD = "csi_head_changes_requested", "Changes requested by CSI Head"
@@ -77,6 +82,8 @@ class WaitingOn(models.TextChoices):
 
 
 WAITING_ON_BY_STATUS = {
+    RolloutStatus.ADAPTATION_REQUESTED: WaitingOn.CSI_TEAM,
+    RolloutStatus.ADAPTATION_DECLINED: WaitingOn.NOBODY,
     RolloutStatus.PREPARING_FOR_UNIVERSITY: WaitingOn.CSI_TEAM,
     RolloutStatus.AWAITING_CSI_HEAD: WaitingOn.CSI_HEAD,
     RolloutStatus.CHANGES_REQUESTED_BY_CSI_HEAD: WaitingOn.CSI_TEAM,
@@ -155,3 +162,29 @@ class AuditEntityType(models.TextChoices):
     COURSE_VERSION = "course_version", "Course Version"
     COMMUNICATION = "communication", "Communication"
     TERM_CALENDAR = "term_calendar", "Term Calendar"
+
+
+class UniversityRequirementCategory(models.TextChoices):
+    CREDIT_HOURS = "credit_hours", "Credit / hours norms"
+    ASSESSMENT = "assessment", "Assessment pattern"
+    COMPLIANCE = "compliance", "Compliance / mandatory courses"
+    OTHER = "other", "Other standing requirement"
+
+
+class DeviationCategory(models.TextChoices):
+    CONTENT = "content", "Content"
+    SEQUENCE = "sequence", "Sequence"
+    HOURS = "hours", "Hours / slots"
+    ASSESSMENT = "assessment", "Assessment"
+
+
+class DeliveryFeedbackChannel(models.TextChoices):
+    IN_APP = "in_app", "In the portal"
+    ZOHO = "zoho", "Zoho ticket"
+    DIRECT = "direct", "Call / email / meeting"
+
+
+class DeliveryFeedbackStatus(models.TextChoices):
+    OPEN = "open", "Open"
+    CSI_REVIEWING = "csi_reviewing", "CSI reviewing"
+    RESOLVED = "resolved", "Resolved"

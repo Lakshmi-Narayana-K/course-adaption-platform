@@ -9,6 +9,8 @@ from adaptation.api_support.base import (
     get_scoped_or_404,
     query_list,
 )
+from adaptation.constants.permissions import Permission
+from adaptation.domain import access_policy as policy
 from adaptation.interactors.communications import post_communication
 from adaptation.presenters.inputs import CommunicationInput
 from adaptation.presenters.serializers import AuditLogSerializer, CommunicationSerializer
@@ -60,6 +62,12 @@ class AuditLogListView(ActorAPIView):
     def get(self, request):
         logs = scoped_queries.audit_logs(self.actor)
         params = request.query_params
+        rollout_scoped = bool(params.get("rollout"))
+        course_activity_scoped = (
+            bool(params.get("course")) and params.get("include_rollouts") != "true"
+        )
+        if not rollout_scoped and not course_activity_scoped:
+            policy.require(self.actor, Permission.VIEW_DASHBOARD)
         if params.get("rollout"):
             logs = logs.filter(rollout_id=params["rollout"])
         if params.get("course"):

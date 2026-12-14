@@ -1,4 +1,4 @@
-import { Activity, BookOpen, CalendarDays, Gauge, Inbox, Layers, LogOut, PackageCheck, Rocket, Users } from "lucide-react";
+import { Activity, BookOpen, CalendarDays, Gauge, Inbox, Layers, LogOut, PackageCheck, Rocket, Truck, Users } from "lucide-react";
 import { motion } from "motion/react";
 import type { ComponentType } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
@@ -30,6 +30,7 @@ const sameForAll = (text: string): Record<Role, string> => ({
   platform_admin: text,
   content_team: text,
   program_ops: text,
+  instructor_ops: text,
 });
 
 /** Sidebar follows the work: a course document is uploaded, sent to each university, prepared by content, then loaded into TeachOS by Program Ops. */
@@ -38,10 +39,11 @@ const NAV: NavSection[] = [
     title: "Overview",
     items: [
       { to: "/dashboard", label: "Dashboard", icon: Gauge, permission: "view_dashboard", hint: sameForAll("Where everything stands") },
-      { to: "/transactions", label: "Transactions", icon: Activity, permission: "view_internal", hint: sameForAll("All portal activity in one place") },
+      { to: "/transactions", label: "Transactions", icon: Activity, permission: "view_dashboard", hint: sameForAll("All portal activity in one place") },
       { to: "/approvals", label: "Approvals", icon: Inbox, permission: "approve_outgoing", hint: sameForAll("What coordinators asked me") },
       { to: "/content", label: "Content queue", icon: PackageCheck, permission: "prepare_content", hint: sameForAll("Build, load, submit Prod Sequence") },
       { to: "/program-ops", label: "Program Ops", icon: Rocket, permission: "load_teachos", hint: sameForAll("Load Prod Sequence in TeachOS") },
+      { to: "/delivery", label: "Delivery", icon: Truck, permission: "view_delivery", hint: sameForAll("Live courses & delivery feedback") },
     ],
   },
   {
@@ -60,6 +62,7 @@ const NAV: NavSection[] = [
           platform_admin: "NIAT course documents",
           content_team: "Approved course documents",
           program_ops: "Course documents",
+          instructor_ops: "NIAT catalog (read-only)",
         },
       },
       {
@@ -74,6 +77,7 @@ const NAV: NavSection[] = [
           platform_admin: "Each university's progress",
           content_team: "Your team's rollouts",
           program_ops: "Every university's rollout",
+          instructor_ops: "Assigned universities",
         },
       },
     ],

@@ -10,19 +10,25 @@ from adaptation.interactors import communications
 def test_role_table_is_the_admin_member_contract():
     assert ROLE_PERMISSIONS[Role.CSI_ADMIN] == frozenset(Permission) - {
         Permission.REVIEW_ROLLOUT, Permission.PREPARE_CONTENT, Permission.LOAD_TEACHOS,
-    }
+        Permission.REQUEST_ADAPTATION, Permission.MANAGE_UNIVERSITY_REQUIREMENTS,
+    } | {Permission.RECORD_DEVIATIONS, Permission.VIEW_DELIVERY, Permission.LOG_DELIVERY_FEEDBACK}
     assert ROLE_PERMISSIONS[Role.CSI_MEMBER] == frozenset(Permission) - {
         Permission.APPROVE_OUTGOING, Permission.REVIEW_ROLLOUT,
         Permission.PREPARE_CONTENT, Permission.LOAD_TEACHOS,
-    }
+        Permission.REQUEST_ADAPTATION, Permission.MANAGE_UNIVERSITY_REQUIREMENTS,
+    } | {Permission.RECORD_DEVIATIONS, Permission.VIEW_DELIVERY, Permission.LOG_DELIVERY_FEEDBACK}
     assert ROLE_PERMISSIONS[Role.CONTENT_TEAM] == {
         Permission.PREPARE_CONTENT, Permission.COMMENT, Permission.VIEW_INTERNAL,
     }
     assert ROLE_PERMISSIONS[Role.PROGRAM_OPS] == {
         Permission.LOAD_TEACHOS, Permission.COMMENT, Permission.VIEW_INTERNAL,
     }
-    assert ROLE_PERMISSIONS[Role.UNIVERSITY_ADMIN] == {Permission.REVIEW_ROLLOUT,
-                                                       Permission.COMMENT}
+    assert ROLE_PERMISSIONS[Role.UNIVERSITY_ADMIN] == {
+        Permission.REVIEW_ROLLOUT,
+        Permission.COMMENT,
+        Permission.REQUEST_ADAPTATION,
+        Permission.MANAGE_UNIVERSITY_REQUIREMENTS,
+    }
     assert ROLE_PERMISSIONS[Role.UNIVERSITY_MEMBER] == {Permission.COMMENT}
     assert ROLE_PERMISSIONS[Role.PLATFORM_ADMIN] == {Permission.VIEW_DASHBOARD,
                                                      Permission.VIEW_INTERNAL}

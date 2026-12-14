@@ -4,25 +4,46 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { Course } from "../api/types";
-import { useCan } from "../auth/AuthContext";
+import type { Course, Term } from "../api/types";
+import { useAuth, useCan } from "../auth/AuthContext";
 import { AskHeadToggle } from "../components/AskHeadToggle";
 import { VersionBadge } from "../components/VersionTimeline";
-import { Badge, Button, Card, EmptyState, ErrorBanner, Field, Input, Modal, PageHeader, Spinner, Table, Td, TextArea } from "../components/ui";
+import { Badge, Button, Card, EmptyState, ErrorBanner, Field, Input, Modal, PageHeader, Select, Spinner, Table, Td, TextArea } from "../components/ui";
 import { staggerIn } from "../lib/motion";
 import { errorMessage, useApi } from "../lib/useApi";
 
 export function CoursesPage() {
   const can = useCan();
+  const { user } = useAuth();
+  const catalogMode = Boolean(can("request_adaptation"));
   const [search, setSearch] = useState("");
-  const { data, error, loading, reload } = useApi(() => api.get<Course[]>("/courses/", { search }), [search]);
+  const { data, error, loading, reload } = useApi(
+    () => api.get<Course[]>("/courses/", { search, ...(catalogMode ? { catalog: true } : {}) }),
+    [search, catalogMode],
+  );
   const [creating, setCreating] = useState(false);
+  const [requesting, setRequesting] = useState<Course | null>(null);
+  const requirements = useApi(
+    () =>
+      user?.university
+        ? api.get<import("../api/types").UniversityRequirement[]>(
+            `/universities/${user.university.id}/requirements/`,
+          )
+        : Promise.resolve([]),
+    [user?.university?.id],
+  );
 
   return (
     <div>
       <PageHeader
         title="Courses"
-        subtitle={can("view_internal") ? "NIAT base courses and their document versions." : "Courses CSI has sent to your university."}
+        subtitle={
+          can("view_internal")
+            ? "NIAT base courses and their document versions."
+            : catalogMode
+              ? "NIAT courses you can request for adaptation, plus courses already in progress."
+              : "Courses CSI has sent to your university."
+        }
         actions={
           can("manage_courses") && (
             <Button onClick={() => setCreating(true)}>
@@ -36,10 +57,32 @@ export function CoursesPage() {
           <Input placeholder="Search by code or title" value={search} onChange={(event) => setSearch(event.target.value)} />
         </div>
         <ErrorBanner message={error} />
+        {catalogMode && requirements.data && requirements.data.length > 0 && (
+          <div className="mb-4 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
+            <strong className="text-gray-900">Standing university requirements</strong>
+            <ul className="mt-1 list-disc pl-5">
+              {requirements.data.slice(0, 4).map((item) => (
+                <li key={item.id}>
+                  <span className="font-medium">{item.title}</span>
+                  <span className="text-gray-500"> · {item.category_display}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {loading && !data ? (
           <Spinner />
         ) : data?.length ? (
-          <Table headers={["Code", "Title", "Default LTP", "Latest base version", "Description"]}>
+          <Table
+            headers={[
+              "Code",
+              "Title",
+              "Default LTP",
+              "Latest base version",
+              "Description",
+              ...(catalogMode ? ["Action"] : []),
+            ]}
+          >
             {data.map((course, index) => (
               <motion.tr key={course.id} {...staggerIn(index)} className="hover:bg-gray-50">
                 <Td>
@@ -68,6 +111,17 @@ export function CoursesPage() {
                   </span>
                 </Td>
                 <Td className="text-xs text-gray-500">{course.description || "—"}</Td>
+                {catalogMode && (
+                  <Td>
+                    {course.latest_base_version ? (
+                      <Button variant="secondary" onClick={() => setRequesting(course)}>
+                        Request adaptation
+                      </Button>
+                    ) : (
+                      <span className="text-xs text-gray-400">Not available yet</span>
+                    )}
+                  </Td>
+                )}
               </motion.tr>
             ))}
           </Table>
@@ -76,7 +130,141 @@ export function CoursesPage() {
         )}
       </Card>
       <CourseFormModal open={creating} onClose={() => setCreating(false)} onSaved={() => void reload()} />
+      <RequestAdaptationModal
+        open={requesting !== null}
+        course={requesting}
+        onClose={() => setRequesting(null)}
+        onSaved={() => void reload()}
+      />
+      {catalogMode && can("manage_university_requirements") && user?.university && (
+        <UniversityRequirementsPanel universityId={user.university.id} onChanged={() => void requirements.reload()} />
+      )}
     </div>
+  );
+}
+
+function RequestAdaptationModal({
+  open,
+  course,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  course: Course | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { data: terms } = useApi(() => api.get<Term[]>("/terms/"), []);
+  const [termId, setTermId] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    if (!course || !termId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post("/rollouts/request-adaptation/", {
+        course_id: course.id,
+        term_id: termId,
+        note,
+      });
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal open={open} title={course ? `Request ${course.code} adaptation` : ""} onClose={onClose}>
+      <motion.div className="space-y-3">
+        <ErrorBanner message={error} />
+        <Field label="Semester" hint="Pick the term you want this course adapted for.">
+          <Select
+            aria-label="Semester"
+            value={termId}
+            onChange={(event) => setTermId(event.target.value)}
+            placeholder={terms ? "Choose a semester" : "Loading…"}
+            options={(terms ?? []).map((term) => ({ value: term.id, label: `${term.code} — ${term.name}` }))}
+          />
+        </Field>
+        <Field label="Context for CSI (optional)" hint="Council decision, calendar constraints, or contact person.">
+          <TextArea value={note} onChange={(event) => setNote(event.target.value)} rows={4} />
+        </Field>
+        <motion.div layout className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={busy || !termId} onClick={() => void submit()}>
+            Submit request
+          </Button>
+        </motion.div>
+      </motion.div>
+    </Modal>
+  );
+}
+
+function UniversityRequirementsPanel({
+  universityId,
+  onChanged,
+}: {
+  universityId: string;
+  onChanged: () => void;
+}) {
+  const [category, setCategory] = useState("credit_hours");
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const meta = useApi(() => api.get<import("../api/types").Meta>("/meta/"), []);
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post(`/universities/${universityId}/requirements/`, { category, title, body });
+      setTitle("");
+      setBody("");
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const categories =
+    meta.data?.enums.UniversityRequirementCategory?.map((choice) => ({
+      value: choice.value,
+      label: choice.label,
+    })) ?? [{ value: "credit_hours", label: "Credit / hours norms" }];
+
+  return (
+    <Card className="mt-4">
+      <h2 className="text-sm font-semibold text-gray-900">Add standing requirement</h2>
+      <p className="mt-1 text-xs text-gray-500">Registers expectations that apply across adaptations (visible to CSI when prepping documents).</p>
+      <ErrorBanner message={error} />
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        <Field label="Category">
+          <Select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)} options={categories} />
+        </Field>
+        <Field label="Title">
+          <Input value={title} onChange={(e) => setTitle(e.target.value)} />
+        </Field>
+      </div>
+      <div className="mt-3">
+        <Field label="Details">
+          <TextArea value={body} onChange={(e) => setBody(e.target.value)} rows={3} />
+        </Field>
+      </div>
+      <Button className="mt-3" disabled={busy || !title.trim() || !body.trim()} onClick={() => void save()}>
+        Save requirement
+      </Button>
+    </Card>
   );
 }
 

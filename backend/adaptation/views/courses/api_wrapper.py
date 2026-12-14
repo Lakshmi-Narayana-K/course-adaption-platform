@@ -38,7 +38,8 @@ def _resolve_program(actor, program_id):
 
 class CourseListView(ActorAPIView):
     def get(self, request):
-        courses = scoped_queries.courses(self.actor)
+        catalog = request.query_params.get("catalog") in ("1", "true", "yes")
+        courses = scoped_queries.courses(self.actor, catalog=catalog)
         search = request.query_params.get("search")
         if search:
             courses = courses.filter(Q(code__icontains=search) | Q(title__icontains=search))

@@ -17,8 +17,10 @@ from adaptation.interactors.common import holidays
 from adaptation.presenters.inputs import (
     BulkTransitionInput,
     ContentStageInput,
+    DeclineAdaptationInput,
     EditsInput,
     RaiseForApprovalInput,
+    RequestAdaptationInput,
     RequestedEditInput,
     RolloutUpdateInput,
     SlotPlanningInput,
@@ -98,6 +100,36 @@ class RolloutListView(ActorAPIView):
                         status=status.HTTP_201_CREATED)
 
 
+class RequestAdaptationView(ActorAPIView):
+    def post(self, request):
+        payload = RequestAdaptationInput(data=request.data)
+        payload.is_valid(raise_exception=True)
+        data = payload.validated_data
+        rollout = rollout_interactors.request_adaptation(
+            self.actor,
+            course=get_scoped_or_404(scoped_queries.courses(self.actor, catalog=True),
+                                   data["course_id"]),
+            term=get_scoped_or_404(scoped_queries.terms(self.actor), data["term_id"]),
+            note=data["note"],
+            is_tentative=data["is_tentative"],
+        )
+        return Response(
+            RolloutDetailSerializer(rollout, context=self.context()).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class DeclineAdaptationView(ActorAPIView):
+    def post(self, request, pk):
+        rollout = get_scoped_or_404(scoped_queries.rollouts(self.actor), pk)
+        payload = DeclineAdaptationInput(data=request.data)
+        payload.is_valid(raise_exception=True)
+        rollout_interactors.decline_adaptation_request(
+            self.actor, rollout, reason=payload.validated_data["reason"],
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 class RolloutDetailView(ActorAPIView):
     def get(self, request, pk):
         rollout = get_scoped_or_404(scoped_queries.rollouts(self.actor), pk)
@@ -133,6 +165,9 @@ class RolloutTransitionView(ActorAPIView):
             available_slots_note=data["available_slots_note"],
             teachos_reference=data["teachos_reference"],
             edits=data["edits"],
+            bos_meeting_date=data.get("bos_meeting_date"),
+            bos_resolution_reference=data.get("bos_resolution_reference", ""),
+            bos_minutes_url=data.get("bos_minutes_url", ""),
         )
         return Response(RolloutDetailSerializer(rollout, context=self.context()).data)
 

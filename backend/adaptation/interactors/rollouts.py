@@ -1,3 +1,5 @@
+from datetime import date
+
 from django.db import transaction
 from django.utils import timezone
 
@@ -110,6 +112,66 @@ def raise_for_approval(
     return created
 
 
+@transaction.atomic
+def request_adaptation(
+    actor: Actor,
+    *,
+    course: Course,
+    term: Term,
+    note: str = "",
+    is_tentative: bool = False,
+) -> CourseRollout:
+    """University requests a course adaptation for their own university (CSI accepts later)."""
+    policy.require(actor, Permission.REQUEST_ADAPTATION)
+    if not actor.is_university_scoped:
+        raise DomainError("Only university users can request adaptation from this endpoint.")
+    university = University.objects.get(pk=actor.university_id)
+    base_version = approved_base_versions(course).first()
+    if base_version is None:
+        raise DomainError("This course is not available for adaptation yet.",
+                          code="no_approved_base")
+    if term.program_id != course.program_id:
+        raise DomainError("The semester belongs to a different program than the course.")
+    if CourseRollout.objects.filter(university=university, course=course, term=term).exists():
+        raise DomainError(
+            f"{course.code} is already raised or requested for {term.code}.",
+        )
+    now = timezone.now()
+    rollout = CourseRollout.objects.create(
+        university=university, course=course, term=term,
+        coordinator=university.default_coordinator,
+        base_version=base_version, current_version=base_version,
+        status=RolloutStatus.ADAPTATION_REQUESTED, status_changed_at=now,
+        is_tentative=is_tentative, initiated_by_side=InitiatedBySide.UNIVERSITY,
+        adaptation_request_note=note.strip(),
+        raised_by=actor.user, raised_at=now,
+    )
+    record_audit(
+        entity_type=AuditEntityType.ROLLOUT,
+        actor_user=actor.user,
+        event_type="adaptation_requested",
+        rollout=rollout,
+        to_status=RolloutStatus.ADAPTATION_REQUESTED,
+        after={"course": course.code, "term": term.code, "note": note.strip()},
+    )
+    return rollout
+
+
+@transaction.atomic
+def decline_adaptation_request(actor: Actor, rollout: CourseRollout, *, reason: str = "") -> None:
+    policy.require(actor, Permission.MANAGE_COURSES)
+    policy.ensure_university_access(actor, rollout.university_id)
+    if rollout.status != RolloutStatus.ADAPTATION_REQUESTED:
+        raise DomainError("Only pending adaptation requests can be declined.")
+    _move(
+        rollout,
+        to_status=RolloutStatus.ADAPTATION_DECLINED,
+        actor_user=actor.user,
+        event_type="adaptation_declined",
+        extra_after={"reason": reason} if reason else {},
+    )
+
+
 def _move(rollout: CourseRollout, *, to_status: str, actor_user, event_type: str,
           on_behalf_of: str = "", extra_after: dict | None = None) -> CourseRollout:
     from_status = rollout.status
@@ -156,6 +218,9 @@ def transition_rollout(
     on_behalf_of: str = "",
     content_team: ContentTeam | None = None,
     approval_reference_url: str = "",
+    bos_meeting_date: date | None = None,
+    bos_resolution_reference: str = "",
+    bos_minutes_url: str = "",
     learning_portal_url: str = "",
     prod_sequence_url: str = "",
     estimated_slots_required: int | None = None,
@@ -200,6 +265,15 @@ def transition_rollout(
         if approval_reference_url:
             rollout.approval_reference_url = approval_reference_url
             extra["approval_reference_url"] = approval_reference_url
+        if bos_meeting_date:
+            rollout.bos_meeting_date = bos_meeting_date
+            extra["bos_meeting_date"] = bos_meeting_date.isoformat()
+        if bos_resolution_reference:
+            rollout.bos_resolution_reference = bos_resolution_reference
+            extra["bos_resolution_reference"] = bos_resolution_reference
+        if bos_minutes_url:
+            rollout.bos_minutes_url = bos_minutes_url
+            extra["bos_minutes_url"] = bos_minutes_url
     if action == "hand_over_to_content":
         if content_team is None:
             raise DomainError("Choose the content team to hand over to.",

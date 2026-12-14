@@ -51,6 +51,8 @@ def _t(action, label, from_states, to_state, permission, *, requires_reason=Fals
 
 
 ROLLOUT_TRANSITIONS: tuple[Transition, ...] = (
+    _t("accept_adaptation_request", "Accept adaptation request", [RS.ADAPTATION_REQUESTED],
+       RS.PREPARING_FOR_UNIVERSITY, Permission.MANAGE_COURSES),
     _t("approve_and_send", "Approve & Send to University", [RS.AWAITING_CSI_HEAD],
        RS.AWAITING_UNIVERSITY_REVIEW, Permission.APPROVE_OUTGOING),
     _t("request_changes", "Request Changes", [RS.AWAITING_CSI_HEAD],

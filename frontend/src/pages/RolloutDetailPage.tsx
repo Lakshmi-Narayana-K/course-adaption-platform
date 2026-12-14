@@ -1,10 +1,10 @@
 import { ExternalLink, Info, Upload } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { RequestRound, RolloutDetail, RolloutStatus } from "../api/types";
+import type { Meta, RequestRound, RolloutDeviation, RolloutDetail, RolloutStatus } from "../api/types";
 import { useCan } from "../auth/AuthContext";
 import { ActivityPanel } from "../components/ActivityPanel";
 import { ContentPanel, ProgramOpsPanel } from "../components/ContentPanel";
@@ -22,14 +22,18 @@ import {
   Card,
   CONTENT_STAGE_LABELS,
   ErrorBanner,
+  Field,
+  Input,
   PageHeader,
+  Select,
   Spinner,
   STATUS_LABELS,
   StatusPill,
+  TextArea,
 } from "../components/ui";
 import { formatDateTime, timeSince } from "../lib/format";
 import { EASE_OUT } from "../lib/motion";
-import { useApi } from "../lib/useApi";
+import { errorMessage, useApi } from "../lib/useApi";
 
 const STEP_LABELS: Record<string, string> = {
   preparing_for_university: "Prep (CSI)",
@@ -50,6 +54,8 @@ const INTERNAL_ONLY_STEPS = new Set([
 
 /** Where each status sits on the main path. */
 const STEP_OF: Record<RolloutStatus, string> = {
+  adaptation_requested: "awaiting_university_review",
+  adaptation_declined: "awaiting_university_review",
   preparing_for_university: "preparing_for_university",
   awaiting_csi_head: "awaiting_university_review",
   csi_head_changes_requested: "awaiting_university_review",
@@ -73,6 +79,7 @@ const POST_APPROVAL_INTERNAL: RolloutStatus[] = ["with_content_team", "csi_seque
 
 export function RolloutDetailPage() {
   const { rolloutId = "" } = useParams();
+  const navigate = useNavigate();
   const can = useCan();
   const rollout = useApi(() => api.get<RolloutDetail>(`/rollouts/${rolloutId}/`), [rolloutId]);
   const [uploading, setUploading] = useState(false);
@@ -110,6 +117,11 @@ export function RolloutDetailPage() {
   const transition = async (payload: TransitionPayload) => {
     await api.post(`/rollouts/${rolloutId}/transition/`, payload);
     await refresh();
+  };
+
+  const declineAdaptation = async () => {
+    await api.post(`/rollouts/${rolloutId}/decline-adaptation/`, { reason: "Not offered this term." });
+    navigate("/rollouts");
   };
 
   const toggleTentative = async () => {
@@ -170,10 +182,24 @@ export function RolloutDetailPage() {
                 initialEstimatedSlots={data.estimated_slots_required}
                 initialAvailableSlotsNote={data.available_slots_note ?? ""}
               />
+              {internal && data.status === "adaptation_requested" && can("manage_courses") && (
+                <Button variant="secondary" onClick={() => void declineAdaptation()}>
+                  Decline request
+                </Button>
+              )}
               <SidePanelToggle open={activityOpen} onToggle={() => setActivityOpen(!activityOpen)} />
             </>
           }
         />
+
+        {data.adaptation_request_note && (
+          <Card>
+            <p className="text-sm text-gray-700">
+              <span className="font-medium text-gray-900">Adaptation request note: </span>
+              {data.adaptation_request_note}
+            </p>
+          </Card>
+        )}
 
         <RequestBanner
           rounds={data.requests}
@@ -253,6 +279,7 @@ export function RolloutDetailPage() {
             {internal && (
               <>
                 <SlotFeasibilityCard rollout={data} onChanged={refresh} />
+                <DeviationRegister rolloutId={rolloutId} deviations={data.deviations ?? []} canRecord={can("record_deviations")} onChanged={refresh} />
                 <ContentPanel key={`${data.status}-${data.content_stage}`} rollout={data} onChanged={refresh} />
                 <ProgramOpsPanel rollout={data} />
               </>
@@ -302,6 +329,17 @@ export function RolloutDetailPage() {
                         Approval reference <ExternalLink className="size-3 shrink-0" />
                       </a>
                     )}
+                    {(data.bos_meeting_date || data.bos_resolution_reference || data.bos_minutes_url) && (
+                      <motion.div layout className="mt-2 space-y-1 text-xs text-gray-600">
+                        {data.bos_meeting_date && <div>BoS meeting: {data.bos_meeting_date}</div>}
+                        {data.bos_resolution_reference && <div>Resolution: {data.bos_resolution_reference}</div>}
+                        {data.bos_minutes_url && (
+                          <a href={data.bos_minutes_url} target="_blank" rel="noreferrer noopener" className="text-blue-600 hover:underline">
+                            BoS minutes
+                          </a>
+                        )}
+                      </motion.div>
+                    )}
                   </Detail>
                 )}
                 {data.live_at && <Detail label="Live since">{formatDateTime(data.live_at)}</Detail>}
@@ -346,9 +384,107 @@ function openEditWarnings(rounds: RequestRound[]): Record<string, string> {
   return { send_to_university: text, submit_to_csi_head: text, approve_and_send: text };
 }
 
+function DeviationRegister({
+  rolloutId,
+  deviations,
+  canRecord,
+  onChanged,
+}: {
+  rolloutId: string;
+  deviations: RolloutDeviation[];
+  canRecord: boolean;
+  onChanged: () => Promise<void>;
+}) {
+  const meta = useApi(() => api.get<Meta>("/meta/"), []);
+  const [category, setCategory] = useState("content");
+  const [summary, setSummary] = useState("");
+  const [differs, setDiffers] = useState("");
+  const [bosReason, setBosReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const categories =
+    meta.data?.enums.DeviationCategory?.map((c) => ({ value: c.value, label: c.label })) ?? [
+      { value: "content", label: "Content" },
+    ];
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post(`/rollouts/${rolloutId}/deviations/`, {
+        category,
+        summary,
+        differs_from_base: differs,
+        bos_reason: bosReason,
+      });
+      setSummary("");
+      setDiffers("");
+      setBosReason("");
+      await onChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card title="Deviation register">
+      <p className="mb-3 text-xs text-gray-500">Structured record of what differs from the NIAT base and why BoS approved it.</p>
+      {deviations.length > 0 ? (
+        <ul className="mb-3 space-y-2 text-sm">
+          {deviations.map((item) => (
+            <li key={item.id} className="rounded-md border border-gray-100 px-3 py-2">
+              <motion.div layout className="font-medium text-gray-900">
+                {item.summary}{" "}
+                <span className="text-xs font-normal text-gray-500">({item.category_display})</span>
+              </motion.div>
+              <div className="mt-1 text-gray-700">{item.differs_from_base}</div>
+              {item.bos_reason && <div className="mt-1 text-xs text-gray-500">BoS: {item.bos_reason}</div>}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mb-3 text-sm text-gray-500">No deviations recorded yet.</p>
+      )}
+      {canRecord && (
+        <>
+          <ErrorBanner message={error} />
+          <div className="space-y-2">
+            <Field label="Category">
+              <Select aria-label="Deviation category" value={category} onChange={(e) => setCategory(e.target.value)} options={categories} />
+            </Field>
+            <Field label="Summary">
+              <Input value={summary} onChange={(e) => setSummary(e.target.value)} />
+            </Field>
+            <Field label="Differs from NIAT base">
+              <TextArea value={differs} onChange={(e) => setDiffers(e.target.value)} rows={2} />
+            </Field>
+            <Field label="BoS reason (optional)">
+              <TextArea value={bosReason} onChange={(e) => setBosReason(e.target.value)} rows={2} />
+            </Field>
+            <Button disabled={busy || !summary.trim() || !differs.trim()} onClick={() => void save()}>
+              Record deviation
+            </Button>
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
+
 function nextStepText(rollout: RolloutDetail, internal: boolean): string {
   const since = timeSince(rollout.status_changed_at);
   switch (rollout.status) {
+    case "adaptation_requested":
+      return internal
+        ? `The university requested this adaptation (${since}). Accept to start prep, or decline if you cannot offer it this term.`
+        : `Your adaptation request was sent to CSI (${since}). They will accept and prepare the course document.`;
+    case "adaptation_declined":
+      return internal
+        ? `CSI declined this adaptation request (${since}). The university can discuss and re-request when ready.`
+        : `CSI could not offer this adaptation (${since}). Contact your coordinator if you still need the course.`;
     case "preparing_for_university":
       return `Preparing the university-specific document with SMEs (${since}). Upload a tailored version if needed, then send it to the university or ask the CSI Head to review first.`;
     case "awaiting_csi_head":
@@ -377,5 +513,7 @@ function nextStepText(rollout: RolloutDetail, internal: boolean): string {
       return `With Program Ops (${since}). Load the Prod Sequence into TeachOS via the Campus Admin Portal, align instructors, and mark it Live (or return to CSI if slots need adjustment).`;
     case "live":
       return "Live. The course document is frozen for this semester.";
+    default:
+      return STATUS_LABELS[rollout.status] ?? rollout.status_display;
   }
 }

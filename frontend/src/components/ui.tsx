@@ -92,6 +92,8 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
 }
 
 const STATUS_TONES: Record<RolloutStatus, string> = {
+  adaptation_requested: "bg-purple-50 text-purple-800 ring-purple-600/30",
+  adaptation_declined: "bg-gray-100 text-gray-600 ring-gray-500/30",
   preparing_for_university: "bg-slate-100 text-slate-800 ring-slate-600/30",
   awaiting_csi_head: "bg-violet-50 text-violet-800 ring-violet-600/30",
   csi_head_changes_requested: "bg-orange-50 text-orange-800 ring-orange-600/30",
@@ -105,6 +107,8 @@ const STATUS_TONES: Record<RolloutStatus, string> = {
 };
 
 export const STATUS_LABELS: Record<RolloutStatus, string> = {
+  adaptation_requested: "Adaptation requested",
+  adaptation_declined: "Adaptation declined",
   preparing_for_university: "Preparing for university",
   awaiting_csi_head: "Awaiting CSI Head approval",
   csi_head_changes_requested: "Changes requested by CSI Head",

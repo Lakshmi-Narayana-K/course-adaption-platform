@@ -95,7 +95,8 @@ def test_heatmap_defaults_to_the_running_term(world):
 def test_seed_command_covers_every_rollout_status(db):
     call_command("seed_demo_data")
     assert set(CourseRollout.objects.values_list("status", flat=True)) == {
-        "preparing_for_university", "awaiting_csi_head", "csi_head_changes_requested",
-        "awaiting_university_review", "university_edits_requested", "approved_by_university",
-        "with_content_team", "csi_sequence_review", "with_program_ops", "live",
+        "adaptation_requested", "preparing_for_university", "awaiting_csi_head",
+        "csi_head_changes_requested", "awaiting_university_review", "university_edits_requested",
+        "approved_by_university", "with_content_team", "csi_sequence_review",
+        "with_program_ops", "live",
     }

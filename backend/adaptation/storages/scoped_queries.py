@@ -62,6 +62,8 @@ def _released_rollouts(actor: Actor) -> QuerySet:
 def terms(actor: Actor) -> QuerySet:
     queryset = Term.objects.select_related("program")
     if actor.is_university_scoped:
+        if actor.program_id:
+            return queryset.filter(program_id=actor.program_id)
         return queryset.filter(rollouts__in=_released_rollouts(actor)).distinct()
     return _program_filter(actor, queryset)
 
@@ -96,15 +98,31 @@ def rollouts(actor: Actor) -> QuerySet:
         ),
     )
     if actor.is_university_scoped:
-        return queryset.filter(university_id=actor.university_id,
-                               sent_to_university_at__isnull=False)
+        return queryset.filter(university_id=actor.university_id).filter(
+            Q(sent_to_university_at__isnull=False)
+            | Q(status__in=(
+                RolloutStatus.ADAPTATION_REQUESTED,
+                RolloutStatus.ADAPTATION_DECLINED,
+            )),
+        )
+    if actor.role == Role.INSTRUCTOR_OPS:
+        uni_ids = actor.user.profile.assigned_universities.values_list("id", flat=True)
+        return queryset.filter(
+            university_id__in=uni_ids,
+            status__in=(RolloutStatus.LIVE, RolloutStatus.WITH_PROGRAM_OPS),
+        )
     if actor.role == Role.CONTENT_TEAM:
         queryset = queryset.filter(content_team__members=actor.user)
     return _program_filter(actor, queryset, "course__program_id")
 
 
-def courses(actor: Actor) -> QuerySet:
+def courses(actor: Actor, *, catalog: bool = False) -> QuerySet:
     queryset = Course.objects.select_related("program")
+    if actor.is_university_scoped and catalog:
+        return _program_filter(actor, queryset).filter(
+            versions__rollout__isnull=True,
+            versions__review_status=ReviewStatus.APPROVED,
+        ).distinct()
     if actor.is_university_scoped:
         return queryset.filter(rollouts__in=_released_rollouts(actor)).distinct()
     return _program_filter(actor, queryset)
@@ -136,6 +154,8 @@ def communications(actor: Actor) -> QuerySet:
 
 UNIVERSITY_VISIBLE_TO_STATUSES = (
     "",
+    RolloutStatus.ADAPTATION_REQUESTED,
+    RolloutStatus.ADAPTATION_DECLINED,
     RolloutStatus.AWAITING_UNIVERSITY_REVIEW,
     RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY,
     RolloutStatus.APPROVED_BY_UNIVERSITY,
@@ -150,8 +170,10 @@ def audit_logs(actor: Actor) -> QuerySet:
     )
     if actor.is_university_scoped:
         return queryset.filter(
-            rollout__in=_released_rollouts(actor),
-            to_status__in=UNIVERSITY_VISIBLE_TO_STATUSES,
+            rollout__in=rollouts(actor),
+        ).filter(
+            Q(to_status__in=UNIVERSITY_VISIBLE_TO_STATUSES)
+            | Q(event_type__in=("adaptation_requested", "adaptation_declined")),
         ).exclude(
             Q(event_type__in=CONTENT_PHASE_EVENTS)
             | Q(event_type__in=HEAD_SEND_BACK_EVENTS)

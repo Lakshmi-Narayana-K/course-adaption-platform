@@ -18,17 +18,29 @@ class Permission(models.TextChoices):
     VIEW_INTERNAL = "view_internal", "See every university and CSI-internal steps"
     PREPARE_CONTENT = "prepare_content", "Prepare course content and submit the Prod Sequence"
     LOAD_TEACHOS = "load_teachos", "Load the Prod Sequence into TeachOS and mark Live"
+    REQUEST_ADAPTATION = "request_adaptation", "Request NIAT course adaptation for your university"
+    MANAGE_UNIVERSITY_REQUIREMENTS = "manage_university_requirements", "Record standing university requirements"
+    RECORD_DEVIATIONS = "record_deviations", "Record BOS deviations from the NIAT base"
+    VIEW_DELIVERY = "view_delivery", "Track live course delivery for assigned universities"
+    LOG_DELIVERY_FEEDBACK = "log_delivery_feedback", "Report delivery issues and Zoho tickets"
 
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     Role.CSI_ADMIN: frozenset(Permission) - {
         Permission.REVIEW_ROLLOUT, Permission.PREPARE_CONTENT, Permission.LOAD_TEACHOS,
-    },
+        Permission.REQUEST_ADAPTATION, Permission.MANAGE_UNIVERSITY_REQUIREMENTS,
+    } | {Permission.RECORD_DEVIATIONS, Permission.VIEW_DELIVERY, Permission.LOG_DELIVERY_FEEDBACK},
     Role.CSI_MEMBER: frozenset(Permission) - {
         Permission.APPROVE_OUTGOING, Permission.REVIEW_ROLLOUT,
         Permission.PREPARE_CONTENT, Permission.LOAD_TEACHOS,
-    },
-    Role.UNIVERSITY_ADMIN: frozenset({Permission.REVIEW_ROLLOUT, Permission.COMMENT}),
+        Permission.REQUEST_ADAPTATION, Permission.MANAGE_UNIVERSITY_REQUIREMENTS,
+    } | {Permission.RECORD_DEVIATIONS, Permission.VIEW_DELIVERY, Permission.LOG_DELIVERY_FEEDBACK},
+    Role.UNIVERSITY_ADMIN: frozenset({
+        Permission.REVIEW_ROLLOUT,
+        Permission.COMMENT,
+        Permission.REQUEST_ADAPTATION,
+        Permission.MANAGE_UNIVERSITY_REQUIREMENTS,
+    }),
     Role.UNIVERSITY_MEMBER: frozenset({Permission.COMMENT}),
     Role.PLATFORM_ADMIN: frozenset({Permission.VIEW_DASHBOARD, Permission.VIEW_INTERNAL}),
     Role.CONTENT_TEAM: frozenset({
@@ -36,6 +48,9 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     }),
     Role.PROGRAM_OPS: frozenset({
         Permission.LOAD_TEACHOS, Permission.COMMENT, Permission.VIEW_INTERNAL,
+    }),
+    Role.INSTRUCTOR_OPS: frozenset({
+        Permission.VIEW_DELIVERY, Permission.LOG_DELIVERY_FEEDBACK, Permission.COMMENT,
     }),
 }
 

@@ -5,6 +5,8 @@ import type { Heatmap as HeatmapData, RolloutStatus } from "../api/types";
 import { EmptyState, STATUS_LABELS } from "./ui";
 
 const CELLS: Record<RolloutStatus, { label: string; tone: string }> = {
+  adaptation_requested: { label: "Adaptation requested", tone: "bg-purple-200 text-purple-900" },
+  adaptation_declined: { label: "Declined", tone: "bg-gray-200 text-gray-700" },
   preparing_for_university: { label: "Prep (CSI)", tone: "bg-slate-200 text-slate-900" },
   awaiting_csi_head: { label: "With CSI Head", tone: "bg-violet-200 text-violet-900" },
   csi_head_changes_requested: { label: "Head asked changes", tone: "bg-orange-200 text-orange-900" },

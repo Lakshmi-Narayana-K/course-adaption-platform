@@ -29,7 +29,7 @@ from adaptation.storages import scoped_queries
 META_ENUMS = (
     "Role", "InitiatedBySide", "ContactDesignation", "RolloutStatus", "WaitingOn", "SlaStatus",
     "SlotFeasibilityStatus", "ContentStage", "CommunicationEntryType", "CommunicationChannel",
-    "Visibility",
+    "Visibility", "UniversityRequirementCategory", "DeviationCategory", "DeliveryFeedbackChannel",
 )
 
 

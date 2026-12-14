@@ -10,10 +10,14 @@ from adaptation.constants.enums import (
     CommunicationEntryType,
     ContactDesignation,
     ContentStage,
+    DeliveryFeedbackChannel,
+    DeliveryFeedbackStatus,
+    DeviationCategory,
     InitiatedBySide,
     ReviewStatus,
     Role,
     RolloutStatus,
+    UniversityRequirementCategory,
     Visibility,
 )
 from adaptation.exceptions import ImmutableRecordError
@@ -161,6 +165,10 @@ class UserProfile(models.Model):
     program = models.ForeignKey(Program, on_delete=models.SET_NULL, null=True, blank=True)
     university = models.ForeignKey(
         University, on_delete=models.SET_NULL, null=True, blank=True, related_name="users"
+    )
+    assigned_universities = models.ManyToManyField(
+        University, blank=True, related_name="instructor_ops_assignees",
+        help_text="Instructor Ops: universities this capability manager supports.",
     )
 
     def __str__(self) -> str:
@@ -357,6 +365,10 @@ class CourseRollout(TimeStampedModel):
     approval_note = models.TextField(blank=True)
     approval_on_behalf_of = models.CharField(max_length=255, blank=True)
     approval_reference_url = models.URLField(max_length=1000, blank=True)
+    bos_meeting_date = models.DateField(null=True, blank=True)
+    bos_resolution_reference = models.CharField(max_length=120, blank=True)
+    bos_minutes_url = models.URLField(max_length=1000, blank=True)
+    adaptation_request_note = models.TextField(blank=True)
     handed_to_content_at = models.DateTimeField(null=True, blank=True)
     content_team = models.ForeignKey(
         ContentTeam, on_delete=models.PROTECT, null=True, blank=True, related_name="rollouts"
@@ -398,6 +410,69 @@ class CourseRollout(TimeStampedModel):
 
     def __str__(self) -> str:
         return f"{self.university.code} / {self.course.code} / {self.term.code}"
+
+
+class UniversityRequirement(TimeStampedModel):
+    """Standing requirements a university expects across adaptations (credit norms, etc.)."""
+
+    university = models.ForeignKey(University, on_delete=models.CASCADE,
+                                   related_name="requirements")
+    category = models.CharField(max_length=30, choices=UniversityRequirementCategory.choices)
+    title = models.CharField(max_length=200)
+    body = models.TextField()
+    is_active = models.BooleanField(default=True)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="recorded_requirements",
+    )
+
+    class Meta:
+        ordering = ["-updated_at"]
+
+    def __str__(self) -> str:
+        return f"{self.university.code}: {self.title}"
+
+
+class RolloutDeviation(TimeStampedModel):
+    """Structured register of how an approved rollout differs from the NIAT base."""
+
+    rollout = models.ForeignKey(CourseRollout, on_delete=models.CASCADE, related_name="deviations")
+    category = models.CharField(max_length=20, choices=DeviationCategory.choices)
+    summary = models.CharField(max_length=255)
+    differs_from_base = models.TextField()
+    bos_reason = models.TextField(blank=True)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="recorded_deviations",
+    )
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.rollout_id}: {self.summary}"
+
+
+class DeliveryFeedback(TimeStampedModel):
+    """Post-live issues from Instructor Ops / capability managers (in-app or Zoho)."""
+
+    rollout = models.ForeignKey(CourseRollout, on_delete=models.CASCADE,
+                                related_name="delivery_feedback")
+    channel = models.CharField(max_length=20, choices=DeliveryFeedbackChannel.choices)
+    zoho_ticket_url = models.URLField(max_length=1000, blank=True)
+    body = models.TextField()
+    status = models.CharField(
+        max_length=20,
+        choices=DeliveryFeedbackStatus.choices,
+        default=DeliveryFeedbackStatus.OPEN,
+    )
+    reported_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="delivery_feedback",
+    )
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"Delivery feedback on {self.rollout_id}"
 
 
 # --------------------------------------------------------------------------- #

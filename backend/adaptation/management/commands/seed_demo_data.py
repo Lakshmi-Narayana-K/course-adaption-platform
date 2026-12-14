@@ -25,6 +25,7 @@ from adaptation.constants.enums import (
 from adaptation.domain.access_policy import build_actor
 from adaptation.interactors import calendars as calendar_ops
 from adaptation.interactors import courses as course_ops
+from adaptation.interactors import bos_delivery
 from adaptation.interactors import rollouts as rollout_ops
 from adaptation.interactors.communications import post_communication
 from adaptation.management.demo_documents import build_course_document
@@ -175,6 +176,11 @@ class Command(BaseCommand):
             "demo_univ_aur_faculty", "Arjun", "Varma", Role.UNIVERSITY_MEMBER,
             university=self.universities["AUR"],
         ))
+        self.instructor = self._user("demo_instructor_ops", "Meera", "Iyer", Role.INSTRUCTOR_OPS)
+        self.instructor.profile.assigned_universities.set([
+            self.universities["AUR"], self.universities["SVU"],
+        ])
+        self.instructor_actor = build_actor(self.instructor)
         self.head_actor = build_actor(self.head)
         self.csi_actor = build_actor(self.csi)
         self.csi2_actor = build_actor(self.csi2)
@@ -329,6 +335,22 @@ class Command(BaseCommand):
 
     def _seed_rollouts(self):
         aur, mru, svu = (self.university_actors[code] for code in ("AUR", "MRU", "SVU"))
+        cdu = self.university_actors["CDU"]
+
+        bos_delivery.create_requirement(
+            cdu, self.universities["CDU"],
+            category="credit_hours",
+            title="6-day teaching week cap",
+            body="All LTP must fit Mon–Sat; no Sunday sessions without Dean approval.",
+        )
+
+        # CDU self-serve adaptation request (CSI accepts in demos).
+        adapt_web_cdu_pending = rollout_ops.request_adaptation(
+            cdu,
+            course=self.courses["WEB301"],
+            term=self.term,
+            note="Dean wants WEB301 adapted for our 6-day calendar before odd semester.",
+        )
 
         # PY101: Priya raised AUR + MRU and asked the CSI Head first; both wait (bulk demo).
         py_aur, py_mru = self._raise("PY101", ["AUR", "MRU"], ask_csi_head=True)
@@ -379,7 +401,6 @@ class Command(BaseCommand):
 
         # DB201: AUR approved and with the content team (loading on learning.ccbp); CDU approved,
         # ready to hand over; MRU in pre-send prep (SME alignment before v1 goes out, tentative).
-        cdu = self.university_actors["CDU"]
         db_aur = self._raise("DB201", ["AUR"], initiated_by_side="university")[0]
         db_cdu = self._raise("DB201", ["CDU"], actor=self.csi2_actor)[0]
         db_mru = self._raise("DB201", ["MRU"], start_in_prep=True, is_tentative=True,
@@ -404,8 +425,13 @@ class Command(BaseCommand):
         self._sequence(dsa_cdu, self.content2_actor,
                        "Trimmed optional practice sets to 44 slots.", slots=44)
 
-        # PY101 CDU: CSI verified slots and handed over to Program Ops for TeachOS loading.
-        py_cdu = self._raise("PY101", ["CDU"], actor=self.csi2_actor)[0]
+        # PY101 CDU: university-requested adaptation accepted by CSI, then through delivery.
+        py_cdu = rollout_ops.request_adaptation(
+            cdu, course=self.courses["PY101"], term=self.term,
+            note="Academic council approved Python for odd semester 2026.",
+        )
+        self._act(py_cdu, self.csi2_actor, "accept_adaptation_request")
+        self._act(py_cdu, self.csi2_actor, "send_to_university")
         self._act(py_cdu, cdu, "approve")
         self._act(py_cdu, self.csi2_actor, "hand_over_to_content",
                   content_team=self.python_team)
@@ -414,13 +440,7 @@ class Command(BaseCommand):
                              "Fits CDU's 45-slot calendar with 5 buffer slots.",
                              slots_note="45 available + 5 buffer")
 
-        # WEB301 CDU: handed over to Program Ops, currently waiting for TeachOS loading.
-        web_cdu = self._raise("WEB301", ["CDU"], actor=self.csi2_actor)[0]
-        self._act(web_cdu, cdu, "approve")
-        self._act(web_cdu, self.csi2_actor, "hand_over_to_content", content_team=self.web_team)
-        self._sequence(web_cdu, self.content2_actor, "Sequence finalized.", slots=42)
-        self._to_program_ops(web_cdu, self.csi2_actor, "Ready for Campus Admin Portal upload.",
-                             slots_note="44 available")
+        # WEB301 CDU: university-requested adaptation still awaiting CSI accept (see adapt_web_cdu_pending).
 
         # PY101 SVU: live after one edit round returned within SLA and TeachOS load.
         py_svu = self._raise("PY101", ["SVU"], actor=self.csi2_actor)[0]
@@ -433,8 +453,15 @@ class Command(BaseCommand):
                   content_team=self.python_team)
         self._sequence(py_svu, self.content_actor, slots=38)
         self._to_program_ops(py_svu, self.csi2_actor, slots_note="42 available")
-        self._teachos_live(py_svu, "Loaded in TeachOS and instructors aligned.")
+        py_svu = self._teachos_live(py_svu, "Loaded in TeachOS and instructors aligned.")
         self._age(py_svu, 10)
+        bos_delivery.log_delivery_feedback(
+            self.instructor_actor,
+            py_svu,
+            channel="in_app",
+            body="Week 2 lab sheet missing on TeachOS — instructors using PDF workaround.",
+            zoho_ticket_url="https://desk.zoho.in/support/nxtwave/ShowHomePage.do#Cases/dv/12345",
+        )
 
         # DSA201 SVU: live, but its edit round came back after the SLA.
         dsa_svu = self._raise("DSA201", ["SVU"], actor=self.csi2_actor)[0]

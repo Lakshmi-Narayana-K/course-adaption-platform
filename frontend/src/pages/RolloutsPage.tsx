@@ -28,6 +28,7 @@ import { useApi } from "../lib/useApi";
 
 const UNIVERSITY_STATUS_TABS: (RolloutStatus | "")[] = [
   "",
+  "adaptation_requested",
   "awaiting_university_review",
   "university_edits_requested",
   "approved_by_university",
@@ -35,6 +36,7 @@ const UNIVERSITY_STATUS_TABS: (RolloutStatus | "")[] = [
 ];
 const INTERNAL_STATUS_TABS: (RolloutStatus | "")[] = [
   "",
+  "adaptation_requested",
   "preparing_for_university",
   "awaiting_csi_head",
   "csi_head_changes_requested",
@@ -349,7 +351,11 @@ export function RolloutsPage() {
                   </Td>
                   <Td>{labelFor(meta, "WaitingOn", rollout.waiting_on)}</Td>
                   <Td>
-                    <VersionBadge version={rollout.current_version} />
+                    {rollout.current_version ? (
+                      <VersionBadge version={rollout.current_version} />
+                    ) : (
+                      <span className="text-gray-400">—</span>
+                    )}
                   </Td>
                   <Td>{rollout.coordinator?.full_name ?? "—"}</Td>
                   <Td className="text-xs text-gray-500">{formatDateTime(rollout.updated_at)}</Td>

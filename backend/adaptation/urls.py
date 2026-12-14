@@ -1,6 +1,7 @@
 from django.urls import path
 
 from adaptation.views.auth import api_wrapper as auth
+from adaptation.views.bos_delivery import api_wrapper as bos_delivery
 from adaptation.views.communications import api_wrapper as communications
 from adaptation.views.courses import api_wrapper as courses
 from adaptation.views.dashboards import api_wrapper as dashboards
@@ -32,7 +33,9 @@ urlpatterns = [
     path("versions/<uuid:pk>/document/", courses.VersionDocumentView.as_view(),
          name="version-document"),
     path("rollouts/", rollouts.RolloutListView.as_view()),
+    path("rollouts/request-adaptation/", rollouts.RequestAdaptationView.as_view()),
     path("rollouts/bulk-transition/", rollouts.RolloutBulkTransitionView.as_view()),
+    path("rollouts/<uuid:pk>/decline-adaptation/", rollouts.DeclineAdaptationView.as_view()),
     path("rollouts/<uuid:pk>/", rollouts.RolloutDetailView.as_view()),
     path("rollouts/<uuid:pk>/transition/", rollouts.RolloutTransitionView.as_view()),
     path("rollouts/<uuid:pk>/versions/", rollouts.RolloutVersionListView.as_view()),
@@ -40,6 +43,11 @@ urlpatterns = [
     path("rollouts/<uuid:pk>/content-stage/", rollouts.RolloutContentStageView.as_view()),
     path("rollouts/<uuid:pk>/edits/", rollouts.RolloutEditsView.as_view()),
     path("rollouts/<uuid:pk>/edits/<uuid:edit_id>/", rollouts.RolloutRequestedEditView.as_view()),
+    path("universities/<uuid:university_id>/requirements/",
+         bos_delivery.UniversityRequirementListView.as_view()),
+    path("rollouts/<uuid:pk>/deviations/", bos_delivery.RolloutDeviationListView.as_view()),
+    path("delivery/rollouts/", bos_delivery.DeliveryTrackerView.as_view()),
+    path("delivery/feedback/", bos_delivery.DeliveryFeedbackListView.as_view()),
     path("communications/", communications.CommunicationListView.as_view()),
     path("communications/<uuid:pk>/attachment/",
          communications.CommunicationAttachmentView.as_view(), name="communication-attachment"),

@@ -12,6 +12,9 @@ export interface TransitionPayload {
   reason: string;
   content_team_id?: string;
   approval_reference_url?: string;
+  bos_meeting_date?: string;
+  bos_resolution_reference?: string;
+  bos_minutes_url?: string;
   learning_portal_url?: string;
   prod_sequence_url?: string;
   estimated_slots_required?: number;
@@ -73,6 +76,9 @@ export function TransitionActions({
   const [teamId, setTeamId] = useState("");
   const [edits, setEdits] = useState<string[]>([""]);
   const [approvalRefUrl, setApprovalRefUrl] = useState("");
+  const [bosMeetingDate, setBosMeetingDate] = useState("");
+  const [bosResolutionRef, setBosResolutionRef] = useState("");
+  const [bosMinutesUrl, setBosMinutesUrl] = useState("");
   const [learningPortalUrl, setLearningPortalUrl] = useState("");
   const [prodSequenceUrl, setProdSequenceUrl] = useState("");
   const [estimatedSlots, setEstimatedSlots] = useState("");
@@ -98,6 +104,9 @@ export function TransitionActions({
     setReason(defaultReasons[next.action] ?? "");
     setTeamId("");
     setApprovalRefUrl("");
+    setBosMeetingDate("");
+    setBosResolutionRef("");
+    setBosMinutesUrl("");
     setLearningPortalUrl(initialLearningPortalUrl);
     setProdSequenceUrl(initialProdSequenceUrl);
     setEstimatedSlots(initialEstimatedSlots ? String(initialEstimatedSlots) : "");
@@ -116,8 +125,12 @@ export function TransitionActions({
       await onSubmit({
         action: pending.action,
         reason,
-        ...(action === "approve" &&
-          approvalRefUrl.trim() && { approval_reference_url: approvalRefUrl.trim() }),
+        ...(action === "approve" && {
+          ...(approvalRefUrl.trim() && { approval_reference_url: approvalRefUrl.trim() }),
+          ...(bosMeetingDate.trim() && { bos_meeting_date: bosMeetingDate.trim() }),
+          ...(bosResolutionRef.trim() && { bos_resolution_reference: bosResolutionRef.trim() }),
+          ...(bosMinutesUrl.trim() && { bos_minutes_url: bosMinutesUrl.trim() }),
+        }),
         ...(action === "hand_over_to_content" && { content_team_id: teamId }),
         ...(action === "submit_prod_sequence" && {
           prod_sequence_url: prodSequenceUrl.trim(),
@@ -174,15 +187,41 @@ export function TransitionActions({
             <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">{warnings[action]}</p>
           )}
           {action === "approve" && (
-            <Field label="Approval / BoS reference link (optional)" hint="Link to signed BoS minutes, email approval, or Drive folder.">
-              <Input
-                aria-label="Approval reference link"
-                type="url"
-                placeholder="https://drive.google.com/…"
-                value={approvalRefUrl}
-                onChange={(event) => setApprovalRefUrl(event.target.value)}
-              />
-            </Field>
+            <>
+              <Field label="Approval / BoS reference link (optional)" hint="Link to signed BoS minutes, email approval, or Drive folder.">
+                <Input
+                  aria-label="Approval reference link"
+                  type="url"
+                  placeholder="https://drive.google.com/…"
+                  value={approvalRefUrl}
+                  onChange={(event) => setApprovalRefUrl(event.target.value)}
+                />
+              </Field>
+              <Field label="BoS meeting date (optional)">
+                <Input
+                  aria-label="BoS meeting date"
+                  type="date"
+                  value={bosMeetingDate}
+                  onChange={(event) => setBosMeetingDate(event.target.value)}
+                />
+              </Field>
+              <Field label="BoS resolution reference (optional)" hint="e.g. BoS/2026/odd/14">
+                <Input
+                  aria-label="BoS resolution reference"
+                  value={bosResolutionRef}
+                  onChange={(event) => setBosResolutionRef(event.target.value)}
+                />
+              </Field>
+              <Field label="BoS minutes URL (optional)">
+                <Input
+                  aria-label="BoS minutes URL"
+                  type="url"
+                  placeholder="https://…"
+                  value={bosMinutesUrl}
+                  onChange={(event) => setBosMinutesUrl(event.target.value)}
+                />
+              </Field>
+            </>
           )}
           {action === "hand_over_to_content" && (
             <Field

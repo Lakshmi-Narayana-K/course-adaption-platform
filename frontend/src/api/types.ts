@@ -5,7 +5,8 @@ export type Role =
   | "university_member"
   | "platform_admin"
   | "content_team"
-  | "program_ops";
+  | "program_ops"
+  | "instructor_ops";
 
 export type Permission =
   | "manage_courses"
@@ -19,11 +20,18 @@ export type Permission =
   | "view_dashboard"
   | "view_internal"
   | "prepare_content"
-  | "load_teachos";
+  | "load_teachos"
+  | "request_adaptation"
+  | "manage_university_requirements"
+  | "record_deviations"
+  | "view_delivery"
+  | "log_delivery_feedback";
 
 export type InitiatedBySide = "csi" | "university" | "program_ops";
 
 export type RolloutStatus =
+  | "adaptation_requested"
+  | "adaptation_declined"
   | "preparing_for_university"
   | "awaiting_csi_head"
   | "csi_head_changes_requested"
@@ -304,6 +312,10 @@ export interface Rollout {
   is_tentative: boolean;
   initiated_by_side: InitiatedBySide;
   initiated_by_side_display: string;
+  adaptation_request_note?: string;
+  bos_meeting_date?: string | null;
+  bos_resolution_reference?: string;
+  bos_minutes_url?: string;
   /** Open university edit request: the clock runs until the revision is back with them. */
   edit_sla: EditSla | null;
   edits_requested_at: string | null;
@@ -355,6 +367,48 @@ export interface RolloutDetail extends Rollout {
   content_stage_note: { note: string; by: UserBrief; at: string } | null;
   /** Automated LTP + university term calendar slot feasibility (internal only). */
   slot_feasibility: SlotFeasibility | null;
+  deviations?: RolloutDeviation[];
+}
+
+export interface RolloutDeviation {
+  id: string;
+  category: string;
+  category_display: string;
+  summary: string;
+  differs_from_base: string;
+  bos_reason: string;
+  recorded_by: UserBrief;
+  created_at: string;
+}
+
+export interface UniversityRequirement {
+  id: string;
+  category: string;
+  category_display: string;
+  title: string;
+  body: string;
+  recorded_by: UserBrief;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DeliveryFeedback {
+  id: string;
+  rollout: {
+    id: string;
+    label: string;
+    university: { id: string; code: string; name: string };
+    course: { id: string; code: string; title: string };
+    term: { id: string; code: string };
+  };
+  channel: string;
+  channel_display: string;
+  body: string;
+  zoho_ticket_url: string;
+  status: string;
+  status_display: string;
+  reported_by: UserBrief;
+  created_at: string;
 }
 
 export interface EditSla {
