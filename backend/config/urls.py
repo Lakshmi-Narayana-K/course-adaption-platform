@@ -6,7 +6,7 @@ from django.contrib import admin
 from django.http import FileResponse, Http404
 from django.urls import include, path, re_path
 
-PUBLIC_DIR = Path(settings.BASE_DIR) / "public"
+PUBLIC_DIR = Path(settings.BASE_DIR) / "spa_dist"
 
 
 def _serve_spa(_request, resource_path: str = ""):

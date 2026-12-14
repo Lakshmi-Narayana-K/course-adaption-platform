@@ -8,8 +8,8 @@ cd "$FRONTEND"
 npm ci
 npm run build
 
-rm -rf "$BACKEND/public"
-cp -r dist "$BACKEND/public"
+rm -rf "$BACKEND/spa_dist"
+cp -r dist "$BACKEND/spa_dist"
 
 cd "$BACKEND"
 python manage.py migrate --noinput
