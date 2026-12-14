@@ -4,11 +4,7 @@
     "backend": {
       "root": "backend",
       "framework": "django",
-      "functions": {
-        "config/wsgi.py": {
-          "maxDuration": 60
-        }
-      }
+      "entrypoint": "config.wsgi:application"
     },
     "frontend": {
       "root": "frontend",
@@ -17,13 +13,13 @@
   },
   "rewrites": [
     {
-      "source": "/api/v1/:path*",
+      "source": "/api/(.*)",
       "destination": {
         "service": "backend"
       }
     },
     {
-      "source": "/admin/:path*",
+      "source": "/admin(?:/(.*))?",
       "destination": {
         "service": "backend"
       }

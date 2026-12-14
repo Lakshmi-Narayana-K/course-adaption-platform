@@ -40,6 +40,12 @@ export function buildQuery(query?: Query): string {
 function messageFrom(body: unknown, status: number): { message: string; code?: string; fields?: Record<string, string[]> } {
   if (body && typeof body === "object") {
     const data = body as Record<string, unknown>;
+    const nested = data.error;
+    if (nested && typeof nested === "object") {
+      const err = nested as Record<string, unknown>;
+      const msg = typeof err.message === "string" ? err.message : `Request failed (${status})`;
+      return { message: msg, code: typeof err.code === "string" ? err.code : undefined };
+    }
     if (typeof data.detail === "string") {
       return { message: data.detail, code: typeof data.code === "string" ? data.code : undefined };
     }
@@ -50,6 +56,9 @@ function messageFrom(body: unknown, status: number): { message: string; code?: s
       const text = Array.isArray(errors) ? errors.join(" ") : String(errors);
       return { message: field === "non_field_errors" ? text : `${field}: ${text}`, fields };
     }
+  }
+  if (typeof body === "string" && body.trim()) {
+    return { message: body.trim().slice(0, 240) };
   }
   return { message: `Request failed (${status})` };
 }
@@ -67,12 +76,21 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
   }
   const response = await fetch(`${API_BASE}${path}${buildQuery(query)}`, { method, headers, body: payload });
   if (response.status === 204) return undefined as T;
-  const data = await response.json().catch(() => null);
+  const text = await response.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
   if (!response.ok) {
     if (response.status === 401) tokenStore.clear();
     const { message, code, fields } = messageFrom(data, response.status);
     throw new ApiError(response.status, message, code, fields);
   }
+  if (data === null || data === undefined) return undefined as T;
   return data as T;
 }
 
