@@ -15,7 +15,7 @@ dependencies = [
 entrypoint = "config.wsgi:application"
 
 [tool.vercel.scripts]
-build = "python manage.py migrate --noinput && python manage.py seed_demo_data --reset"
+build = "bash scripts/vercel_build.sh"
 
 [dependency-groups]
 dev = [

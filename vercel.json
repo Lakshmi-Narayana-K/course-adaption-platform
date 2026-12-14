@@ -1,33 +1,16 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
-    "backend": {
+    "app": {
       "root": "backend",
-      "framework": "django",
-      "entrypoint": "config.wsgi:application"
-    },
-    "frontend": {
-      "root": "frontend",
-      "framework": "vite"
+      "framework": "django"
     }
   },
   "rewrites": [
     {
-      "source": "/api/(.*)",
-      "destination": {
-        "service": "backend"
-      }
-    },
-    {
-      "source": "/admin(?:/(.*))?",
-      "destination": {
-        "service": "backend"
-      }
-    },
-    {
       "source": "/(.*)",
       "destination": {
-        "service": "frontend"
+        "service": "app"
       }
     }
   ]
