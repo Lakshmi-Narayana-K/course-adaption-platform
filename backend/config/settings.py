@@ -136,8 +136,14 @@ FIELD_ENCRYPTION_KEY = os.environ.get("FIELD_ENCRYPTION_KEY", "")
 
 # ---------------- CORS (portal on Vercel calls API on a separate deployment) ----------------
 _cors = [o.strip() for o in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()]
-if _cors:
+if DEMO_LOGIN_ENABLED:
+    # Demo portal + API are often on different hosts (*.vercel.app, *.tmp.now, custom domains).
+    CORS_ALLOW_ALL_ORIGINS = True
+elif _cors:
     CORS_ALLOWED_ORIGINS = _cors
 else:
-    CORS_ALLOWED_ORIGIN_REGEXES = [r"^https://.*\.vercel\.app$"]
+    CORS_ALLOWED_ORIGIN_REGEXES = [
+        r"^https://.*\.vercel\.app$",
+        r"^https://.*\.tmp\.now$",
+    ]
 CORS_ALLOW_HEADERS = ["authorization", "content-type", "accept"]
