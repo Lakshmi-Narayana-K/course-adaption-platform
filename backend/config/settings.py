@@ -63,14 +63,17 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 if os.environ.get("DATABASE_URL"):
     _db_url = urllib.parse.urlparse(os.environ["DATABASE_URL"])
+    _db_options = dict(urllib.parse.parse_qsl(_db_url.query))
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
             "NAME": _db_url.path.lstrip("/"),
-            "USER": _db_url.username or "",
-            "PASSWORD": _db_url.password or "",
+            "USER": urllib.parse.unquote(_db_url.username or ""),
+            "PASSWORD": urllib.parse.unquote(_db_url.password or ""),
             "HOST": _db_url.hostname or "",
             "PORT": _db_url.port or "",
+            "OPTIONS": _db_options,
+            "CONN_MAX_AGE": 60,
         }
     }
 elif os.environ.get("DB_ENGINE") == "postgres":
