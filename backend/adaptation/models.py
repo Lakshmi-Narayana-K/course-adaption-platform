@@ -356,6 +356,7 @@ class CourseRollout(TimeStampedModel):
     approved_at = models.DateTimeField(null=True, blank=True)
     approval_note = models.TextField(blank=True)
     approval_on_behalf_of = models.CharField(max_length=255, blank=True)
+    approval_reference_url = models.URLField(max_length=1000, blank=True)
     handed_to_content_at = models.DateTimeField(null=True, blank=True)
     content_team = models.ForeignKey(
         ContentTeam, on_delete=models.PROTECT, null=True, blank=True, related_name="rollouts"
@@ -370,7 +371,8 @@ class CourseRollout(TimeStampedModel):
     lecture_classes_per_week = models.PositiveSmallIntegerField(null=True, blank=True)
     tutorial_classes_per_week = models.PositiveSmallIntegerField(null=True, blank=True)
     practice_classes_per_week = models.PositiveSmallIntegerField(null=True, blank=True)
-    # Content Team delivers the Prod Sequence (sheet link) and rough slot estimate.
+    # Content Team loads course on learning.ccbp and delivers Prod Sequence (sheet link) + slots.
+    learning_portal_url = models.URLField(max_length=1000, blank=True)
     prod_sequence_url = models.URLField(max_length=1000, blank=True)
     prod_sequence_submitted_at = models.DateTimeField(null=True, blank=True)
     estimated_slots_required = models.PositiveIntegerField(null=True, blank=True)

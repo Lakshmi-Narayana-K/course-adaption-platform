@@ -304,9 +304,10 @@ class ContentTeamSerializer(serializers.ModelSerializer):
 # Post-approval internal fields: the university's role ends at document approval.
 CONTENT_FIELDS_HIDDEN_FROM_UNIVERSITY = (
     "handed_to_content_at", "content_team", "content_stage", "content_stage_display",
-    "content_stage_note", "prod_sequence_url", "prod_sequence_submitted_at",
-    "estimated_slots_required", "lecture_classes_per_week", "tutorial_classes_per_week",
-    "practice_classes_per_week", "available_slots_note", "slot_feasibility",
+    "content_stage_note", "learning_portal_url", "prod_sequence_url",
+    "prod_sequence_submitted_at", "estimated_slots_required",
+    "lecture_classes_per_week", "tutorial_classes_per_week", "practice_classes_per_week",
+    "available_slots_note", "slot_summary", "slot_feasibility",
     "handed_to_program_ops_at", "teachos_loaded_at", "teachos_reference",
 )
 
@@ -331,6 +332,7 @@ class RolloutListSerializer(serializers.ModelSerializer):
                                                   read_only=True)
     initiated_by_side_display = serializers.CharField(source="get_initiated_by_side_display",
                                                       read_only=True)
+    slot_summary = serializers.SerializerMethodField()
 
     class Meta:
         model = CourseRollout
@@ -339,13 +341,49 @@ class RolloutListSerializer(serializers.ModelSerializer):
             "current_version", "status", "status_display", "status_changed_at", "waiting_on",
             "edit_sla", "edits_requested_at", "newer_base_version_number", "is_tentative",
             "initiated_by_side", "initiated_by_side_display", "raised_at",
-            "sent_to_university_at", "approved_at", "handed_to_content_at", "content_team",
-            "content_stage", "content_stage_display", "prod_sequence_url",
-            "prod_sequence_submitted_at", "estimated_slots_required",
-            "lecture_classes_per_week", "tutorial_classes_per_week", "practice_classes_per_week",
-            "available_slots_note", "handed_to_program_ops_at", "teachos_loaded_at",
-            "teachos_reference", "live_at", "updated_at",
+            "sent_to_university_at", "approved_at", "approval_reference_url",
+            "handed_to_content_at", "content_team", "content_stage", "content_stage_display",
+            "learning_portal_url", "prod_sequence_url", "prod_sequence_submitted_at",
+            "estimated_slots_required", "lecture_classes_per_week", "tutorial_classes_per_week",
+            "practice_classes_per_week", "available_slots_note", "slot_summary",
+            "handed_to_program_ops_at", "teachos_loaded_at", "teachos_reference",
+            "live_at", "updated_at",
         ]
+
+    def _calendar_for(self, obj):
+        cal_map = self.context.get("calendars_by_key")
+        if cal_map is not None:
+            return cal_map.get((obj.university_id, obj.term_id))
+        return UniversityTermCalendar.objects.filter(
+            university_id=obj.university_id, term_id=obj.term_id
+        ).first()
+
+    def _holidays(self):
+        dates = self.context.get("holiday_dates")
+        return dates if dates is not None else holidays()
+
+    def get_slot_summary(self, obj) -> dict | None:
+        if _is_university(self.context):
+            return None
+        result = compute_slot_feasibility(
+            calendar=self._calendar_for(obj),
+            course=obj.course,
+            rollout=obj,
+            holidays=self._holidays(),
+        )
+        return {
+            "status": result.status,
+            "status_display": result.status_display,
+            "required_slots": result.required_slots,
+            "total_available_slots": result.total_available_slots,
+            "delta": result.delta,
+            "ltp_label": (
+                f"{result.effective_ltp.lecture}-{result.effective_ltp.tutorial}-"
+                f"{result.effective_ltp.practice}"
+            ) if result.effective_ltp.weekly_total > 0 else "",
+            "ltp_source": result.effective_ltp.source,
+            "weekly_ltp_classes": result.effective_ltp.weekly_total,
+        }
 
     def get_content_team(self, obj):
         team = obj.content_team
@@ -587,6 +625,9 @@ class AuditLogSerializer(serializers.Serializer):
     entity_type = serializers.CharField()
     rollout = serializers.UUIDField(source="rollout_id")
     course = serializers.UUIDField(source="course_id")
+    university_code = serializers.SerializerMethodField()
+    course_code = serializers.SerializerMethodField()
+    term_code = serializers.SerializerMethodField()
     actor = serializers.SerializerMethodField()
     on_behalf_of = serializers.CharField()
     event_type = serializers.SerializerMethodField()
@@ -596,6 +637,17 @@ class AuditLogSerializer(serializers.Serializer):
     after_data = serializers.SerializerMethodField()
     duration_in_previous_status_sec = serializers.IntegerField()
     created_at = serializers.DateTimeField()
+
+    def get_university_code(self, obj) -> str | None:
+        return obj.rollout.university.code if obj.rollout_id else None
+
+    def get_course_code(self, obj) -> str | None:
+        if obj.rollout_id:
+            return obj.rollout.course.code
+        return obj.course.code if obj.course_id else None
+
+    def get_term_code(self, obj) -> str | None:
+        return obj.rollout.term.code if obj.rollout_id else None
 
     def get_actor(self, obj):
         return user_brief(obj.actor)

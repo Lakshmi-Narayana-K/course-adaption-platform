@@ -1,4 +1,4 @@
-import { Info, Upload } from "lucide-react";
+import { ExternalLink, Info, Upload } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -165,6 +165,7 @@ export function RolloutDetailPage() {
                 actions={data.available_actions}
                 onSubmit={transition}
                 warnings={openEditWarnings(data.requests)}
+                initialLearningPortalUrl={data.learning_portal_url ?? ""}
                 initialProdSequenceUrl={data.prod_sequence_url ?? ""}
                 initialEstimatedSlots={data.estimated_slots_required}
                 initialAvailableSlotsNote={data.available_slots_note ?? ""}
@@ -291,6 +292,16 @@ export function RolloutDetailPage() {
                     {formatDateTime(data.approved_at)}
                     {data.approved_by && ` by ${data.approved_by.full_name}`}
                     {data.approval_note && <div className="mt-1 text-xs text-gray-500">“{data.approval_note}”</div>}
+                    {data.approval_reference_url && (
+                      <a
+                        href={data.approval_reference_url}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="mt-1 inline-flex items-center gap-1 break-all text-xs text-blue-600 hover:underline"
+                      >
+                        Approval reference <ExternalLink className="size-3 shrink-0" />
+                      </a>
+                    )}
                   </Detail>
                 )}
                 {data.live_at && <Detail label="Live since">{formatDateTime(data.live_at)}</Detail>}

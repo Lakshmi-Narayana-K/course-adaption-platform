@@ -155,6 +155,8 @@ def transition_rollout(
     note: str = "",
     on_behalf_of: str = "",
     content_team: ContentTeam | None = None,
+    approval_reference_url: str = "",
+    learning_portal_url: str = "",
     prod_sequence_url: str = "",
     estimated_slots_required: int | None = None,
     available_slots_note: str = "",
@@ -195,6 +197,9 @@ def transition_rollout(
         rollout.approved_at = now
         rollout.approval_note = note
         rollout.approval_on_behalf_of = on_behalf_of
+        if approval_reference_url:
+            rollout.approval_reference_url = approval_reference_url
+            extra["approval_reference_url"] = approval_reference_url
     if action == "hand_over_to_content":
         if content_team is None:
             raise DomainError("Choose the content team to hand over to.",
@@ -211,6 +216,9 @@ def transition_rollout(
         rollout.prod_sequence_url = link
         rollout.prod_sequence_submitted_at = now
         extra["prod_sequence_url"] = link
+        if learning_portal_url:
+            rollout.learning_portal_url = learning_portal_url
+            extra["learning_portal_url"] = learning_portal_url
         if estimated_slots_required is not None:
             rollout.estimated_slots_required = estimated_slots_required
             extra["estimated_slots_required"] = estimated_slots_required
@@ -355,11 +363,14 @@ def bulk_transition(actor: Actor, rollouts: list[CourseRollout], *, action: str,
 
 
 CSI_UPDATABLE_ROLLOUT_FIELDS = (
-    "coordinator", "is_tentative", "prod_sequence_url", "estimated_slots_required",
-    "lecture_classes_per_week", "tutorial_classes_per_week", "practice_classes_per_week",
-    "available_slots_note", "teachos_reference",
+    "coordinator", "is_tentative", "approval_reference_url", "learning_portal_url",
+    "prod_sequence_url", "estimated_slots_required", "lecture_classes_per_week",
+    "tutorial_classes_per_week", "practice_classes_per_week", "available_slots_note",
+    "teachos_reference",
 )
-CONTENT_UPDATABLE_ROLLOUT_FIELDS = ("prod_sequence_url", "estimated_slots_required")
+CONTENT_UPDATABLE_ROLLOUT_FIELDS = (
+    "learning_portal_url", "prod_sequence_url", "estimated_slots_required",
+)
 CSI_SLOT_PLANNING_FIELDS = (
     "estimated_slots_required",
     "lecture_classes_per_week",

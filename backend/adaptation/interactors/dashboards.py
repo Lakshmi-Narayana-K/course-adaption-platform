@@ -5,16 +5,27 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from adaptation.constants.enums import WAITING_ON_BY_STATUS, SlaStatus
+from adaptation.constants.enums import (
+    WAITING_ON_BY_STATUS,
+    RolloutStatus,
+    SlaStatus,
+    SlotFeasibilityStatus,
+)
 from adaptation.constants.permissions import Permission
 from adaptation.domain import access_policy as policy
 from adaptation.domain.access_policy import Actor
-from adaptation.interactors.common import edit_sla_snapshot
+from adaptation.domain.slots import compute_slot_feasibility
+from adaptation.interactors.common import edit_sla_snapshot, holidays
 from adaptation.storages import scoped_queries
 
 WEEKLY_TREND_WEEKS = 12
 ATTENTION_STATUSES = (SlaStatus.BREACHED, SlaStatus.AT_RISK)
 EDIT_REQUESTED_EVENT = "status_changed:request_edits"
+DELIVERY_STAGES = (
+    RolloutStatus.WITH_CONTENT_TEAM,
+    RolloutStatus.CSI_SEQUENCE_REVIEW,
+    RolloutStatus.WITH_PROGRAM_OPS,
+)
 
 
 def _attention_row(rollout, snapshot) -> dict:
@@ -116,6 +127,74 @@ def _term_heatmap(actor: Actor, rollouts, term_id) -> dict:
     }
 
 
+def _slot_overview(actor: Actor, rollouts) -> tuple[dict, list[dict]]:
+    calendars = {
+        (cal.university_id, cal.term_id): cal
+        for cal in scoped_queries.term_calendars(actor)
+    }
+    holiday_dates = holidays()
+    counts = Counter()
+    attention: list[dict] = []
+    for rollout in rollouts:
+        if rollout.status == RolloutStatus.LIVE:
+            continue
+        result = compute_slot_feasibility(
+            calendar=calendars.get((rollout.university_id, rollout.term_id)),
+            course=rollout.course,
+            rollout=rollout,
+            holidays=holiday_dates,
+        )
+        counts[result.status] += 1
+        if result.status in (SlotFeasibilityStatus.OVERFLOW,
+                             SlotFeasibilityStatus.FITS_WITH_BUFFER):
+            coordinator = rollout.coordinator
+            attention.append({
+                "rollout_id": rollout.pk,
+                "university_code": rollout.university.code,
+                "course_code": rollout.course.code,
+                "term_code": rollout.term.code,
+                "status": rollout.status,
+                "slot_status": result.status,
+                "slot_status_display": result.status_display,
+                "required_slots": result.required_slots,
+                "total_available_slots": result.total_available_slots,
+                "delta": result.delta,
+                "ltp_label": (
+                    f"{result.effective_ltp.lecture}-{result.effective_ltp.tutorial}-"
+                    f"{result.effective_ltp.practice}"
+                ),
+                "ltp_source": result.effective_ltp.source,
+                "coordinator_name": (coordinator.get_full_name() or coordinator.username)
+                if coordinator else "",
+            })
+    attention.sort(key=lambda row: (0 if row["slot_status"] == SlotFeasibilityStatus.OVERFLOW
+                                    else 1, row["delta"] or 0))
+    summary = {
+        status: counts.get(status, 0)
+        for status in (
+            SlotFeasibilityStatus.FITS,
+            SlotFeasibilityStatus.FITS_WITH_BUFFER,
+            SlotFeasibilityStatus.OVERFLOW,
+            SlotFeasibilityStatus.UNCONFIGURED,
+        )
+    }
+    return summary, attention
+
+
+def _delivery_pipeline(rollouts) -> list[dict]:
+    rows = []
+    for stage in DELIVERY_STAGES:
+        items = [r for r in rollouts if r.status == stage]
+        oldest = min((r.status_changed_at for r in items), default=None)
+        rows.append({
+            "status": stage,
+            "label": stage.label,
+            "count": len(items),
+            "oldest_since": oldest,
+        })
+    return rows
+
+
 def dashboard(actor: Actor, *, term_id=None) -> dict:
     policy.require(actor, Permission.VIEW_DASHBOARD)
     now = timezone.now()
@@ -131,6 +210,7 @@ def dashboard(actor: Actor, *, term_id=None) -> dict:
         key=lambda r: snapshots[r.pk].due_at,
     )
     edit_sla = Counter(snapshot.status for snapshot in snapshots.values())
+    slot_summary, slot_attention = _slot_overview(actor, rollouts)
     return {
         "rollouts_by_status": dict(Counter(r.status for r in rollouts)),
         "waiting_on": dict(Counter(WAITING_ON_BY_STATUS[r.status] for r in rollouts)),
@@ -139,6 +219,9 @@ def dashboard(actor: Actor, *, term_id=None) -> dict:
                      for status in (SlaStatus.ON_TRACK, SlaStatus.AT_RISK, SlaStatus.BREACHED)},
         "edit_sla_compliance": _sla_compliance(closed),
         "needs_attention": [_attention_row(r, snapshots[r.pk]) for r in attention],
+        "slot_feasibility": slot_summary,
+        "slot_attention": slot_attention,
+        "delivery_pipeline": _delivery_pipeline(rollouts),
         "by_university": [
             {"university_code": code, "total": sum(counter.values()), "by_status": dict(counter)}
             for code, counter in sorted(by_university.items())

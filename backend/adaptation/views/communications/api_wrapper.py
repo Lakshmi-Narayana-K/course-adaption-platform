@@ -1,3 +1,4 @@
+from django.db.models import Q
 from django.http import Http404
 from rest_framework import status
 from rest_framework.response import Response
@@ -62,8 +63,27 @@ class AuditLogListView(ActorAPIView):
         if params.get("rollout"):
             logs = logs.filter(rollout_id=params["rollout"])
         if params.get("course"):
-            logs = logs.filter(course_id=params["course"], rollout__isnull=True)
+            if params.get("include_rollouts") == "true":
+                logs = logs.filter(
+                    Q(course_id=params["course"]) | Q(rollout__course_id=params["course"])
+                )
+            else:
+                logs = logs.filter(course_id=params["course"], rollout__isnull=True)
+        if university_ids := query_list(request, "university"):
+            logs = logs.filter(rollout__university_id__in=university_ids)
+        if actor_ids := query_list(request, "actor"):
+            logs = logs.filter(actor_id__in=actor_ids)
+        if event_types := query_list(request, "event_type"):
+            logs = logs.filter(event_type__in=event_types)
         entity_types = query_list(request, "entity_type")
         if entity_types:
             logs = logs.filter(entity_type__in=entity_types)
+        if params.get("order") == "desc":
+            logs = logs.order_by("-created_at")
+        if raw_limit := params.get("limit"):
+            try:
+                limit = max(1, min(500, int(raw_limit)))
+                logs = logs[:limit]
+            except ValueError:
+                pass
         return Response(AuditLogSerializer(logs, many=True, context=self.context()).data)

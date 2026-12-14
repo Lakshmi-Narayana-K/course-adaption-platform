@@ -10,8 +10,10 @@ from adaptation.api_support.base import (
     query_list,
 )
 from adaptation.constants.enums import STATUS_AS_SEEN_BY_UNIVERSITY
+from adaptation.domain.slots import compute_slot_feasibility
 from adaptation.interactors import courses as course_interactors
 from adaptation.interactors import rollouts as rollout_interactors
+from adaptation.interactors.common import holidays
 from adaptation.presenters.inputs import (
     BulkTransitionInput,
     ContentStageInput,
@@ -44,7 +46,28 @@ class RolloutListView(ActorAPIView):
             rollouts = rollouts.filter(status__in=self._as_stored_statuses(statuses))
         if request.query_params.get("coordinator") == "me":
             rollouts = rollouts.filter(coordinator=request.user)
-        return Response(RolloutListSerializer(rollouts, many=True, context=self.context()).data)
+        if (not self.actor.is_university_scoped
+                and (team_ids := query_list(request, "content_team"))):
+            rollouts = rollouts.filter(content_team_id__in=team_ids)
+        context = self.context()
+        if not self.actor.is_university_scoped:
+            cal_map = {
+                (cal.university_id, cal.term_id): cal
+                for cal in scoped_queries.term_calendars(self.actor)
+            }
+            holiday_dates = holidays()
+            context.update(calendars_by_key=cal_map, holiday_dates=holiday_dates)
+            if slot_statuses := set(query_list(request, "slot_status")):
+                rollouts = [
+                    r for r in rollouts
+                    if compute_slot_feasibility(
+                        calendar=cal_map.get((r.university_id, r.term_id)),
+                        course=r.course,
+                        rollout=r,
+                        holidays=holiday_dates,
+                    ).status in slot_statuses
+                ]
+        return Response(RolloutListSerializer(rollouts, many=True, context=context).data)
 
     def _as_stored_statuses(self, statuses: list[str]) -> list[str]:
         """Universities filter by the status they see; internal ones match as their masked one."""
@@ -103,6 +126,8 @@ class RolloutTransitionView(ActorAPIView):
             on_behalf_of=data["on_behalf_of"],
             content_team=get_scoped_or_404(scoped_queries.content_teams(self.actor), team_id)
             if team_id else None,
+            approval_reference_url=data["approval_reference_url"],
+            learning_portal_url=data["learning_portal_url"],
             prod_sequence_url=data["prod_sequence_url"],
             estimated_slots_required=data.get("estimated_slots_required"),
             available_slots_note=data["available_slots_note"],

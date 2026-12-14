@@ -3,15 +3,15 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { AttentionRow, Dashboard, RolloutStatus, Term } from "../api/types";
+import type { AttentionRow, Dashboard, RolloutStatus, SlotAttentionRow, SlotFeasibilityStatus, Term } from "../api/types";
 import { Heatmap } from "../components/Heatmap";
 import { AreaChart } from "../components/tremor/AreaChart";
 import { BarChart } from "../components/tremor/BarChart";
 import { BarList } from "../components/tremor/BarList";
 import { DonutChart } from "../components/tremor/DonutChart";
 import { ProgressCircle } from "../components/tremor/ProgressCircle";
-import { Card, EmptyState, ErrorBanner, PageHeader, Select, SlaPill, Spinner, Stat, STATUS_LABELS, StatusPill, Table, Td } from "../components/ui";
-import { formatDateTime } from "../lib/format";
+import { Badge, Card, EmptyState, ErrorBanner, PageHeader, Select, SlaPill, Spinner, Stat, STATUS_LABELS, StatusPill, Table, Td } from "../components/ui";
+import { formatDateTime, timeSince } from "../lib/format";
 import { FadeIn, staggerIn } from "../lib/motion";
 import type { AvailableChartColorsKeys } from "../lib/tremor/chartColors";
 import { useApi } from "../lib/useApi";
@@ -149,9 +149,53 @@ export default function DashboardPage() {
         </Card>
       </FadeIn>
 
+      <FadeIn delay={0.18} className="grid gap-6 lg:grid-cols-2">
+        <Card title="Slot feasibility (active rollouts)">
+          <BarList
+            data={(
+              [
+                { key: "overflow", name: "Exceeds available slots" },
+                { key: "fits_with_buffer", name: "Fits with buffer slots" },
+                { key: "fits", name: "Fits within base slots" },
+                { key: "unconfigured", name: "Calendar or LTP not set" },
+              ] as { key: SlotFeasibilityStatus; name: string }[]
+            ).map((row) => ({ ...row, value: data.slot_feasibility[row.key] ?? 0 }))}
+            valueFormatter={count}
+            sortOrder="none"
+            onValueChange={(item) => navigate(`/rollouts?slot_status=${item.key}`)}
+          />
+        </Card>
+        <Card title="Post-approval delivery pipeline">
+          <div className="divide-y divide-gray-100 text-sm">
+            {data.delivery_pipeline.map((stage) => (
+              <div key={stage.status} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                <div>
+                  <Link
+                    to={`/rollouts?status=${stage.status}`}
+                    className="font-medium text-gray-900 hover:text-blue-600 hover:underline"
+                  >
+                    {stage.label}
+                  </Link>
+                  <div className="text-xs text-gray-500">
+                    {stage.oldest_since ? `Oldest waiting ${timeSince(stage.oldest_since)}` : "Queue clear"}
+                  </div>
+                </div>
+                <Badge tone={stage.count > 0 ? "indigo" : "slate"}>{stage.count}</Badge>
+              </div>
+            ))}
+          </div>
+        </Card>
+      </FadeIn>
+
       <FadeIn delay={0.2}>
         <Card title={`University edits at risk (${data.needs_attention.length})`}>
           <AttentionTable rows={data.needs_attention} />
+        </Card>
+      </FadeIn>
+
+      <FadeIn delay={0.22}>
+        <Card title={`Slot fit bottlenecks (${data.slot_attention.length})`}>
+          <SlotAttentionTable rows={data.slot_attention} />
         </Card>
       </FadeIn>
 
@@ -247,6 +291,41 @@ function AttentionTable({ rows }: { rows: AttentionRow[] }) {
           </Td>
           <Td>{row.coordinator_name || "—"}</Td>
           <Td className="text-xs text-gray-500">{formatDateTime(row.sla_due_at)}</Td>
+        </motion.tr>
+      ))}
+    </Table>
+  );
+}
+
+function SlotAttentionTable({ rows }: { rows: SlotAttentionRow[] }) {
+  if (!rows.length) return <EmptyState>No active rollout is over slots or using buffer.</EmptyState>;
+  return (
+    <Table headers={["University · Course", "Slot fit", "LTP", "Req / Avail", "Coordinator"]}>
+      {rows.map((row, index) => (
+        <motion.tr key={row.rollout_id} {...staggerIn(index)} className="hover:bg-gray-50">
+          <Td>
+            <Link to={`/rollouts/${row.rollout_id}`} className="font-medium text-blue-600 hover:underline">
+              {row.university_code} · {row.course_code}
+            </Link>
+            <div className="text-xs text-gray-500">{row.term_code}</div>
+          </Td>
+          <Td>
+            <Badge tone={row.slot_status === "overflow" ? "rose" : "amber"}>
+              {row.slot_status === "overflow" ? "Overflow" : "Buffer"}
+            </Badge>
+          </Td>
+          <Td className="whitespace-nowrap text-xs text-gray-700">
+            {row.ltp_label}
+            {row.ltp_source === "university_override" && (
+              <span className="ml-1 rounded bg-blue-50 px-1 py-0.5 text-[10px] font-medium text-blue-700">
+                override
+              </span>
+            )}
+          </Td>
+          <Td className="whitespace-nowrap text-xs font-medium text-gray-800">
+            {row.required_slots} / {row.total_available_slots}
+          </Td>
+          <Td className="text-xs">{row.coordinator_name || "—"}</Td>
         </motion.tr>
       ))}
     </Table>

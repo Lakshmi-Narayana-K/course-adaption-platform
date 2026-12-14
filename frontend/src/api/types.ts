@@ -113,6 +113,17 @@ export interface UniversityTermCalendar {
   updated_at: string;
 }
 
+export interface SlotSummary {
+  status: SlotFeasibilityStatus;
+  status_display: string;
+  required_slots: number | null;
+  total_available_slots: number | null;
+  delta: number | null;
+  ltp_label: string;
+  ltp_source: "university_override" | "course_default";
+  weekly_ltp_classes: number;
+}
+
 export interface SlotFeasibility {
   status: SlotFeasibilityStatus;
   status_display: string;
@@ -301,11 +312,13 @@ export interface Rollout {
   raised_at: string;
   sent_to_university_at: string | null;
   approved_at: string | null;
+  approval_reference_url: string;
   /** Post-approval internal delivery phase (null for universities). */
   handed_to_content_at: string | null;
   content_team: { id: string; name: string } | null;
   content_stage: ContentStage | "" | null;
   content_stage_display: string | null;
+  learning_portal_url: string | null;
   prod_sequence_url: string | null;
   prod_sequence_submitted_at: string | null;
   lecture_classes_per_week: number | null;
@@ -313,6 +326,7 @@ export interface Rollout {
   practice_classes_per_week: number | null;
   estimated_slots_required: number | null;
   available_slots_note: string | null;
+  slot_summary: SlotSummary | null;
   handed_to_program_ops_at: string | null;
   teachos_loaded_at: string | null;
   teachos_reference: string | null;
@@ -373,6 +387,9 @@ export interface AuditLog {
   entity_type: string;
   rollout: string | null;
   course: string | null;
+  university_code: string | null;
+  course_code: string | null;
+  term_code: string | null;
   actor: UserBrief;
   on_behalf_of: string;
   event_type: string;
@@ -382,6 +399,29 @@ export interface AuditLog {
   after_data: Record<string, unknown>;
   duration_in_previous_status_sec: number | null;
   created_at: string;
+}
+
+export interface SlotAttentionRow {
+  rollout_id: string;
+  university_code: string;
+  course_code: string;
+  term_code: string;
+  status: RolloutStatus;
+  slot_status: SlotFeasibilityStatus;
+  slot_status_display: string;
+  required_slots: number | null;
+  total_available_slots: number | null;
+  delta: number | null;
+  ltp_label: string;
+  ltp_source: "university_override" | "course_default";
+  coordinator_name: string;
+}
+
+export interface DeliveryPipelineStage {
+  status: RolloutStatus;
+  label: string;
+  count: number;
+  oldest_since: string | null;
 }
 
 export interface AttentionRow {
@@ -418,6 +458,9 @@ export interface Dashboard {
   edit_sla: Record<"on_track" | "at_risk" | "breached", number>;
   edit_sla_compliance: { completed: number; met: number; breached: number; compliance_pct: number | null };
   needs_attention: AttentionRow[];
+  slot_feasibility: Record<SlotFeasibilityStatus, number>;
+  slot_attention: SlotAttentionRow[];
+  delivery_pipeline: DeliveryPipelineStage[];
   by_university: { university_code: string; total: number; by_status: Partial<Record<RolloutStatus, number>> }[];
   weekly_trend: { week_start: string; requested: number; returned: number; breached: number; compliance_pct: number | null }[];
   heatmap: Heatmap;

@@ -274,6 +274,7 @@ class Command(BaseCommand):
         code = f"{rollout.course.code}-{rollout.university.code}".lower()
         return self._act(
             rollout, actor, "submit_prod_sequence", note,
+            learning_portal_url=f"https://learning.ccbp.in/course/{code}",
             prod_sequence_url=f"https://docs.google.com/spreadsheets/d/prod-seq-{code}",
             estimated_slots_required=slots,
         )
