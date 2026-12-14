@@ -1,4 +1,5 @@
 import os
+import urllib.parse
 from pathlib import Path
 
 
@@ -26,10 +27,12 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "rest_framework",
     "rest_framework.authtoken",
+    "corsheaders",
     "adaptation",
 ]
 
 MIDDLEWARE = [
+    "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -58,7 +61,19 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-if os.environ.get("DB_ENGINE") == "postgres":
+if os.environ.get("DATABASE_URL"):
+    _db_url = urllib.parse.urlparse(os.environ["DATABASE_URL"])
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": _db_url.path.lstrip("/"),
+            "USER": _db_url.username or "",
+            "PASSWORD": _db_url.password or "",
+            "HOST": _db_url.hostname or "",
+            "PORT": _db_url.port or "",
+        }
+    }
+elif os.environ.get("DB_ENGINE") == "postgres":
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
@@ -118,3 +133,11 @@ SLA_AT_RISK_HOURS = float(os.environ.get("SLA_AT_RISK_HOURS", "8"))
 # Fernet key for stored secrets such as beta test credentials. Falls back to a key derived from
 # SECRET_KEY for local development; set it explicitly in every deployed environment.
 FIELD_ENCRYPTION_KEY = os.environ.get("FIELD_ENCRYPTION_KEY", "")
+
+# ---------------- CORS (portal on Vercel calls API on a separate deployment) ----------------
+_cors = [o.strip() for o in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()]
+if _cors:
+    CORS_ALLOWED_ORIGINS = _cors
+else:
+    CORS_ALLOWED_ORIGIN_REGEXES = [r"^https://.*\.vercel\.app$"]
+CORS_ALLOW_HEADERS = ["authorization", "content-type", "accept"]
