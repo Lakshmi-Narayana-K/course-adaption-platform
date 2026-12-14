@@ -145,7 +145,9 @@ UNIVERSITY_VISIBLE_TO_STATUSES = (
 
 def audit_logs(actor: Actor) -> QuerySet:
     """Universities only see external-boundary status transitions and external events."""
-    queryset = AuditLog.objects.select_related("actor")
+    queryset = AuditLog.objects.select_related(
+        "actor", "rollout__university", "rollout__course", "rollout__term", "course",
+    )
     if actor.is_university_scoped:
         return queryset.filter(
             rollout__in=_released_rollouts(actor),
@@ -154,9 +156,14 @@ def audit_logs(actor: Actor) -> QuerySet:
             Q(event_type__in=CONTENT_PHASE_EVENTS)
             | Q(event_type__in=HEAD_SEND_BACK_EVENTS)
             | Q(event_type__in=REVISION_PROGRESS_EVENTS)
+            | Q(event_type="slot_planning_updated")
             | Q(event_type="comment_posted", after_data__visibility=Visibility.INTERNAL)
             | Q(event_type="version_uploaded")
             | Q(event_type="base_version_applied")
+        )
+    if actor.role == Role.CONTENT_TEAM:
+        return queryset.filter(
+            Q(rollout__in=rollouts(actor)) | Q(rollout__isnull=True, course__in=courses(actor))
         )
     return queryset
 

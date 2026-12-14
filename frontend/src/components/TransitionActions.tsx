@@ -11,6 +11,8 @@ export interface TransitionPayload {
   action: string;
   reason: string;
   content_team_id?: string;
+  approval_reference_url?: string;
+  learning_portal_url?: string;
   prod_sequence_url?: string;
   estimated_slots_required?: number;
   available_slots_note?: string;
@@ -49,6 +51,7 @@ export function TransitionActions({
   onSubmit,
   warnings = {},
   defaultReasons = {},
+  initialLearningPortalUrl = "",
   initialProdSequenceUrl = "",
   initialEstimatedSlots = null,
   initialAvailableSlotsNote = "",
@@ -59,6 +62,7 @@ export function TransitionActions({
   warnings?: Record<string, string>;
   /** Pre-filled, editable reason of the matching action. */
   defaultReasons?: Record<string, string>;
+  initialLearningPortalUrl?: string;
   initialProdSequenceUrl?: string;
   initialEstimatedSlots?: number | null;
   initialAvailableSlotsNote?: string;
@@ -68,6 +72,8 @@ export function TransitionActions({
   const [reason, setReason] = useState("");
   const [teamId, setTeamId] = useState("");
   const [edits, setEdits] = useState<string[]>([""]);
+  const [approvalRefUrl, setApprovalRefUrl] = useState("");
+  const [learningPortalUrl, setLearningPortalUrl] = useState("");
   const [prodSequenceUrl, setProdSequenceUrl] = useState("");
   const [estimatedSlots, setEstimatedSlots] = useState("");
   const [availableSlotsNote, setAvailableSlotsNote] = useState("");
@@ -91,6 +97,8 @@ export function TransitionActions({
     setPending(next);
     setReason(defaultReasons[next.action] ?? "");
     setTeamId("");
+    setApprovalRefUrl("");
+    setLearningPortalUrl(initialLearningPortalUrl);
     setProdSequenceUrl(initialProdSequenceUrl);
     setEstimatedSlots(initialEstimatedSlots ? String(initialEstimatedSlots) : "");
     setAvailableSlotsNote(initialAvailableSlotsNote);
@@ -108,9 +116,12 @@ export function TransitionActions({
       await onSubmit({
         action: pending.action,
         reason,
+        ...(action === "approve" &&
+          approvalRefUrl.trim() && { approval_reference_url: approvalRefUrl.trim() }),
         ...(action === "hand_over_to_content" && { content_team_id: teamId }),
         ...(action === "submit_prod_sequence" && {
           prod_sequence_url: prodSequenceUrl.trim(),
+          ...(learningPortalUrl.trim() && { learning_portal_url: learningPortalUrl.trim() }),
           ...(parsedSlots && Number.isFinite(parsedSlots) && parsedSlots > 0 ? { estimated_slots_required: parsedSlots } : {}),
         }),
         ...(action === "hand_over_to_program_ops" &&
@@ -162,6 +173,17 @@ export function TransitionActions({
           {action && warnings[action] && (
             <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">{warnings[action]}</p>
           )}
+          {action === "approve" && (
+            <Field label="Approval / BoS reference link (optional)" hint="Link to signed BoS minutes, email approval, or Drive folder.">
+              <Input
+                aria-label="Approval reference link"
+                type="url"
+                placeholder="https://drive.google.com/…"
+                value={approvalRefUrl}
+                onChange={(event) => setApprovalRefUrl(event.target.value)}
+              />
+            </Field>
+          )}
           {action === "hand_over_to_content" && (
             <Field
               label="Content team (required)"
@@ -178,6 +200,15 @@ export function TransitionActions({
           )}
           {action === "submit_prod_sequence" && (
             <>
+              <Field label="learning.ccbp course link (optional)" hint="Link to the course loaded on learning.ccbp.">
+                <Input
+                  aria-label="learning.ccbp link"
+                  type="url"
+                  placeholder="https://learning.ccbp.in/course/…"
+                  value={learningPortalUrl}
+                  onChange={(event) => setLearningPortalUrl(event.target.value)}
+                />
+              </Field>
               <Field label="Prod Sequence Google Sheet link (required)">
                 <Input
                   aria-label="Prod Sequence link"

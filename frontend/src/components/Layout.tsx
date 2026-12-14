@@ -1,4 +1,4 @@
-import { BookOpen, CalendarDays, Gauge, Inbox, Layers, LogOut, PackageCheck, Rocket, Users } from "lucide-react";
+import { Activity, BookOpen, CalendarDays, Gauge, Inbox, Layers, LogOut, PackageCheck, Rocket, Users } from "lucide-react";
 import { motion } from "motion/react";
 import type { ComponentType } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
@@ -38,6 +38,7 @@ const NAV: NavSection[] = [
     title: "Overview",
     items: [
       { to: "/dashboard", label: "Dashboard", icon: Gauge, permission: "view_dashboard", hint: sameForAll("Where everything stands") },
+      { to: "/transactions", label: "Transactions", icon: Activity, permission: "view_internal", hint: sameForAll("All portal activity in one place") },
       { to: "/approvals", label: "Approvals", icon: Inbox, permission: "approve_outgoing", hint: sameForAll("What coordinators asked me") },
       { to: "/content", label: "Content queue", icon: PackageCheck, permission: "prepare_content", hint: sameForAll("Build, load, submit Prod Sequence") },
       { to: "/program-ops", label: "Program Ops", icon: Rocket, permission: "load_teachos", hint: sameForAll("Load Prod Sequence in TeachOS") },

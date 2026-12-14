@@ -1,0 +1,92 @@
+/** Human-readable labels for AuditLog event types shared between ActivityPanel and TransactionsPage. */
+export const EVENT_TEXT: Record<string, string> = {
+  rollout_prepared: "started preparing the course document for this university",
+  raised_for_approval: "asked the CSI Head to approve this before it goes out",
+  sent_to_university: "sent the course to the university for review",
+  version_uploaded: "uploaded a new version",
+  base_version_uploaded: "uploaded a base version",
+  base_version_submitted: "uploaded a base version and asked the CSI Head to approve it",
+  base_version_approved: "approved the base version",
+  base_version_changes_requested: "requested changes on the base version",
+  course_edit_proposed: "asked the CSI Head to approve an edit to the course details",
+  course_updated: "updated the course details",
+  course_edit_approved: "approved the course-details edit",
+  course_edit_changes_requested: "requested changes to the course-details edit",
+  base_version_applied: "applied the new base version",
+  rollout_updated: "updated the rollout",
+  slot_planning_updated: "updated slot planning & LTP",
+  "status_changed:approve_and_send": "approved and sent it to the university",
+  "status_changed:request_changes": "requested changes",
+  "status_changed:submit_to_csi_head": "asked the CSI Head to approve the document",
+  "status_changed:send_to_university": "sent the document to the university",
+  "status_changed:approve": "approved the course",
+  "status_changed:request_edits": "requested edits",
+  "status_changed:hand_over_to_content": "handed it over to the content team",
+  content_stage_updated: "updated the content stage",
+  edits_added: "added more edits",
+  "status_changed:submit_prod_sequence": "submitted the Prod Sequence for CSI slot review",
+  "status_changed:request_content_fixes": "sent it back to the content team for adjustments",
+  "status_changed:hand_over_to_program_ops": "handed the Prod Sequence over to Program Ops",
+  "status_changed:return_to_csi": "returned it to CSI sequence review",
+  "status_changed:mark_loaded_in_teachos": "loaded the Prod Sequence in TeachOS and marked Live",
+  comment_posted: "posted a comment",
+  interaction_logged: "logged an offline interaction",
+};
+
+export type EventCategory = "" | "approvals" | "content" | "slots" | "program_ops" | "documents";
+
+export const EVENT_CATEGORIES: { value: EventCategory; label: string; types: string[] }[] = [
+  { value: "", label: "All transactions", types: [] },
+  {
+    value: "approvals",
+    label: "Approvals & edits",
+    types: [
+      "raised_for_approval",
+      "sent_to_university",
+      "status_changed:approve_and_send",
+      "status_changed:request_changes",
+      "status_changed:submit_to_csi_head",
+      "status_changed:send_to_university",
+      "status_changed:approve",
+      "status_changed:request_edits",
+      "edits_added",
+    ],
+  },
+  {
+    value: "content",
+    label: "Content & Prod Sequence",
+    types: [
+      "status_changed:hand_over_to_content",
+      "content_stage_updated",
+      "status_changed:submit_prod_sequence",
+      "status_changed:request_content_fixes",
+    ],
+  },
+  {
+    value: "slots",
+    label: "Slots & LTP",
+    types: ["slot_planning_updated"],
+  },
+  {
+    value: "program_ops",
+    label: "Program Ops & Live",
+    types: [
+      "status_changed:hand_over_to_program_ops",
+      "status_changed:return_to_csi",
+      "status_changed:mark_loaded_in_teachos",
+    ],
+  },
+  {
+    value: "documents",
+    label: "Course documents",
+    types: [
+      "version_uploaded",
+      "base_version_uploaded",
+      "base_version_submitted",
+      "base_version_approved",
+      "base_version_changes_requested",
+      "base_version_applied",
+      "course_updated",
+    ],
+  },
+];

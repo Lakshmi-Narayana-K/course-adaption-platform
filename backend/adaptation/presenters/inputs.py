@@ -80,6 +80,10 @@ class TransitionInput(serializers.Serializer):
     reason = serializers.CharField(required=False, allow_blank=True, default="")
     on_behalf_of = serializers.CharField(required=False, allow_blank=True, default="")
     content_team_id = serializers.UUIDField(required=False, allow_null=True)
+    approval_reference_url = serializers.URLField(required=False, allow_blank=True, default="",
+                                                  max_length=1000)
+    learning_portal_url = serializers.URLField(required=False, allow_blank=True, default="",
+                                               max_length=1000)
     prod_sequence_url = serializers.URLField(required=False, allow_blank=True, default="",
                                              max_length=1000)
     estimated_slots_required = serializers.IntegerField(required=False, allow_null=True,
@@ -104,6 +108,8 @@ class BulkTransitionInput(serializers.Serializer):
 class RolloutUpdateInput(serializers.Serializer):
     coordinator_id = serializers.IntegerField(required=False, allow_null=True)
     is_tentative = serializers.BooleanField(required=False)
+    approval_reference_url = serializers.URLField(required=False, allow_blank=True, max_length=1000)
+    learning_portal_url = serializers.URLField(required=False, allow_blank=True, max_length=1000)
     prod_sequence_url = serializers.URLField(required=False, allow_blank=True, max_length=1000)
     estimated_slots_required = serializers.IntegerField(required=False, allow_null=True,
                                                         min_value=1, max_value=500)
