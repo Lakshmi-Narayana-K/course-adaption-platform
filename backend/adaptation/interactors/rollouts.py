@@ -356,9 +356,18 @@ def bulk_transition(actor: Actor, rollouts: list[CourseRollout], *, action: str,
 
 CSI_UPDATABLE_ROLLOUT_FIELDS = (
     "coordinator", "is_tentative", "prod_sequence_url", "estimated_slots_required",
+    "lecture_classes_per_week", "tutorial_classes_per_week", "practice_classes_per_week",
     "available_slots_note", "teachos_reference",
 )
 CONTENT_UPDATABLE_ROLLOUT_FIELDS = ("prod_sequence_url", "estimated_slots_required")
+CSI_SLOT_PLANNING_FIELDS = (
+    "estimated_slots_required",
+    "lecture_classes_per_week",
+    "tutorial_classes_per_week",
+    "practice_classes_per_week",
+    "available_slots_note",
+)
+CONTENT_SLOT_PLANNING_FIELDS = ("estimated_slots_required",)
 
 
 @transaction.atomic
@@ -383,6 +392,36 @@ def update_rollout(actor: Actor, rollout: CourseRollout, data: dict) -> CourseRo
         entity_type=AuditEntityType.ROLLOUT,
         actor_user=actor.user,
         event_type="rollout_updated",
+        rollout=rollout,
+        before=before,
+        after=snapshot(rollout, fields),
+    )
+    return rollout
+
+
+@transaction.atomic
+def update_slot_planning(actor: Actor, rollout: CourseRollout, data: dict) -> CourseRollout:
+    """Update slot estimates and per-rollout extra buffer classes for slot feasibility checks."""
+    if actor.can(Permission.MANAGE_ROLLOUTS):
+        allowed = CSI_SLOT_PLANNING_FIELDS
+    elif (actor.can(Permission.PREPARE_CONTENT)
+          and rollout.status == RolloutStatus.WITH_CONTENT_TEAM):
+        allowed = CONTENT_SLOT_PLANNING_FIELDS
+    else:
+        policy.require(actor, Permission.MANAGE_ROLLOUTS)
+        allowed = CSI_SLOT_PLANNING_FIELDS
+    changes = {key: value for key, value in data.items() if key in allowed}
+    if not changes:
+        return rollout
+    fields = list(changes.keys())
+    before = snapshot(rollout, fields)
+    for field, value in changes.items():
+        setattr(rollout, field, value)
+    rollout.save(update_fields=[*fields, "updated_at"])
+    record_audit(
+        entity_type=AuditEntityType.ROLLOUT,
+        actor_user=actor.user,
+        event_type="slot_planning_updated",
         rollout=rollout,
         before=before,
         after=snapshot(rollout, fields),

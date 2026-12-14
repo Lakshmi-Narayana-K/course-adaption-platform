@@ -105,6 +105,42 @@ class Term(TimeStampedModel):
         return self.code
 
 
+class UniversityTermCalendar(TimeStampedModel):
+    """Per-university semester teaching calendar used for automated LTP slot feasibility."""
+
+    university = models.ForeignKey(
+        University, on_delete=models.CASCADE, related_name="term_calendars"
+    )
+    term = models.ForeignKey(
+        Term, on_delete=models.CASCADE, related_name="university_calendars"
+    )
+    start_date = models.DateField()
+    end_date = models.DateField()
+    teaching_days_per_week = models.PositiveSmallIntegerField(default=5)
+    exam_prep_days = models.PositiveSmallIntegerField(default=0)
+    excluded_days = models.PositiveSmallIntegerField(default=0)
+    buffer_slots = models.PositiveSmallIntegerField(default=0)
+    notes = models.TextField(blank=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="updated_term_calendars",
+    )
+
+    class Meta:
+        ordering = ["-term__start_date", "university__code"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["university", "term"], name="uniq_calendar_per_university_term"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.university.code} · {self.term.code}"
+
+
 class WorkingDayHoliday(models.Model):
     date = models.DateField(unique=True)
     name = models.CharField(max_length=255)
@@ -141,6 +177,11 @@ class Course(TimeStampedModel):
     code = models.CharField(max_length=40)
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)
+    # Default weekly LTP (Lecture / Tutorial / Practice) & credits; overridable per rollout.
+    credits = models.PositiveSmallIntegerField(null=True, blank=True)
+    lecture_classes_per_week = models.PositiveSmallIntegerField(default=0)
+    tutorial_classes_per_week = models.PositiveSmallIntegerField(default=0)
+    practice_classes_per_week = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
         ordering = ["code"]
@@ -150,6 +191,14 @@ class Course(TimeStampedModel):
 
     def __str__(self) -> str:
         return f"{self.code} - {self.title}"
+
+    @property
+    def weekly_ltp_classes(self) -> int:
+        return (
+            self.lecture_classes_per_week
+            + self.tutorial_classes_per_week
+            + self.practice_classes_per_week
+        )
 
 
 class CourseVersion(TimeStampedModel):
@@ -317,7 +366,11 @@ class CourseRollout(TimeStampedModel):
     initiated_by_side = models.CharField(
         max_length=20, choices=InitiatedBySide.choices, default=InitiatedBySide.CSI,
     )
-    # Content Team delivers the Prod Sequence (sheet link for v1) and a rough slot estimate.
+    # Optional university-specific LTP override; falls back to Course default when null.
+    lecture_classes_per_week = models.PositiveSmallIntegerField(null=True, blank=True)
+    tutorial_classes_per_week = models.PositiveSmallIntegerField(null=True, blank=True)
+    practice_classes_per_week = models.PositiveSmallIntegerField(null=True, blank=True)
+    # Content Team delivers the Prod Sequence (sheet link) and rough slot estimate.
     prod_sequence_url = models.URLField(max_length=1000, blank=True)
     prod_sequence_submitted_at = models.DateTimeField(null=True, blank=True)
     estimated_slots_required = models.PositiveIntegerField(null=True, blank=True)

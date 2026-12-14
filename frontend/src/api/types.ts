@@ -40,6 +40,7 @@ export type ContentStage = "course_creation" | "portal_loading" | "prod_sequence
 export type ReviewStatus = "awaiting_csi_head" | "approved" | "changes_requested" | "superseded";
 export type WaitingOn = "csi_head" | "csi_team" | "university" | "content_team" | "program_ops" | "nobody";
 export type SlaStatus = "on_track" | "at_risk" | "breached" | "met";
+export type SlotFeasibilityStatus = "fits" | "fits_with_buffer" | "overflow" | "unconfigured";
 
 export interface Choice {
   value: string;
@@ -94,6 +95,53 @@ export interface Term {
   end_date: string;
 }
 
+export interface UniversityTermCalendar {
+  id: string;
+  university: { id: string; code: string; name: string };
+  term: { id: string; code: string; name: string };
+  start_date: string;
+  end_date: string;
+  teaching_days_per_week: number;
+  exam_prep_days: number;
+  excluded_days: number;
+  buffer_slots: number;
+  notes: string;
+  updated_by: UserBrief | null;
+  raw_working_days: number;
+  net_teaching_days: number;
+  teaching_weeks: number;
+  updated_at: string;
+}
+
+export interface SlotFeasibility {
+  status: SlotFeasibilityStatus;
+  status_display: string;
+  missing: string[];
+  raw_working_days: number | null;
+  net_teaching_days: number | null;
+  teaching_days_per_week: number | null;
+  teaching_weeks: number | null;
+  ltp: {
+    credits: number | null;
+    lecture: number;
+    tutorial: number;
+    practice: number;
+    weekly_total: number;
+    source: "university_override" | "course_default";
+    course_default: {
+      lecture: number;
+      tutorial: number;
+      practice: number;
+    };
+  };
+  base_available_slots: number | null;
+  buffer_slots: number;
+  total_available_slots: number | null;
+  required_slots: number | null;
+  delta: number | null;
+  calendar_id: string | null;
+}
+
 export interface University {
   id: string;
   program: string;
@@ -131,6 +179,11 @@ export interface Course {
   code: string;
   title: string;
   description: string;
+  credits: number | null;
+  lecture_classes_per_week: number;
+  tutorial_classes_per_week: number;
+  practice_classes_per_week: number;
+  weekly_ltp_classes: number;
   /** The latest base version the CSI Head approved: what new rollouts start from. */
   latest_base_version: VersionBrief | null;
   /** A coordinator's base version waiting for the CSI Head, or the latest one sent back (CSI only). */
@@ -139,7 +192,18 @@ export interface Course {
   pending_edit: CourseEditProposal | null;
 }
 
-export type CourseEditFields = Partial<Pick<Course, "code" | "title" | "description">>;
+export type CourseEditFields = Partial<
+  Pick<
+    Course,
+    | "code"
+    | "title"
+    | "description"
+    | "credits"
+    | "lecture_classes_per_week"
+    | "tutorial_classes_per_week"
+    | "practice_classes_per_week"
+  >
+>;
 
 export interface CourseEditProposal {
   id: string;
@@ -244,6 +308,9 @@ export interface Rollout {
   content_stage_display: string | null;
   prod_sequence_url: string | null;
   prod_sequence_submitted_at: string | null;
+  lecture_classes_per_week: number | null;
+  tutorial_classes_per_week: number | null;
+  practice_classes_per_week: number | null;
   estimated_slots_required: number | null;
   available_slots_note: string | null;
   handed_to_program_ops_at: string | null;
@@ -272,6 +339,8 @@ export interface RolloutDetail extends Rollout {
   requests: RequestRound[];
   /** The note explaining the current content stage (internal only). */
   content_stage_note: { note: string; by: UserBrief; at: string } | null;
+  /** Automated LTP + university term calendar slot feasibility (internal only). */
+  slot_feasibility: SlotFeasibility | null;
 }
 
 export interface EditSla {

@@ -14,6 +14,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { ProgramOpsQueuePage } from "./pages/ProgramOpsQueuePage";
 import { RolloutDetailPage } from "./pages/RolloutDetailPage";
 import { RolloutsPage } from "./pages/RolloutsPage";
+import { TermCalendarsPage } from "./pages/TermCalendarsPage";
 
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
 
@@ -59,6 +60,7 @@ export function App() {
             <Route path="/courses" element={<CoursesPage />} />
             <Route path="/courses/:courseId" element={<CourseDetailPage />} />
             {canViewInternal && <Route path="/contacts" element={<ContactsPage />} />}
+            {canViewInternal && <Route path="/calendars" element={<TermCalendarsPage />} />}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         ) : (

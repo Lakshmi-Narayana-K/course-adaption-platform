@@ -19,6 +19,7 @@ from adaptation.presenters.inputs import (
     RaiseForApprovalInput,
     RequestedEditInput,
     RolloutUpdateInput,
+    SlotPlanningInput,
     TransitionInput,
     VersionInput,
 )
@@ -169,3 +170,16 @@ class RolloutVersionListView(ActorAPIView):
         )
         return Response(CourseVersionSerializer(version, context=self.context()).data,
                         status=status.HTTP_201_CREATED)
+
+
+class RolloutSlotPlanningView(ActorAPIView):
+    """Update slot estimates and negotiated extra buffer slots on a rollout."""
+
+    def patch(self, request, pk):
+        rollout = get_scoped_or_404(scoped_queries.rollouts(self.actor), pk)
+        payload = SlotPlanningInput(data=request.data, partial=True)
+        payload.is_valid(raise_exception=True)
+        rollout = rollout_interactors.update_slot_planning(
+            self.actor, rollout, dict(payload.validated_data)
+        )
+        return Response(RolloutDetailSerializer(rollout, context=self.context()).data)

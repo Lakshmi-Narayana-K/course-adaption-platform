@@ -13,8 +13,9 @@ from adaptation.constants.enums import (
     RolloutStatus,
 )
 from adaptation.domain.access_policy import can_view_internal
+from adaptation.domain.slots import compute_calendar_capacity, compute_slot_feasibility
 from adaptation.domain.state_machine import rollout_state_machine
-from adaptation.interactors.common import edit_sla_snapshot
+from adaptation.interactors.common import edit_sla_snapshot, holidays
 from adaptation.interactors.courses import approved_base_versions
 from adaptation.models import (
     AuditLog,
@@ -28,6 +29,7 @@ from adaptation.models import (
     Term,
     University,
     UniversityContact,
+    UniversityTermCalendar,
 )
 
 # A Head approval reaches the university simply as "CSI sent it for your review".
@@ -119,6 +121,59 @@ class TermSerializer(serializers.ModelSerializer):
         fields = ["id", "program", "code", "name", "start_date", "end_date", "is_active"]
 
 
+class UniversityTermCalendarSerializer(serializers.ModelSerializer):
+    university = serializers.SerializerMethodField()
+    term = serializers.SerializerMethodField()
+    updated_by = serializers.SerializerMethodField()
+    raw_working_days = serializers.SerializerMethodField()
+    net_teaching_days = serializers.SerializerMethodField()
+    teaching_weeks = serializers.SerializerMethodField()
+
+    class Meta:
+        model = UniversityTermCalendar
+        fields = [
+            "id", "university", "term", "start_date", "end_date", "teaching_days_per_week",
+            "exam_prep_days", "excluded_days", "buffer_slots", "notes", "updated_by",
+            "raw_working_days", "net_teaching_days", "teaching_weeks", "updated_at",
+        ]
+
+    def _capacity(self, obj):
+        cache = self.context.setdefault("_capacity_cache", {})
+        if obj.pk not in cache:
+            holiday_dates = self.context.get("holidays")
+            if holiday_dates is None:
+                holiday_dates = holidays()
+                self.context["holidays"] = holiday_dates
+            cache[obj.pk] = compute_calendar_capacity(
+                start_date=obj.start_date,
+                end_date=obj.end_date,
+                teaching_days_per_week=obj.teaching_days_per_week,
+                exam_prep_days=obj.exam_prep_days,
+                excluded_days=obj.excluded_days,
+                holidays=holiday_dates,
+            )
+        return cache[obj.pk]
+
+    def get_university(self, obj):
+        return {"id": obj.university_id, "code": obj.university.code,
+                "name": obj.university.name}
+
+    def get_term(self, obj):
+        return {"id": obj.term_id, "code": obj.term.code, "name": obj.term.name}
+
+    def get_updated_by(self, obj):
+        return user_brief(obj.updated_by)
+
+    def get_raw_working_days(self, obj) -> int:
+        return self._capacity(obj).raw_working_days
+
+    def get_net_teaching_days(self, obj) -> int:
+        return self._capacity(obj).net_teaching_days
+
+    def get_teaching_weeks(self, obj) -> float:
+        return self._capacity(obj).teaching_weeks
+
+
 class UniversitySerializer(serializers.ModelSerializer):
     default_coordinator = serializers.SerializerMethodField()
 
@@ -169,11 +224,16 @@ class CourseSerializer(serializers.ModelSerializer):
     latest_base_version = serializers.SerializerMethodField()
     pending_base_version = serializers.SerializerMethodField()
     pending_edit = serializers.SerializerMethodField()
+    weekly_ltp_classes = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = Course
-        fields = ["id", "program", "code", "title", "description", "latest_base_version",
-                  "pending_base_version", "pending_edit", "created_at", "updated_at"]
+        fields = [
+            "id", "program", "code", "title", "description", "credits",
+            "lecture_classes_per_week", "tutorial_classes_per_week", "practice_classes_per_week",
+            "weekly_ltp_classes", "latest_base_version", "pending_base_version", "pending_edit",
+            "created_at", "updated_at",
+        ]
 
     def get_latest_base_version(self, obj):
         return version_brief(approved_base_versions(obj).first())
@@ -245,8 +305,9 @@ class ContentTeamSerializer(serializers.ModelSerializer):
 CONTENT_FIELDS_HIDDEN_FROM_UNIVERSITY = (
     "handed_to_content_at", "content_team", "content_stage", "content_stage_display",
     "content_stage_note", "prod_sequence_url", "prod_sequence_submitted_at",
-    "estimated_slots_required", "available_slots_note", "handed_to_program_ops_at",
-    "teachos_loaded_at", "teachos_reference",
+    "estimated_slots_required", "lecture_classes_per_week", "tutorial_classes_per_week",
+    "practice_classes_per_week", "available_slots_note", "slot_feasibility",
+    "handed_to_program_ops_at", "teachos_loaded_at", "teachos_reference",
 )
 
 # Events that set the content stage; the latest one's note explains the current stage.
@@ -280,9 +341,10 @@ class RolloutListSerializer(serializers.ModelSerializer):
             "initiated_by_side", "initiated_by_side_display", "raised_at",
             "sent_to_university_at", "approved_at", "handed_to_content_at", "content_team",
             "content_stage", "content_stage_display", "prod_sequence_url",
-            "prod_sequence_submitted_at", "estimated_slots_required", "available_slots_note",
-            "handed_to_program_ops_at", "teachos_loaded_at", "teachos_reference", "live_at",
-            "updated_at",
+            "prod_sequence_submitted_at", "estimated_slots_required",
+            "lecture_classes_per_week", "tutorial_classes_per_week", "practice_classes_per_week",
+            "available_slots_note", "handed_to_program_ops_at", "teachos_loaded_at",
+            "teachos_reference", "live_at", "updated_at",
         ]
 
     def get_content_team(self, obj):
@@ -355,13 +417,52 @@ class RolloutDetailSerializer(RolloutListSerializer):
     versions = serializers.SerializerMethodField()
     requests = serializers.SerializerMethodField()
     content_stage_note = serializers.SerializerMethodField()
+    slot_feasibility = serializers.SerializerMethodField()
 
     class Meta(RolloutListSerializer.Meta):
         fields = RolloutListSerializer.Meta.fields + [
             "approved_by", "approval_note", "approval_on_behalf_of", "raised_by",
             "released_version", "available_actions", "versions", "requests",
-            "content_stage_note",
+            "content_stage_note", "slot_feasibility",
         ]
+
+    def get_slot_feasibility(self, obj) -> dict | None:
+        if _is_university(self.context):
+            return None
+        calendar = UniversityTermCalendar.objects.filter(
+            university_id=obj.university_id, term_id=obj.term_id
+        ).first()
+        result = compute_slot_feasibility(
+            calendar=calendar, course=obj.course, rollout=obj, holidays=holidays()
+        )
+        return {
+            "status": result.status,
+            "status_display": result.status_display,
+            "missing": list(result.missing),
+            "raw_working_days": result.raw_working_days,
+            "net_teaching_days": result.net_teaching_days,
+            "teaching_days_per_week": result.teaching_days_per_week,
+            "teaching_weeks": result.teaching_weeks,
+            "ltp": {
+                "lecture": result.effective_ltp.lecture,
+                "tutorial": result.effective_ltp.tutorial,
+                "practice": result.effective_ltp.practice,
+                "weekly_total": result.effective_ltp.weekly_total,
+                "source": result.effective_ltp.source,
+                "credits": obj.course.credits,
+                "course_default": {
+                    "lecture": obj.course.lecture_classes_per_week,
+                    "tutorial": obj.course.tutorial_classes_per_week,
+                    "practice": obj.course.practice_classes_per_week,
+                },
+            },
+            "base_available_slots": result.base_available_slots,
+            "buffer_slots": result.buffer_slots,
+            "total_available_slots": result.total_available_slots,
+            "required_slots": result.required_slots,
+            "delta": result.delta,
+            "calendar_id": str(calendar.pk) if calendar else None,
+        }
 
     def get_content_stage_note(self, obj) -> dict | None:
         if obj.status != RolloutStatus.WITH_CONTENT_TEAM:
