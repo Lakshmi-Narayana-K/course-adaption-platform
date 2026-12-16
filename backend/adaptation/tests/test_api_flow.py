@@ -168,7 +168,9 @@ def test_meta_exposes_enums_permissions_and_workflows(world):
         "awaiting_university_review", "university_edits_requested", "approved_by_university",
         "with_content_team", "csi_sequence_review", "with_program_ops", "live",
     ]
-    assert data["role_permissions"]["platform_admin"] == ["view_dashboard", "view_internal"]
+    assert set(data["role_permissions"]["platform_admin"]) == {
+        "view_dashboard", "view_internal", "manage_platform",
+    }
     assert data["role_permissions"]["program_ops"] == [
         "comment", "load_teachos", "view_internal"]
     assert {t["action"] for t in data["workflows"]["rollout"]} == {

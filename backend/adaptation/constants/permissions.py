@@ -23,6 +23,7 @@ class Permission(models.TextChoices):
     RECORD_DEVIATIONS = "record_deviations", "Record BOS deviations from the NIAT base"
     VIEW_DELIVERY = "view_delivery", "Track live course delivery for assigned universities"
     LOG_DELIVERY_FEEDBACK = "log_delivery_feedback", "Report delivery issues and Zoho tickets"
+    MANAGE_PLATFORM = "manage_platform", "Archive test data and manage portal users"
 
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
@@ -42,7 +43,9 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         Permission.MANAGE_UNIVERSITY_REQUIREMENTS,
     }),
     Role.UNIVERSITY_MEMBER: frozenset({Permission.COMMENT}),
-    Role.PLATFORM_ADMIN: frozenset({Permission.VIEW_DASHBOARD, Permission.VIEW_INTERNAL}),
+    Role.PLATFORM_ADMIN: frozenset({
+        Permission.VIEW_DASHBOARD, Permission.VIEW_INTERNAL, Permission.MANAGE_PLATFORM,
+    }),
     Role.CONTENT_TEAM: frozenset({
         Permission.PREPARE_CONTENT, Permission.COMMENT, Permission.VIEW_INTERNAL,
     }),

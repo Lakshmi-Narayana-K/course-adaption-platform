@@ -48,6 +48,9 @@ class World:
         self.member_a = self._user("member_a", Role.UNIVERSITY_MEMBER, university=self.uni_a)
         self.univ_b = self._user("univ_b", Role.UNIVERSITY_ADMIN, university=self.uni_b)
         self.univ_c = self._user("univ_c", Role.UNIVERSITY_ADMIN, university=self.uni_c)
+        for university in (self.uni_a, self.uni_b, self.uni_c):
+            university.default_coordinator = self.csi
+            university.save(update_fields=["default_coordinator"])
         self.no_profile = get_user_model().objects.create_user(username="nobody", password="x")
 
         self.contact_a = UniversityContact.objects.create(

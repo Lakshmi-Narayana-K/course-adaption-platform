@@ -8,6 +8,7 @@ import { SlotFeasibilityCard } from "./SlotFeasibilityCard";
 let permissions: Permission[] = ["manage_rollouts", "view_internal"];
 vi.mock("../auth/AuthContext", () => ({
   useCan: () => (permission: Permission) => permissions.includes(permission),
+  useAuth: () => ({ user: { id: 1, full_name: "Test CSI" }, meta: null }),
 }));
 
 function makeRollout(feasibility: SlotFeasibility | null, extra: Partial<RolloutDetail> = {}): RolloutDetail {
@@ -67,16 +68,22 @@ function makeRollout(feasibility: SlotFeasibility | null, extra: Partial<Rollout
 
 describe("SlotFeasibilityCard", () => {
   beforeEach(() => {
-    permissions = ["manage_rollouts", "view_internal"];
+    permissions = ["manage_rollouts", "view_internal", "approve_outgoing"];
   });
 
   it("renders overflow state and lets CSI override university LTP", async () => {
     const fetchMock = vi.fn(() =>
-      Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({}) }),
+      Promise.resolve({
+        status: 200,
+        ok: true,
+        json: () => Promise.resolve({}),
+        text: () => Promise.resolve("{}"),
+      }),
     );
     vi.stubGlobal("fetch", fetchMock);
     const onChanged = vi.fn().mockResolvedValue(undefined);
     const rollout = makeRollout({
+      coordinator: { id: 1, username: "demo_csi", full_name: "Test CSI", email: "", role: "csi_member" },
       status: "overflow",
       status_display: "Exceeds available slots",
       missing: [],

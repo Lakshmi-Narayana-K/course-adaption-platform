@@ -1,11 +1,12 @@
 import { Pencil, Send, Upload } from "lucide-react";
 import { motion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
 import type { Course, CourseVersion, Rollout, Term, University } from "../api/types";
-import { useCan } from "../auth/AuthContext";
+import { useAuth, useCan } from "../auth/AuthContext";
+import { useToast } from "../components/Toast";
 import { ActivityPanel } from "../components/ActivityPanel";
 import { AskHeadToggle } from "../components/AskHeadToggle";
 import { DocumentViewer } from "../components/DocumentViewer";
@@ -24,7 +25,9 @@ import { CourseFormModal } from "./CoursesPage";
 
 export function CourseDetailPage() {
   const { courseId = "" } = useParams();
+  const { meta } = useAuth();
   const can = useCan();
+  const toast = useToast();
   const course = useApi(() => api.get<Course>(`/courses/${courseId}/`), [courseId]);
   const baseVersions = useApi(() => api.get<CourseVersion[]>(`/courses/${courseId}/versions/`, { scope: "base" }), [courseId]);
   const rollouts = useApi(() => api.get<Rollout[]>("/rollouts/", { course: courseId }), [courseId]);
@@ -103,7 +106,7 @@ export function CourseDetailPage() {
                   </Td>
                   <Td className="whitespace-nowrap">{rollout.term.name}</Td>
                   <Td>
-                    <StatusPill status={rollout.status} />
+                    <StatusPill meta={meta} status={rollout.status} stage={rollout.content_stage} />
                   </Td>
                   <Td>
                     <span className="flex flex-wrap items-center gap-1.5">
@@ -128,7 +131,10 @@ export function CourseDetailPage() {
         endpoint={`/courses/${courseId}/versions/`}
         askHeadHint="It stays pending until the Head approves; rollouts keep using the current base until then."
         onClose={() => setUploading(false)}
-        onSaved={() => void Promise.all([baseVersions.reload(), course.reload()])}
+        onSaved={async () => {
+          await Promise.all([baseVersions.reload(), course.reload()]);
+          toast("Base version uploaded.");
+        }}
       />
       {editing && <CourseFormModal open course={course.data} onClose={() => setEditing(false)} onSaved={reloadReviews} />}
       {sharing && latestBase && (
@@ -165,6 +171,8 @@ export function CourseDetailPage() {
 }
 
 function ShareModal({ course, existing, onClose, onShared }: { course: Course; existing: Rollout[]; onClose: () => void; onShared: () => void }) {
+  const toast = useToast();
+  const [step, setStep] = useState<"form" | "confirm">("form");
   const [askHead, setAskHead] = useState(false);
   const [startInPrep, setStartInPrep] = useState(false);
   const [isTentative, setIsTentative] = useState(false);
@@ -173,13 +181,19 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
   const terms = useApi(() => api.get<Term[]>("/terms/"), []);
   const [created, setCreated] = useState<Term[]>([]);
   const semesters = [...created, ...(terms.data ?? []).filter((term) => !created.some((item) => item.id === term.id))];
+  const termsReady = !terms.loading && terms.data !== undefined;
   const [termId, setTermId] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const currentTerm = semesters.find((term) => isRunning(term)) ?? semesters[0];
-  const activeTerm = termId || currentTerm?.id || "";
+  useEffect(() => {
+    if (!termsReady || termId || !semesters.length) return;
+    const preferred = semesters.find((term) => isRunning(term)) ?? semesters[0];
+    setTermId(preferred.id);
+  }, [termsReady, termId, semesters]);
+
+  const activeTerm = termId;
   const alreadyShared = useMemo(
     () => new Set(existing.filter((rollout) => rollout.term.id === activeTerm).map((rollout) => rollout.university.id)),
     [existing, activeTerm],
@@ -198,6 +212,13 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
         is_tentative: isTentative,
         initiated_by_side: initiatedBySide,
       });
+      toast(
+        startInPrep
+          ? `Created ${selected.length} rollout${selected.length === 1 ? "" : "s"} in prep.`
+          : askHead
+            ? "Submitted to the CSI Head for approval."
+            : `Sent to ${selected.length} universit${selected.length === 1 ? "y" : "ies"}.`,
+      );
       onShared();
     } catch (err) {
       setError(errorMessage(err));
@@ -210,6 +231,26 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
     <Modal open title={`Send ${course.code} Base ${course.latest_base_version?.label ?? ""}`} onClose={onClose} wide>
       <div className="space-y-3">
         <ErrorBanner message={error} />
+        {step === "confirm" ? (
+          <>
+            <p className="text-sm text-gray-800">
+              {startInPrep
+                ? `Create ${selected.length} internal rollout${selected.length === 1 ? "" : "s"} in “Preparing for university”?`
+                : askHead
+                  ? `Ask the CSI Head to approve sending to ${selected.length} universit${selected.length === 1 ? "y" : "ies"}?`
+                  : `Send the current base document to ${selected.length} universit${selected.length === 1 ? "y" : "ies"} now? Universities will be able to review once the Head approves (if applicable).`}
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setStep("form")}>
+                Back
+              </Button>
+              <Button busy={busy} onClick={() => void share()}>
+                Confirm
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
         <p className="text-xs text-gray-500">
           Each university gets its own rollout, starting from the latest base version ({formatDateTime(course.latest_base_version?.created_at)}), owned by that university's CSI coordinator.
         </p>
@@ -238,7 +279,13 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
           {universities.loading && !universities.data ? (
             <Spinner />
           ) : (
-            <UniversityPicker universities={universities.data ?? []} alreadyShared={alreadyShared} selected={selected} onChange={setSelected} />
+            <UniversityPicker
+              ready={!!activeTerm}
+              universities={universities.data ?? []}
+              alreadyShared={alreadyShared}
+              selected={selected}
+              onChange={setSelected}
+            />
           )}
         </div>
         <div className="block text-sm">
@@ -277,11 +324,13 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button busy={busy} disabled={!activeTerm || !selected.length} onClick={share}>
+          <Button busy={busy} disabled={!activeTerm || !selected.length} onClick={() => setStep("confirm")}>
             {startInPrep ? "Create in prep" : askHead ? "Ask the CSI Head" : "Send to universities"}
             {selected.length > 1 ? ` (${selected.length})` : ""}
           </Button>
         </div>
+          </>
+        )}
       </div>
     </Modal>
   );

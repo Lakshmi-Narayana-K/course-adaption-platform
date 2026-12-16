@@ -190,6 +190,7 @@ class Course(TimeStampedModel):
     lecture_classes_per_week = models.PositiveSmallIntegerField(default=0)
     tutorial_classes_per_week = models.PositiveSmallIntegerField(default=0)
     practice_classes_per_week = models.PositiveSmallIntegerField(default=0)
+    archived_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["code"]
@@ -369,6 +370,8 @@ class CourseRollout(TimeStampedModel):
     bos_resolution_reference = models.CharField(max_length=120, blank=True)
     bos_minutes_url = models.URLField(max_length=1000, blank=True)
     adaptation_request_note = models.TextField(blank=True)
+    adaptation_decline_reason = models.TextField(blank=True)
+    slot_overflow_override_reason = models.TextField(blank=True)
     handed_to_content_at = models.DateTimeField(null=True, blank=True)
     content_team = models.ForeignKey(
         ContentTeam, on_delete=models.PROTECT, null=True, blank=True, related_name="rollouts"
@@ -394,6 +397,7 @@ class CourseRollout(TimeStampedModel):
     teachos_loaded_at = models.DateTimeField(null=True, blank=True)
     teachos_reference = models.CharField(max_length=255, blank=True)
     live_at = models.DateTimeField(null=True, blank=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
     raised_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="raised_rollouts"
     )
@@ -464,6 +468,13 @@ class DeliveryFeedback(TimeStampedModel):
         choices=DeliveryFeedbackStatus.choices,
         default=DeliveryFeedbackStatus.OPEN,
     )
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="owned_delivery_feedback",
+    )
     reported_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="delivery_feedback",
     )
@@ -533,6 +544,13 @@ class RequestedEdit(TimeStampedModel):
     done_at = models.DateTimeField(null=True, blank=True)
     done_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
                                 null=True, blank=True, related_name="+")
+    addressed_in_version = models.ForeignKey(
+        "CourseVersion",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="addressed_edits",
+    )
 
     class Meta:
         ordering = ["created_at"]
@@ -635,3 +653,15 @@ class Notification(models.Model):
 
     def __str__(self) -> str:
         return f"{self.recipient} · {self.title}"
+
+
+class MediaBlob(models.Model):
+    """Binary payload for uploaded artifacts on serverless hosts (demo / testing)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    file_name = models.CharField(max_length=255)
+    data = models.BinaryField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self) -> str:
+        return self.file_name

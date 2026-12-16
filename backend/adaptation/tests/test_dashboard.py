@@ -63,6 +63,8 @@ def test_weekly_trend_buckets_by_week(world):
         older = _request_edits(world, world.send(world.uni_b))
     with freeze_time(now - timedelta(weeks=20)):
         uni_d = world._university("UD", portal=True)
+        uni_d.default_coordinator = world.csi
+        uni_d.save(update_fields=["default_coordinator"])
         world._user("univ_d", Role.UNIVERSITY_ADMIN, university=uni_d)
         _request_edits(world, world.send(uni_d))
     with freeze_time(now):

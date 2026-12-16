@@ -22,11 +22,14 @@ export function UniversityPicker({
   alreadyShared,
   selected,
   onChange,
+  ready = true,
 }: {
   universities: University[];
   alreadyShared: Set<string>;
   selected: string[];
   onChange: (ids: string[]) => void;
+  /** When false, parent has not picked a semester yet. */
+  ready?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [showShared, setShowShared] = useState(false);
@@ -41,6 +44,14 @@ export function UniversityPicker({
   const toggle = (id: string) => onChange(selectedSet.has(id) ? selected.filter((value) => value !== id) : [...selected, id]);
   const selectShown = () => onChange([...new Set([...selected, ...shown.map((university) => university.id)])]);
   const clear = () => onChange([]);
+
+  if (!ready) {
+    return (
+      <p className="rounded-md border border-dashed border-gray-200 px-3 py-4 text-center text-sm text-gray-500">
+        Choose a semester above, then pick universities.
+      </p>
+    );
+  }
 
   return (
     <div className="rounded-md border border-gray-200">

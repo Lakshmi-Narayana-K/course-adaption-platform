@@ -83,7 +83,7 @@ def test_rollout_detail_lists_the_version_timeline(world):
     world.act(rollout, world.head, "approve_and_send")
     data = world.client(world.univ_a).get(f"/api/v1/rollouts/{rollout.pk}/").data
     assert [(v["label"], v["is_base"]) for v in data["versions"]] == [
-        ("v2", False), ("v1", False), ("v1", True),
+        ("v2", False), ("v1", False),
     ]
     assert data["current_version"]["label"] == "v2"
 

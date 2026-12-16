@@ -3,7 +3,10 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { AvailableAction, Course, CourseVersion, Rollout } from "../api/types";
+import type { AvailableAction, Course, CourseVersion, Meta, Rollout } from "../api/types";
+import { useAuth } from "../auth/AuthContext";
+import { useToast } from "../components/Toast";
+import { transitionSuccessMessage } from "../lib/transitionMessages";
 import { DocumentViewer } from "../components/DocumentViewer";
 import { PendingBaseVersion, PendingCourseEdit } from "../components/HeadReview";
 import { TransitionActions, type TransitionPayload } from "../components/TransitionActions";
@@ -22,6 +25,8 @@ const BULK_ACTIONS: AvailableAction[] = [
  * course edits, and rollouts grouped by course so a whole course can be approved at once).
  */
 export function ApprovalsPage() {
+  const { meta } = useAuth();
+  const toast = useToast();
   const courseChanges = useApi(() => api.get<Course[]>("/courses/", { pending_review: 1 }), []);
   const [viewing, setViewing] = useState<CourseVersion | null>(null);
   const waiting = useApi(() => api.get<Rollout[]>("/rollouts/", { status: "awaiting_csi_head" }), []);
@@ -73,9 +78,15 @@ export function ApprovalsPage() {
                   {course.code} · {course.title} ({rollouts.length})
                 </Link>
               }
-              actions={<TransitionActions actions={BULK_ACTIONS} onSubmit={bulk(rollouts)} />}
+              actions={
+                <TransitionActions
+                  actions={BULK_ACTIONS}
+                  onSubmit={bulk(rollouts)}
+                  onSuccess={(action) => toast(transitionSuccessMessage(action))}
+                />
+              }
             >
-              <RolloutRows rollouts={rollouts} />
+              <RolloutRows meta={meta} rollouts={rollouts} />
             </Card>
           );
         })
@@ -90,7 +101,7 @@ export function ApprovalsPage() {
   );
 }
 
-function RolloutRows({ rollouts }: { rollouts: Rollout[] }) {
+function RolloutRows({ meta, rollouts }: { meta: Meta | null; rollouts: Rollout[] }) {
   return (
     <Table headers={["University", "Version", "Semester", "Coordinator", "Status", "Waiting since"]}>
       {rollouts.map((rollout, index) => (
@@ -105,7 +116,12 @@ function RolloutRows({ rollouts }: { rollouts: Rollout[] }) {
           <Td>{rollout.term.name}</Td>
           <Td>{rollout.coordinator?.full_name ?? "—"}</Td>
           <Td>
-            <StatusPill status={rollout.status} label={rollout.sent_to_university_at && rollout.status === "awaiting_csi_head" ? "Revision for approval" : undefined} />
+            <StatusPill
+              meta={meta}
+              status={rollout.status}
+              stage={rollout.content_stage}
+              label={rollout.sent_to_university_at && rollout.status === "awaiting_csi_head" ? "Revision for approval" : undefined}
+            />
           </Td>
           <Td className="text-xs text-gray-500">{formatDateTime(rollout.status_changed_at)}</Td>
         </motion.tr>

@@ -7,6 +7,7 @@ from adaptation.views.courses import api_wrapper as courses
 from adaptation.views.dashboards import api_wrapper as dashboards
 from adaptation.views.notifications import api_wrapper as notifications
 from adaptation.views.reference_data import api_wrapper as reference
+from adaptation.views.platform import api_wrapper as platform
 from adaptation.views.rollouts import api_wrapper as rollouts
 
 urlpatterns = [
@@ -46,13 +47,24 @@ urlpatterns = [
     path("universities/<uuid:university_id>/requirements/",
          bos_delivery.UniversityRequirementListView.as_view()),
     path("rollouts/<uuid:pk>/deviations/", bos_delivery.RolloutDeviationListView.as_view()),
+    path(
+        "rollouts/<uuid:pk>/deviations/<uuid:deviation_id>/",
+        bos_delivery.RolloutDeviationDetailView.as_view(),
+    ),
     path("delivery/rollouts/", bos_delivery.DeliveryTrackerView.as_view()),
     path("delivery/feedback/", bos_delivery.DeliveryFeedbackListView.as_view()),
+    path("delivery/feedback/<uuid:pk>/", bos_delivery.DeliveryFeedbackDetailView.as_view()),
     path("communications/", communications.CommunicationListView.as_view()),
     path("communications/<uuid:pk>/attachment/",
          communications.CommunicationAttachmentView.as_view(), name="communication-attachment"),
     path("audit-logs/", communications.AuditLogListView.as_view()),
     path("dashboard/", dashboards.DashboardView.as_view()),
+    path("platform/users/", platform.PlatformUserListView.as_view()),
+    path("platform/users/<int:pk>/", platform.PlatformUserDetailView.as_view()),
+    path("platform/courses/<uuid:pk>/archive/", platform.PlatformArchiveCourseView.as_view()),
+    path("platform/rollouts/<uuid:pk>/archive/", platform.PlatformArchiveRolloutView.as_view()),
+    path("platform/courses/archive-by-code/", platform.PlatformArchiveCourseByCodeView.as_view()),
+    path("platform/universities/<uuid:pk>/coordinator/", platform.PlatformUniversityCoordinatorView.as_view()),
     path("notifications/", notifications.NotificationListView.as_view()),
     path("notifications/read/", notifications.NotificationReadView.as_view()),
 ]

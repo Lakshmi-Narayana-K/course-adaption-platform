@@ -13,5 +13,13 @@
         "service": "app"
       }
     }
+  ],
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "course-adaption-platform.vercel.app" }],
+      "destination": "https://course-adaptation-platform.vercel.app/:path*",
+      "permanent": true
+    }
   ]
 }

@@ -78,7 +78,12 @@ class TermListView(ActorAPIView):
         search = request.query_params.get("search")
         if search:
             terms = terms.filter(Q(name__icontains=search) | Q(code__icontains=search))
-        return Response(TermSerializer(terms, many=True).data)
+        university_id = self.actor.university_id
+        if request.query_params.get("for_adaptation") == "1" and university_id:
+            context = {**self.context(), "university_id": str(university_id)}
+        else:
+            context = self.context()
+        return Response(TermSerializer(terms, many=True, context=context).data)
 
     def post(self, request):
         payload = SemesterInput(data=request.data)
@@ -115,9 +120,10 @@ class ContactInput(serializers.Serializer):
     designation = serializers.ChoiceField(choices=ContactDesignation.choices, required=False)
     email = serializers.EmailField(required=False, allow_blank=True)
     phone = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    has_portal_login = serializers.BooleanField(required=False)
 
 
-CONTACT_FIELDS = ("name", "designation", "email", "phone")
+CONTACT_FIELDS = ("name", "designation", "email", "phone", "has_portal_login")
 
 
 class ContactListView(ActorAPIView):

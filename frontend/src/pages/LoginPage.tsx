@@ -17,15 +17,26 @@ export function LoginPage() {
   const { user, login } = useAuth();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    () => (typeof window !== "undefined" && sessionStorage.getItem("session-expired") === "1"
+      ? "Your session expired. Sign in again."
+      : null),
+  );
   const [busy, setBusy] = useState(false);
   const [demo, setDemo] = useState<{ password: string; users: DemoUser[] } | null>(null);
 
   useEffect(() => {
+    const onExpired = () => {
+      sessionStorage.setItem("session-expired", "1");
+      setError("Your session expired. Sign in again.");
+    };
+    window.addEventListener("session-expired", onExpired);
     api
       .get<{ password: string; users: DemoUser[] }>("/auth/demo-users/")
       .then(setDemo)
       .catch(() => setDemo(null));
+    sessionStorage.removeItem("session-expired");
+    return () => window.removeEventListener("session-expired", onExpired);
   }, []);
 
   if (user) return <Navigate to="/" replace />;

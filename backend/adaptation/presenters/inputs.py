@@ -76,11 +76,23 @@ class RolloutDeviationInput(serializers.Serializer):
     bos_reason = serializers.CharField(required=False, allow_blank=True, default="")
 
 
+class RolloutDeviationUpdateInput(serializers.Serializer):
+    category = serializers.CharField(required=False)
+    summary = serializers.CharField(max_length=255, required=False)
+    differs_from_base = serializers.CharField(required=False)
+    bos_reason = serializers.CharField(required=False, allow_blank=True)
+
+
 class DeliveryFeedbackInput(serializers.Serializer):
     rollout_id = serializers.UUIDField()
     channel = serializers.CharField()
     body = serializers.CharField()
     zoho_ticket_url = serializers.URLField(required=False, allow_blank=True, default="", max_length=1000)
+
+
+class DeliveryFeedbackUpdateInput(serializers.Serializer):
+    status = serializers.CharField(required=False)
+    owner_id = serializers.IntegerField(required=False, allow_null=True)
 
 
 class RaiseForApprovalInput(serializers.Serializer):
@@ -102,6 +114,7 @@ class EditsInput(serializers.Serializer):
 
 class RequestedEditInput(serializers.Serializer):
     done = serializers.BooleanField()
+    addressed_in_version_id = serializers.UUIDField(required=False, allow_null=True)
 
 
 class TransitionInput(serializers.Serializer):
@@ -206,3 +219,15 @@ class CommunicationInput(serializers.Serializer):
         if not attrs.get("rollout_id") and not attrs.get("course_id"):
             raise serializers.ValidationError("Provide rollout_id or course_id.")
         return attrs
+
+
+class PortalUserRoleInput(serializers.Serializer):
+    role = serializers.CharField(max_length=30)
+
+
+class ArchiveCourseByCodeInput(serializers.Serializer):
+    code = serializers.CharField(max_length=40)
+
+
+class UniversityCoordinatorInput(serializers.Serializer):
+    default_coordinator_id = serializers.IntegerField()

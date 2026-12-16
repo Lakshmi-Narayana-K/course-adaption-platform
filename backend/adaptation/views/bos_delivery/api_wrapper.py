@@ -5,9 +5,12 @@ from adaptation.api_support.base import ActorAPIView, get_scoped_or_404
 from adaptation.interactors import bos_delivery
 from adaptation.presenters.inputs import (
     DeliveryFeedbackInput,
+    DeliveryFeedbackUpdateInput,
     RolloutDeviationInput,
+    RolloutDeviationUpdateInput,
     UniversityRequirementInput,
 )
+from adaptation.models import DeliveryFeedback, RolloutDeviation
 from adaptation.presenters.serializers import (
     DeliveryFeedbackSerializer,
     RolloutDeviationSerializer,
@@ -45,6 +48,22 @@ class RolloutDeviationListView(ActorAPIView):
         )
 
 
+class RolloutDeviationDetailView(ActorAPIView):
+    def patch(self, request, pk, deviation_id):
+        rollout = get_scoped_or_404(scoped_queries.rollouts(self.actor), pk)
+        deviation = get_scoped_or_404(RolloutDeviation.objects.filter(rollout=rollout), deviation_id)
+        payload = RolloutDeviationUpdateInput(data=request.data)
+        payload.is_valid(raise_exception=True)
+        deviation = bos_delivery.update_deviation(self.actor, deviation, **payload.validated_data)
+        return Response(RolloutDeviationSerializer(deviation).data)
+
+    def delete(self, request, pk, deviation_id):
+        rollout = get_scoped_or_404(scoped_queries.rollouts(self.actor), pk)
+        deviation = get_scoped_or_404(RolloutDeviation.objects.filter(rollout=rollout), deviation_id)
+        bos_delivery.delete_deviation(self.actor, deviation)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 class DeliveryTrackerView(ActorAPIView):
     """Live rollouts visible to Instructor Ops (and internal CSI)."""
 
@@ -58,12 +77,13 @@ class DeliveryTrackerView(ActorAPIView):
 
 class DeliveryFeedbackListView(ActorAPIView):
     def get(self, request):
-        from adaptation.models import DeliveryFeedback
-
         rollout_ids = scoped_queries.rollouts(self.actor).values_list("id", flat=True)
         feedback = (
             DeliveryFeedback.objects.filter(rollout_id__in=rollout_ids)
-            .select_related("rollout__university", "rollout__course", "rollout__term", "reported_by")
+            .select_related(
+                "rollout__university", "rollout__course", "rollout__term",
+                "reported_by", "owner",
+            )
         )
         return Response(DeliveryFeedbackSerializer(feedback, many=True).data)
 
@@ -77,3 +97,21 @@ class DeliveryFeedbackListView(ActorAPIView):
             DeliveryFeedbackSerializer(item).data,
             status=status.HTTP_201_CREATED,
         )
+
+
+class DeliveryFeedbackDetailView(ActorAPIView):
+    def patch(self, request, pk):
+        rollout_ids = scoped_queries.rollouts(self.actor).values_list("id", flat=True)
+        item = get_scoped_or_404(
+            DeliveryFeedback.objects.filter(rollout_id__in=rollout_ids).select_related("owner"),
+            pk,
+        )
+        payload = DeliveryFeedbackUpdateInput(data=request.data)
+        payload.is_valid(raise_exception=True)
+        data = dict(payload.validated_data)
+        owner_id = data.pop("owner_id", None)
+        clear_owner = "owner_id" in request.data and owner_id is None
+        item = bos_delivery.update_delivery_feedback(
+            self.actor, item, status=data.get("status"), owner_id=owner_id, clear_owner=clear_owner,
+        )
+        return Response(DeliveryFeedbackSerializer(item).data)

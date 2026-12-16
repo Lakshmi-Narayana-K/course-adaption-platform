@@ -21,6 +21,7 @@ from adaptation.storages.artifact_storage import ArtifactStorageService
 
 # Reasons exchanged between CSI, Content Team, and Program Ops are strictly internal.
 INTERNAL_REASONS = frozenset({"request_content_fixes", "return_to_csi"})
+UNIVERSITY_VISIBLE_REASONS = frozenset({"adaptation_declined"})
 INTERNAL_DISCUSSION_STATUSES = (
     CSI_HEAD_REVIEW_STATUSES | CONTENT_PHASE_STATUSES | {RolloutStatus.PREPARING_FOR_UNIVERSITY}
 )
@@ -29,6 +30,8 @@ INTERNAL_DISCUSSION_STATUSES = (
 def visibility_for(actor: Actor, rollout: CourseRollout | None, reason_for: str = "") -> str:
     """CSI prep, Head review, post-approval internal work (Content Team + Program Ops),
     and course-level discussion stay internal; university talks stay external."""
+    if reason_for in UNIVERSITY_VISIBLE_REASONS:
+        return Visibility.EXTERNAL
     if actor.is_university_scoped:
         return Visibility.EXTERNAL
     if (rollout is None or rollout.status in INTERNAL_DISCUSSION_STATUSES

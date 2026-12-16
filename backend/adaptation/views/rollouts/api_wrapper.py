@@ -1,3 +1,5 @@
+from django.db.models import Q
+
 from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
@@ -44,6 +46,14 @@ class RolloutListView(ActorAPIView):
             "term_id__in": query_list(request, "term"),
         }
         rollouts = rollouts.filter(**{key: value for key, value in filters.items() if value})
+        if search := (request.query_params.get("search") or request.query_params.get("q") or "").strip():
+            rollouts = rollouts.filter(
+                Q(course__code__icontains=search)
+                | Q(course__title__icontains=search)
+                | Q(university__code__icontains=search)
+                | Q(university__name__icontains=search)
+                | Q(term__code__icontains=search)
+            )
         if statuses := query_list(request, "status"):
             rollouts = rollouts.filter(status__in=self._as_stored_statuses(statuses))
         if request.query_params.get("coordinator") == "me":
@@ -168,6 +178,7 @@ class RolloutTransitionView(ActorAPIView):
             bos_meeting_date=data.get("bos_meeting_date"),
             bos_resolution_reference=data.get("bos_resolution_reference", ""),
             bos_minutes_url=data.get("bos_minutes_url", ""),
+            resend_same_version=data.get("resend_same_version", False),
         )
         return Response(RolloutDetailSerializer(rollout, context=self.context()).data)
 

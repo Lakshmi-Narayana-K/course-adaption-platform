@@ -48,11 +48,30 @@ def _normalized(data: dict) -> dict:
     return {**data, "code": normalize_course_code(data["code"])}
 
 
+def _validate_course_ldp(data: dict) -> None:
+    credits = data.get("credits")
+    if credits is not None and credits < 1:
+        raise DomainError("Credits must be at least 1.", code="invalid_credits")
+    lecture = int(data.get("lecture_classes_per_week", 0) or 0)
+    tutorial = int(data.get("tutorial_classes_per_week", 0) or 0)
+    practice = int(data.get("practice_classes_per_week", 0) or 0)
+    if lecture + tutorial + practice < 1:
+        raise DomainError(
+            "Set at least one of Lecture, Tutorial, or Practice above 0.",
+            code="invalid_ltp",
+        )
+
+
 @transaction.atomic
 def create_course(actor: Actor, *, program: Program, data: dict) -> Course:
     policy.require(actor, Permission.MANAGE_COURSES)
     data = _normalized(data)
-    if Course.objects.filter(program=program, code=data["code"]).exists():
+    ltp_keys = ("lecture_classes_per_week", "tutorial_classes_per_week", "practice_classes_per_week")
+    if "credits" in data or any(key in data for key in ltp_keys):
+        merged = {field: data.get(field, 0 if field.endswith("_per_week") else None)
+                  for field in COURSE_EDITABLE_FIELDS}
+        _validate_course_ldp(merged)
+    if Course.objects.filter(program=program, code=data["code"], archived_at__isnull=True).exists():
         raise DomainError(f"A course with code {data['code']} already exists.")
     return Course.objects.create(
         program=program, **{key: data[key] for key in COURSE_EDITABLE_FIELDS if key in data}
@@ -85,6 +104,10 @@ def update_course(actor: Actor, course: Course, data: dict, *,
     """Edits apply at once, unless a coordinator asks the CSI Head to approve them first."""
     policy.require(actor, Permission.MANAGE_COURSES)
     data = _normalized(data)
+    ltp_keys = ("lecture_classes_per_week", "tutorial_classes_per_week", "practice_classes_per_week")
+    if "credits" in data or any(key in data for key in ltp_keys):
+        merged = {field: data.get(field, getattr(course, field)) for field in COURSE_EDITABLE_FIELDS}
+        _validate_course_ldp(merged)
     changes = {field: data[field] for field in COURSE_EDITABLE_FIELDS
                if field in data and data[field] != getattr(course, field)}
     if not changes:

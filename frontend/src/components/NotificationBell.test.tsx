@@ -8,7 +8,13 @@ const actor = { id: 1, username: "demo_csi", full_name: "Priya Sharma", email: "
 const unread = { id: "n1", title: "UA requested edits on PY101 Python", actor, rollout: "r1", course: "c1", read_at: null, created_at: new Date().toISOString() };
 
 function respond(body: unknown) {
-  return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve(body) });
+  const raw = JSON.stringify(body);
+  return Promise.resolve({
+    status: 200,
+    ok: true,
+    json: () => Promise.resolve(body),
+    text: () => Promise.resolve(raw),
+  });
 }
 
 afterEach(() => vi.unstubAllGlobals());

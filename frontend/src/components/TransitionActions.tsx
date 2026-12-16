@@ -21,6 +21,7 @@ export interface TransitionPayload {
   available_slots_note?: string;
   teachos_reference?: string;
   edits?: string[];
+  resend_same_version?: boolean;
 }
 
 const EDIT_POINT_ACTIONS = new Set(["request_edits"]);
@@ -58,9 +59,13 @@ export function TransitionActions({
   initialProdSequenceUrl = "",
   initialEstimatedSlots = null,
   initialAvailableSlotsNote = "",
+  rolloutStatus = "",
+  slotStatus = "",
+  onSuccess,
 }: {
   actions: AvailableAction[];
   onSubmit: (payload: TransitionPayload) => Promise<void>;
+  onSuccess?: (action: string, label: string) => void;
   /** Shown in the dialog of the matching action without blocking it. */
   warnings?: Record<string, string>;
   /** Pre-filled, editable reason of the matching action. */
@@ -69,6 +74,8 @@ export function TransitionActions({
   initialProdSequenceUrl?: string;
   initialEstimatedSlots?: number | null;
   initialAvailableSlotsNote?: string;
+  rolloutStatus?: string;
+  slotStatus?: string;
 }) {
   const can = useCan();
   const [pending, setPending] = useState<AvailableAction | null>(null);
@@ -84,6 +91,7 @@ export function TransitionActions({
   const [estimatedSlots, setEstimatedSlots] = useState("");
   const [availableSlotsNote, setAvailableSlotsNote] = useState("");
   const [teachosReference, setTeachosReference] = useState("");
+  const [resendSame, setResendSame] = useState(false);
   const [teams, setTeams] = useState<ContentTeam[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -112,6 +120,7 @@ export function TransitionActions({
     setEstimatedSlots(initialEstimatedSlots ? String(initialEstimatedSlots) : "");
     setAvailableSlotsNote(initialAvailableSlotsNote);
     setTeachosReference("");
+    setResendSame(false);
     setEdits([""]);
     setError(null);
   };
@@ -122,6 +131,7 @@ export function TransitionActions({
     setError(null);
     const parsedSlots = estimatedSlots.trim() ? Number.parseInt(estimatedSlots.trim(), 10) : undefined;
     try {
+      const { action: submittedAction, label: submittedLabel } = pending;
       await onSubmit({
         action: pending.action,
         reason,
@@ -139,10 +149,11 @@ export function TransitionActions({
         }),
         ...(action === "hand_over_to_program_ops" &&
           availableSlotsNote.trim() && { available_slots_note: availableSlotsNote.trim() }),
-        ...(action === "mark_loaded_in_teachos" &&
-          teachosReference.trim() && { teachos_reference: teachosReference.trim() }),
+        ...(action === "mark_loaded_in_teachos" && { teachos_reference: teachosReference.trim() }),
         ...(EDIT_POINT_ACTIONS.has(action ?? "") && { edits: filledEdits(edits) }),
+        ...(action === "send_to_university" && resendSame && { resend_same_version: true }),
       });
+      onSuccess?.(submittedAction, submittedLabel);
       setPending(null);
     } catch (err) {
       setError(errorMessage(err));
@@ -157,8 +168,15 @@ export function TransitionActions({
       ? !filledEdits(edits).length
       : pending.requires_reason && !reason.trim()) ||
       (action === "hand_over_to_content" && !teamId) ||
-      (action === "submit_prod_sequence" && !prodSequenceUrl.trim()));
+      (action === "submit_prod_sequence" && !prodSequenceUrl.trim()) ||
+      (action === "mark_loaded_in_teachos" && !teachosReference.trim()) ||
+      (action === "hand_over_to_program_ops" && slotStatus === "overflow" && !reason.trim()) ||
+      (action === "send_to_university" &&
+        rolloutStatus === "university_edits_requested" &&
+        resendSame &&
+        !reason.trim()));
   const team = teams?.find((item) => item.id === teamId);
+  const overflowHandover = action === "hand_over_to_program_ops" && slotStatus === "overflow";
   const hint = action && (action !== "submit_to_csi_head" || !can("approve_outgoing")) ? HINTS[action] : undefined;
 
   return (
@@ -270,17 +288,36 @@ export function TransitionActions({
             </>
           )}
           {action === "hand_over_to_program_ops" && (
-            <Field label="Available slots note (optional)" hint="Record the semester slot fit check for Program Ops.">
-              <Input
-                aria-label="Available slots note"
-                placeholder="e.g. 45 slots available, 3 buffer"
-                value={availableSlotsNote}
-                onChange={(event) => setAvailableSlotsNote(event.target.value)}
+            <>
+              {overflowHandover && (
+                <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-900">
+                  The Prod Sequence needs more slots than the calendar allows. You must explain why Program Ops
+                  should still load this course.
+                </p>
+              )}
+              <Field label="Available slots note (optional)" hint="Record the semester slot fit check for Program Ops.">
+                <Input
+                  aria-label="Available slots note"
+                  placeholder="e.g. 45 slots available, 3 buffer"
+                  value={availableSlotsNote}
+                  onChange={(event) => setAvailableSlotsNote(event.target.value)}
+                />
+              </Field>
+            </>
+          )}
+          {action === "send_to_university" && rolloutStatus === "university_edits_requested" && (
+            <label className="flex items-start gap-2 text-sm text-gray-700">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={resendSame}
+                onChange={(event) => setResendSame(event.target.checked)}
               />
-            </Field>
+              <span>Send the same document again (requires a reason below)</span>
+            </label>
           )}
           {action === "mark_loaded_in_teachos" && (
-            <Field label="TeachOS / Campus Admin Portal reference (optional)">
+            <Field label="TeachOS / Campus Admin Portal reference (required)">
               <Input
                 aria-label="TeachOS reference"
                 placeholder="e.g. TeachOS #PY101-CDU-2026"
@@ -292,7 +329,13 @@ export function TransitionActions({
           {EDIT_POINT_ACTIONS.has(action ?? "") ? (
             <EditPointsField edits={edits} onChange={setEdits} />
           ) : (
-            <Field label={pending?.requires_reason ? "Reason (required)" : "Note (optional)"}>
+            <Field
+              label={
+                pending?.requires_reason || overflowHandover || resendSame
+                  ? "Reason (required)"
+                  : "Note (optional)"
+              }
+            >
               <TextArea value={reason} onChange={(event) => setReason(event.target.value)} />
             </Field>
           )}

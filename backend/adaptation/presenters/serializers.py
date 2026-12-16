@@ -80,8 +80,11 @@ def _available_actions(machine, status: str, actor) -> list[dict]:
     return actions
 
 
-def _edit_brief(edit, show_progress: bool) -> dict:
+def _edit_brief(edit, show_progress: bool, university_code: str = "") -> dict:
     """A university sees which edits were done only once the revision reaches it."""
+    addressed = None
+    if show_progress and edit.addressed_in_version_id:
+        addressed = version_brief(edit.addressed_in_version, university_code or None)
     return {
         "id": edit.pk,
         "description": edit.description,
@@ -89,6 +92,7 @@ def _edit_brief(edit, show_progress: bool) -> dict:
         "done": bool(edit.done_at) if show_progress else None,
         "done_at": edit.done_at if show_progress else None,
         "done_by": user_brief(edit.done_by) if show_progress else None,
+        "addressed_in_version": addressed,
     }
 
 
@@ -119,9 +123,22 @@ class ProgramSerializer(serializers.ModelSerializer):
 
 
 class TermSerializer(serializers.ModelSerializer):
+    adaptation_calendar_ready = serializers.SerializerMethodField()
+
     class Meta:
         model = Term
-        fields = ["id", "program", "code", "name", "start_date", "end_date", "is_active"]
+        fields = [
+            "id", "program", "code", "name", "start_date", "end_date", "is_active",
+            "adaptation_calendar_ready",
+        ]
+
+    def get_adaptation_calendar_ready(self, obj):
+        university_id = self.context.get("university_id")
+        if not university_id:
+            return None
+        from adaptation.models import UniversityTermCalendar
+
+        return UniversityTermCalendar.objects.filter(university_id=university_id, term_id=obj.pk).exists()
 
 
 class UniversityTermCalendarSerializer(serializers.ModelSerializer):
@@ -310,7 +327,7 @@ CONTENT_FIELDS_HIDDEN_FROM_UNIVERSITY = (
     "content_stage_note", "learning_portal_url", "prod_sequence_url",
     "prod_sequence_submitted_at", "estimated_slots_required",
     "lecture_classes_per_week", "tutorial_classes_per_week", "practice_classes_per_week",
-    "available_slots_note", "slot_summary", "slot_feasibility",
+    "available_slots_note", "slot_summary", "slot_feasibility", "slot_overflow_override_reason",
     "handed_to_program_ops_at", "teachos_loaded_at", "teachos_reference",
 )
 
@@ -343,7 +360,8 @@ class RolloutListSerializer(serializers.ModelSerializer):
             "id", "university", "course", "term", "coordinator", "base_version",
             "current_version", "status", "status_display", "status_changed_at", "waiting_on",
             "edit_sla", "edits_requested_at", "newer_base_version_number", "is_tentative",
-            "initiated_by_side", "initiated_by_side_display", "adaptation_request_note", "raised_at",
+            "initiated_by_side", "initiated_by_side_display", "adaptation_request_note",
+            "adaptation_decline_reason", "slot_overflow_override_reason", "raised_at",
             "sent_to_university_at", "approved_at", "approval_reference_url",
             "bos_meeting_date", "bos_resolution_reference", "bos_minutes_url",
             "handed_to_content_at", "content_team", "content_stage", "content_stage_display",
@@ -483,6 +501,7 @@ class UniversityRequirementSerializer(serializers.ModelSerializer):
 
 class DeliveryFeedbackSerializer(serializers.ModelSerializer):
     reported_by = serializers.SerializerMethodField()
+    owner = serializers.SerializerMethodField()
     channel_display = serializers.CharField(source="get_channel_display", read_only=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     rollout = serializers.SerializerMethodField()
@@ -491,11 +510,14 @@ class DeliveryFeedbackSerializer(serializers.ModelSerializer):
         model = DeliveryFeedback
         fields = [
             "id", "rollout", "channel", "channel_display", "body", "zoho_ticket_url",
-            "status", "status_display", "reported_by", "created_at",
+            "status", "status_display", "owner", "reported_by", "created_at",
         ]
 
     def get_reported_by(self, obj):
         return user_brief(obj.reported_by)
+
+    def get_owner(self, obj):
+        return user_brief(obj.owner)
 
     def get_rollout(self, obj):
         r = obj.rollout
@@ -590,7 +612,9 @@ class RolloutDetailSerializer(RolloutListSerializer):
         logs = (AuditLog.objects.filter(rollout=obj, event_type__startswith="status_changed:")
                 .select_related("actor__profile").order_by("created_at"))
         edits_by_round = defaultdict(list)
-        for edit in obj.requested_edits.select_related("done_by__profile"):
+        for edit in obj.requested_edits.select_related(
+            "done_by__profile", "addressed_in_version__course",
+        ):
             edits_by_round[str(edit.request_log_id)].append(edit)
         rounds = []
         for log in logs:
@@ -636,7 +660,9 @@ class RolloutDetailSerializer(RolloutListSerializer):
         university = _is_university(self.context)
         for round_ in rounds:
             show_progress = not university or round_["state"] == "addressed"
-            round_["edits"] = [_edit_brief(edit, show_progress) for edit in round_["edits"]]
+            round_["edits"] = [
+                _edit_brief(edit, show_progress, obj.university.code) for edit in round_["edits"]
+            ]
         return rounds[::-1]
 
     def get_approved_by(self, obj):
@@ -658,10 +684,13 @@ class RolloutDetailSerializer(RolloutListSerializer):
         own = obj.versions.select_related("course", "created_by").order_by("-version_number")
         if _is_university(self.context):
             released = obj.released_version
-            if released is None or released.is_base:
-                own = own.none()
-            else:
-                own = own.filter(version_number__lte=released.version_number)
+            if released is None:
+                return []
+            if released.is_base:
+                return CourseVersionSerializer([released], many=True,
+                                               context=self.context).data
+            own = own.filter(version_number__lte=released.version_number)
+            return CourseVersionSerializer(own, many=True, context=self.context).data
         return CourseVersionSerializer([*own, obj.base_version], many=True,
                                        context=self.context).data
 

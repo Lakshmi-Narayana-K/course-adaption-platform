@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { AttentionRow, Dashboard, RolloutStatus, SlotAttentionRow, SlotFeasibilityStatus, Term } from "../api/types";
+import type { AttentionRow, Dashboard, Meta, RolloutStatus, SlotAttentionRow, SlotFeasibilityStatus, Term } from "../api/types";
+import { useAuth } from "../auth/AuthContext";
 import { Heatmap } from "../components/Heatmap";
 import { AreaChart } from "../components/tremor/AreaChart";
 import { BarChart } from "../components/tremor/BarChart";
@@ -53,6 +54,7 @@ const count = (value: number) => value.toLocaleString();
 
 export default function DashboardPage() {
   const navigate = useNavigate();
+  const { meta } = useAuth();
   const terms = useApi(() => api.get<Term[]>("/terms/"), []);
   const [term, setTerm] = useState("");
   const { data, error, loading } = useApi(() => api.get<Dashboard>("/dashboard/", { term }), [term]);
@@ -72,7 +74,12 @@ export default function DashboardPage() {
       <PageHeader title="Dashboard" subtitle="Where every course rollout stands and who it is waiting on." />
       <div className="grid gap-3 md:grid-cols-4">
         <FadeIn>
-          <Stat label="Waiting on the CSI Head" value={data.waiting_on.csi_head ?? 0} tone="indigo" hint="Only what coordinators asked the Head to approve" />
+          <Stat
+            label="Waiting on the CSI Head"
+            value={data.waiting_on.csi_head ?? 0}
+            tone="indigo"
+            hint="Rollouts plus course base versions and edits on the Approvals page"
+          />
         </FadeIn>
         <FadeIn delay={0.05}>
           <Stat
@@ -157,6 +164,7 @@ export default function DashboardPage() {
                 { key: "overflow", name: "Exceeds available slots" },
                 { key: "fits_with_buffer", name: "Fits with buffer slots" },
                 { key: "fits", name: "Fits within base slots" },
+                { key: "estimate_missing", name: "Slot estimate missing" },
                 { key: "unconfigured", name: "Calendar or LTP not set" },
               ] as { key: SlotFeasibilityStatus; name: string }[]
             ).map((row) => ({ ...row, value: data.slot_feasibility[row.key] ?? 0 }))}
@@ -189,7 +197,7 @@ export default function DashboardPage() {
 
       <FadeIn delay={0.2}>
         <Card title={`University edits at risk (${data.needs_attention.length})`}>
-          <AttentionTable rows={data.needs_attention} />
+          <AttentionTable meta={meta} rows={data.needs_attention} />
         </Card>
       </FadeIn>
 
@@ -271,7 +279,7 @@ const DOT: Partial<Record<AvailableChartColorsKeys, string>> = {
   red: "bg-red-500",
 };
 
-function AttentionTable({ rows }: { rows: AttentionRow[] }) {
+function AttentionTable({ meta, rows }: { meta: Meta | null; rows: AttentionRow[] }) {
   if (!rows.length) return <EmptyState>No edit request is at risk or breached.</EmptyState>;
   return (
     <Table headers={["University · Course", "Status", "Edit SLA", "Coordinator", "Due"]}>
@@ -284,7 +292,7 @@ function AttentionTable({ rows }: { rows: AttentionRow[] }) {
             <div className="text-xs text-gray-500">{row.term_code}</div>
           </Td>
           <Td>
-            <StatusPill status={row.status} />
+            <StatusPill meta={meta} status={row.status} />
           </Td>
           <Td>
             <SlaPill status={row.sla_status} />

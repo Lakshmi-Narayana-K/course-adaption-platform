@@ -57,12 +57,31 @@ export function ProgramOpsQueuePage() {
                   )}
                 </Td>
                 <Td className="text-xs">
-                  {rollout.estimated_slots_required ? (
-                    <span className="font-medium text-gray-900">{rollout.estimated_slots_required} req</span>
-                  ) : (
-                    "—"
+                  <div>
+                    <span className="font-medium text-gray-700">Slot fit: </span>
+                    {rollout.slot_summary ? (
+                      <span className="text-gray-900">
+                        {rollout.slot_summary.status_display}
+                        {rollout.slot_summary.required_slots !== null &&
+                          rollout.slot_summary.total_available_slots !== null &&
+                          ` (${rollout.slot_summary.required_slots}/${rollout.slot_summary.total_available_slots})`}
+                      </span>
+                    ) : (
+                      "—"
+                    )}
+                  </div>
+                  {rollout.slot_overflow_override_reason && (
+                    <div className="mt-1 text-amber-800">
+                      <span className="font-medium">Overflow reason: </span>
+                      {rollout.slot_overflow_override_reason}
+                    </div>
                   )}
-                  {rollout.available_slots_note && <div className="text-gray-500">{rollout.available_slots_note}</div>}
+                  {rollout.available_slots_note && (
+                    <div className="mt-1 text-gray-600">
+                      <span className="font-medium">Handover note: </span>
+                      {rollout.available_slots_note}
+                    </div>
+                  )}
                 </Td>
                 <Td>{rollout.coordinator?.full_name ?? "—"}</Td>
                 <Td className="text-xs text-gray-500">{formatDateTime(rollout.handed_to_program_ops_at)}</Td>

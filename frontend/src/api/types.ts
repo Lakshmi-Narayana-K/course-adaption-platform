@@ -25,7 +25,8 @@ export type Permission =
   | "manage_university_requirements"
   | "record_deviations"
   | "view_delivery"
-  | "log_delivery_feedback";
+  | "log_delivery_feedback"
+  | "manage_platform";
 
 export type InitiatedBySide = "csi" | "university" | "program_ops";
 
@@ -48,7 +49,7 @@ export type ContentStage = "course_creation" | "portal_loading" | "prod_sequence
 export type ReviewStatus = "awaiting_csi_head" | "approved" | "changes_requested" | "superseded";
 export type WaitingOn = "csi_head" | "csi_team" | "university" | "content_team" | "program_ops" | "nobody";
 export type SlaStatus = "on_track" | "at_risk" | "breached" | "met";
-export type SlotFeasibilityStatus = "fits" | "fits_with_buffer" | "overflow" | "unconfigured";
+export type SlotFeasibilityStatus = "fits" | "fits_with_buffer" | "overflow" | "estimate_missing" | "unconfigured";
 
 export interface Choice {
   value: string;
@@ -101,6 +102,7 @@ export interface Term {
   name: string;
   start_date: string;
   end_date: string;
+  adaptation_calendar_ready?: boolean | null;
 }
 
 export interface UniversityTermCalendar {
@@ -280,6 +282,7 @@ export interface RequestedEdit {
   done: boolean | null;
   done_at: string | null;
   done_by: UserBrief | null;
+  addressed_in_version: VersionBrief | null;
 }
 
 export interface RequestRound {
@@ -313,6 +316,8 @@ export interface Rollout {
   initiated_by_side: InitiatedBySide;
   initiated_by_side_display: string;
   adaptation_request_note?: string;
+  adaptation_decline_reason?: string;
+  slot_overflow_override_reason?: string;
   bos_meeting_date?: string | null;
   bos_resolution_reference?: string;
   bos_minutes_url?: string;
@@ -407,6 +412,7 @@ export interface DeliveryFeedback {
   zoho_ticket_url: string;
   status: string;
   status_display: string;
+  owner: UserBrief | null;
   reported_by: UserBrief;
   created_at: string;
 }

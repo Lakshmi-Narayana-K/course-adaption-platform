@@ -15,6 +15,7 @@ import { DeliveryPage } from "./pages/DeliveryPage";
 import { ProgramOpsQueuePage } from "./pages/ProgramOpsQueuePage";
 import { RolloutDetailPage } from "./pages/RolloutDetailPage";
 import { RolloutsPage } from "./pages/RolloutsPage";
+import { PlatformAdminPage } from "./pages/PlatformAdminPage";
 import { TermCalendarsPage } from "./pages/TermCalendarsPage";
 import { TransactionsPage } from "./pages/TransactionsPage";
 
@@ -30,6 +31,7 @@ export function App() {
   const canPrepareContent = Boolean(user?.permissions.includes("prepare_content"));
   const canLoadTeachOs = Boolean(user?.permissions.includes("load_teachos"));
   const canViewDelivery = Boolean(user?.permissions.includes("view_delivery"));
+  const canManagePlatform = Boolean(user?.permissions.includes("manage_platform"));
   const home = canViewDashboard
     ? "/dashboard"
     : canPrepareContent
@@ -68,6 +70,7 @@ export function App() {
             {canViewDashboard && <Route path="/transactions" element={<TransactionsPage />} />}
             {canViewInternal && <Route path="/contacts" element={<ContactsPage />} />}
             {canViewInternal && <Route path="/calendars" element={<TermCalendarsPage />} />}
+            {canManagePlatform && <Route path="/platform-admin" element={<PlatformAdminPage />} />}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         ) : (

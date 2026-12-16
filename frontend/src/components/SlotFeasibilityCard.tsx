@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 
 import { api } from "../api/client";
 import type { RolloutDetail, SlotFeasibilityStatus } from "../api/types";
-import { useCan } from "../auth/AuthContext";
+import { useAuth, useCan } from "../auth/AuthContext";
 import { cx } from "../lib/tremor/cx";
 import { errorMessage } from "../lib/useApi";
 import { Badge, Button, Card, ErrorBanner, Field, Input } from "./ui";
@@ -16,6 +16,7 @@ const STATUS_STYLE: Record<
   fits: { tone: "emerald", bar: "bg-emerald-500" },
   fits_with_buffer: { tone: "amber", bar: "bg-amber-500" },
   overflow: { tone: "rose", bar: "bg-red-500" },
+  estimate_missing: { tone: "slate", bar: "bg-gray-300" },
   unconfigured: { tone: "slate", bar: "bg-gray-300" },
 };
 
@@ -38,6 +39,7 @@ export function SlotFeasibilityCard({
   onChanged: () => Promise<void>;
 }) {
   const can = useCan();
+  const { user } = useAuth();
   const feasibility = rollout.slot_feasibility;
   const [editing, setEditing] = useState(false);
   const [requiredInput, setRequiredInput] = useState(toFieldString(rollout.estimated_slots_required));
@@ -51,8 +53,9 @@ export function SlotFeasibilityCard({
   if (!feasibility) return null;
 
   const isCsi = can("manage_rollouts");
+  const isCoordinator = rollout.coordinator?.id === user?.id;
   const isContentActive = can("prepare_content") && rollout.status === "with_content_team";
-  const canEdit = isCsi || isContentActive;
+  const canEdit = (isCsi && (can("approve_outgoing") || isCoordinator)) || isContentActive;
   const style = STATUS_STYLE[feasibility.status];
   const ltp = feasibility.ltp;
 

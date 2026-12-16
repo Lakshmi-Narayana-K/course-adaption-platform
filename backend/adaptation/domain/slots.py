@@ -182,9 +182,10 @@ def compute_slot_feasibility(
     total_available = base_available + buffer_slots
 
     if required_slots is None:
+        status_choice = SlotFeasibilityStatus.ESTIMATE_MISSING
         return SlotFeasibility(
-            status=SlotFeasibilityStatus.UNCONFIGURED,
-            status_display=SlotFeasibilityStatus.UNCONFIGURED.label,
+            status=status_choice,
+            status_display=status_choice.label,
             missing=("required_slots",),
             raw_working_days=capacity.raw_working_days,
             net_teaching_days=capacity.net_teaching_days,

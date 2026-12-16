@@ -86,7 +86,10 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
     }
   }
   if (!response.ok) {
-    if (response.status === 401) tokenStore.clear();
+    if (response.status === 401 && token) {
+      tokenStore.clear();
+      window.dispatchEvent(new CustomEvent("session-expired"));
+    }
     const { message, code, fields } = messageFrom(data, response.status);
     throw new ApiError(response.status, message, code, fields);
   }
@@ -99,6 +102,7 @@ export const api = {
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
   put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),
   patch: <T>(path: string, body: unknown) => request<T>("PATCH", path, body),
+  delete: (path: string) => request<void>("DELETE", path),
 };
 
 /** Fetches a protected file (``/api/v1/...`` URL from the API) with the session token. */

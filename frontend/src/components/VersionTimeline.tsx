@@ -1,4 +1,4 @@
-import { Eye, FileText } from "lucide-react";
+import { Columns2, Eye, FileText } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 
@@ -54,7 +54,7 @@ export function VersionBadge({ version }: { version: VersionBrief }) {
 }
 
 const REVIEW_BADGES: Record<Exclude<ReviewStatus, "approved">, { label: string; className: string }> = {
-  awaiting_csi_head: { label: "Awaiting CSI Head approval", className: "bg-violet-100 text-violet-800" },
+  awaiting_csi_head: { label: "Pending approval", className: "bg-violet-100 text-violet-800" },
   changes_requested: { label: "Changes requested by CSI Head", className: "bg-orange-100 text-orange-800" },
   superseded: { label: "Replaced by a newer upload", className: "bg-gray-100 text-gray-600" },
 };
@@ -70,13 +70,27 @@ function ReviewBadge({ status }: { status: ReviewStatus }) {
  * uploads still waiting on the CSI Head sit above it, and older versions stay folded away
  * until asked for, each expanding to its details.
  */
-export function VersionTimeline({ versions, emptyText = "No versions yet.", onView }: { versions: CourseVersion[]; emptyText?: string; onView: (version: CourseVersion) => void }) {
+export function VersionTimeline({
+  versions,
+  emptyText = "No versions yet.",
+  onView,
+  onCompare,
+}: {
+  versions: CourseVersion[];
+  emptyText?: string;
+  onView: (version: CourseVersion) => void;
+  onCompare?: (primary: CourseVersion, compareWith: CourseVersion) => void;
+}) {
+  const olderThan = (versionId: string) => {
+    const index = versions.findIndex((version) => version.id === versionId);
+    return index >= 0 && index + 1 < versions.length ? versions[index + 1] : null;
+  };
   const [showOlder, setShowOlder] = useState(false);
   if (!versions.length) return <EmptyState>{emptyText}</EmptyState>;
-  const currentIndex = Math.max(0, versions.findIndex((version) => version.review_status === "approved"));
-  const unapproved = versions.slice(0, currentIndex);
-  const current = versions[currentIndex];
-  const older = versions.slice(currentIndex + 1);
+  const approvedIndex = versions.findIndex((version) => version.review_status === "approved");
+  const unapproved = approvedIndex >= 0 ? versions.slice(0, approvedIndex) : versions;
+  const current = approvedIndex >= 0 ? versions[approvedIndex] : null;
+  const older = approvedIndex >= 0 ? versions.slice(approvedIndex + 1) : [];
 
   return (
     <div>
@@ -85,30 +99,32 @@ export function VersionTimeline({ versions, emptyText = "No versions yet.", onVi
           {unapproved.map((version) => (
             <motion.div key={version.id} layout initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: EASE_OUT }} className="relative">
               <span className="absolute -left-[26px] top-3.5 size-2 rounded-full bg-violet-400 ring-2 ring-white" />
-              <VersionDetails version={version} onView={onView} />
+              <VersionDetails version={version} olderVersion={olderThan(version.id)} onView={onView} onCompare={onCompare} />
             </motion.div>
           ))}
         </AnimatePresence>
-        <AnimatePresence initial={false}>
-          <motion.div
-            key={current.id}
-            layout
-            initial={{ opacity: 0, y: -12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, ease: EASE_OUT }}
-            className="relative"
-          >
-            <span className="absolute -left-[27px] top-3 flex size-3 items-center justify-center">
-              <span className="absolute size-3 animate-ping rounded-full bg-blue-400 opacity-40 motion-reduce:animate-none" />
-              <span className="relative size-2.5 rounded-full bg-blue-600 ring-2 ring-white" />
-            </span>
-            <VersionDetails version={current} current onView={onView} />
-          </motion.div>
-        </AnimatePresence>
+        {current && (
+          <AnimatePresence initial={false}>
+            <motion.div
+              key={current.id}
+              layout
+              initial={{ opacity: 0, y: -12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35, ease: EASE_OUT }}
+              className="relative"
+            >
+              <span className="absolute -left-[27px] top-3 flex size-3 items-center justify-center">
+                <span className="absolute size-3 animate-ping rounded-full bg-blue-400 opacity-40 motion-reduce:animate-none" />
+                <span className="relative size-2.5 rounded-full bg-blue-600 ring-2 ring-white" />
+              </span>
+              <VersionDetails version={current} current olderVersion={olderThan(current.id)} onView={onView} onCompare={onCompare} />
+            </motion.div>
+          </AnimatePresence>
+        )}
         <Collapse open={showOlder} className="-ml-8 pl-8">
           <ol aria-label="Older versions" className="space-y-2 pt-1">
             {older.map((version) => (
-              <OlderVersion key={version.id} version={version} onView={onView} />
+              <OlderVersion key={version.id} version={version} olderVersion={olderThan(version.id)} onView={onView} onCompare={onCompare} />
             ))}
           </ol>
         </Collapse>
@@ -122,7 +138,19 @@ export function VersionTimeline({ versions, emptyText = "No versions yet.", onVi
   );
 }
 
-function VersionDetails({ version, current = false, onView }: { version: CourseVersion; current?: boolean; onView: (version: CourseVersion) => void }) {
+function VersionDetails({
+  version,
+  current = false,
+  olderVersion = null,
+  onView,
+  onCompare,
+}: {
+  version: CourseVersion;
+  current?: boolean;
+  olderVersion?: CourseVersion | null;
+  onView: (version: CourseVersion) => void;
+  onCompare?: (primary: CourseVersion, compareWith: CourseVersion) => void;
+}) {
   const kind = documentKind(version);
   return (
     <div
@@ -133,7 +161,9 @@ function VersionDetails({ version, current = false, onView }: { version: CourseV
     >
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-semibold text-gray-900">{versionName(version)}</span>
-        {current && <span className="rounded-full bg-blue-600 px-2 py-0.5 text-xs font-medium text-white">Current</span>}
+        {current && version.review_status === "approved" && (
+          <span className="rounded-full bg-blue-600 px-2 py-0.5 text-xs font-medium text-white">Current</span>
+        )}
         <ReviewBadge status={version.review_status} />
         <span className="text-xs text-gray-500">
           {version.created_by.full_name} · {formatDateTime(version.created_at)}
@@ -147,9 +177,16 @@ function VersionDetails({ version, current = false, onView }: { version: CourseV
       )}
       <div className="mt-2 flex items-center gap-3 text-xs text-gray-500">
         {kind !== "none" && (
-          <Button variant={current ? "primary" : "secondary"} onClick={() => onView(version)}>
-            <Eye className="size-4" /> View document
-          </Button>
+          <>
+            <Button variant={current ? "primary" : "secondary"} onClick={() => onView(version)}>
+              <Eye className="size-4" /> View document
+            </Button>
+            {olderVersion && documentKind(olderVersion) !== "none" && onCompare && (
+              <Button variant="ghost" onClick={() => onCompare(version, olderVersion)}>
+                <Columns2 className="size-4" /> Compare with previous
+              </Button>
+            )}
+          </>
         )}
         <span>{kind === "word" ? documentFilename(version) : kind === "google" ? "Google document" : "No document"}</span>
       </div>
@@ -157,7 +194,17 @@ function VersionDetails({ version, current = false, onView }: { version: CourseV
   );
 }
 
-function OlderVersion({ version, onView }: { version: CourseVersion; onView: (version: CourseVersion) => void }) {
+function OlderVersion({
+  version,
+  olderVersion = null,
+  onView,
+  onCompare,
+}: {
+  version: CourseVersion;
+  olderVersion?: CourseVersion | null;
+  onView: (version: CourseVersion) => void;
+  onCompare?: (primary: CourseVersion, compareWith: CourseVersion) => void;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <li className="relative">
@@ -179,7 +226,7 @@ function OlderVersion({ version, onView }: { version: CourseVersion; onView: (ve
       </button>
       <Collapse open={open}>
         <div className="pt-1">
-          <VersionDetails version={version} onView={onView} />
+          <VersionDetails version={version} olderVersion={olderVersion} onView={onView} onCompare={onCompare} />
         </div>
       </Collapse>
     </li>

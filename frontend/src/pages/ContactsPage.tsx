@@ -84,12 +84,13 @@ function ContactModal({ contact, universities, onClose, onSaved }: { contact: Co
   const [designation, setDesignation] = useState(contact?.designation ?? "dean");
   const [email, setEmail] = useState(contact?.email ?? "");
   const [phone, setPhone] = useState(contact?.phone ?? "");
+  const [hasPortalLogin, setHasPortalLogin] = useState(contact?.has_portal_login ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
     setBusy(true);
     setError(null);
-    const payload = { name, designation, email, phone };
+    const payload = { name, designation, email, phone, has_portal_login: hasPortalLogin };
     try {
       if (contact) await api.patch(`/contacts/${contact.id}/`, payload);
       else await api.post("/contacts/", { ...payload, university_id: universityId });
@@ -114,6 +115,12 @@ function ContactModal({ contact, universities, onClose, onSaved }: { contact: Co
         </Field>
         <Field label="Designation">
           <Select value={designation} onChange={(event) => setDesignation(event.target.value)} options={meta?.enums.ContactDesignation ?? []} />
+        </Field>
+        <Field label="Portal access" hint="Mark contacts who have their own university login.">
+          <label className="flex items-center gap-2 text-sm text-gray-700">
+            <input type="checkbox" checked={hasPortalLogin} onChange={(event) => setHasPortalLogin(event.target.checked)} />
+            Has portal login
+          </label>
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Email">

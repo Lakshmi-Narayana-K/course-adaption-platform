@@ -184,6 +184,9 @@ class Command(BaseCommand):
         self.head_actor = build_actor(self.head)
         self.csi_actor = build_actor(self.csi)
         self.csi2_actor = build_actor(self.csi2)
+        for index, university in enumerate(self.universities.values()):
+            university.default_coordinator = self.csi if index % 2 == 0 else self.csi2
+            university.save(update_fields=["default_coordinator"])
 
     # ------------------------------------------------------------------ #
     # Courses and base versions

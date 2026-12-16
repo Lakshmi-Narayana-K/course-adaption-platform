@@ -1,6 +1,7 @@
-import { Activity, BookOpen, CalendarDays, Gauge, Inbox, Layers, LogOut, PackageCheck, Rocket, Truck, Users } from "lucide-react";
-import { motion } from "motion/react";
+import { Activity, BookOpen, CalendarDays, Gauge, Inbox, Layers, LogOut, Menu, PackageCheck, Rocket, Settings, Truck, Users, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import type { ComponentType } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import type { Permission, Role } from "../api/types";
@@ -87,6 +88,13 @@ const NAV: NavSection[] = [
     items: [
       { to: "/calendars", label: "Term calendars", icon: CalendarDays, permission: "view_internal", hint: sameForAll("Teaching days & slot buffers") },
       { to: "/contacts", label: "Contacts", icon: Users, permission: "view_internal", hint: sameForAll("University people CSI works with") },
+      {
+        to: "/platform-admin",
+        label: "Platform admin",
+        icon: Settings,
+        permission: "manage_platform",
+        hint: sameForAll("Archive test data and manage roles"),
+      },
     ],
   },
 ];
@@ -101,10 +109,14 @@ export function Layout() {
   );
   const section = `/${location.pathname.split("/")[1] ?? ""}`;
   const readOnly = !user.permissions.some((permission) => !permission.startsWith("view_"));
+  const [navOpen, setNavOpen] = useState(false);
 
-  return (
-    <div className="flex h-screen overflow-hidden bg-gray-50">
-      <aside className="flex h-full w-60 shrink-0 flex-col border-r border-gray-200 bg-white">
+  useEffect(() => {
+    setNavOpen(false);
+  }, [location.pathname]);
+
+  const navInner = (
+    <>
         <div className="flex shrink-0 items-start justify-between gap-2 border-b border-gray-100 px-4 py-4">
           <div>
             <div className="text-sm font-semibold text-blue-700">Course Adaptation</div>
@@ -154,8 +166,47 @@ export function Layout() {
             <LogOut className="h-3.5 w-3.5" /> Sign out
           </button>
         </div>
-      </aside>
-      <main className="min-w-0 flex-1 overflow-y-auto p-6">
+    </>
+  );
+
+  return (
+    <div className="flex h-screen overflow-hidden bg-gray-50">
+      <aside className="hidden h-full w-60 shrink-0 flex-col border-r border-gray-200 bg-white md:flex">{navInner}</aside>
+      <AnimatePresence>
+        {navOpen && (
+          <>
+            <motion.button
+              type="button"
+              aria-label="Close menu"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-40 bg-black/40 md:hidden"
+              onClick={() => setNavOpen(false)}
+            />
+            <motion.aside
+              initial={{ x: "-100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "-100%" }}
+              transition={{ duration: 0.25, ease: EASE_OUT }}
+              className="fixed inset-y-0 left-0 z-50 flex w-60 flex-col border-r border-gray-200 bg-white shadow-xl md:hidden"
+            >
+              <button type="button" aria-label="Close navigation" className="absolute right-2 top-3 rounded-md p-1.5 text-gray-500 hover:bg-gray-100" onClick={() => setNavOpen(false)}>
+                <X className="size-5" />
+              </button>
+              {navInner}
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
+      <main className="min-w-0 flex-1 overflow-y-auto p-4 md:p-6">
+        <button
+          type="button"
+          className="mb-3 inline-flex items-center gap-2 rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 shadow-sm md:hidden"
+          onClick={() => setNavOpen(true)}
+        >
+          <Menu className="size-4" /> Menu
+        </button>
         <motion.div key={location.pathname} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease: EASE_OUT }}>
           <Outlet />
         </motion.div>

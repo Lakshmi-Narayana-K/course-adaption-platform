@@ -136,6 +136,7 @@ class SlotFeasibilityStatus(models.TextChoices):
     FITS = "fits", "Fits within base slots"
     FITS_WITH_BUFFER = "fits_with_buffer", "Fits with buffer slots"
     OVERFLOW = "overflow", "Exceeds available slots"
+    ESTIMATE_MISSING = "estimate_missing", "Slot estimate missing"
     UNCONFIGURED = "unconfigured", "Calendar or LTP not set"
 
 

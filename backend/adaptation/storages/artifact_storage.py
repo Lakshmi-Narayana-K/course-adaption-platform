@@ -27,7 +27,14 @@ class ArtifactStorageService:
             return
         if uploaded_file.size > MAX_ARTIFACT_SIZE_BYTES:
             raise DomainError("Attachments must be 50 MB or smaller.", code="file_too_large")
-        getattr(instance, file_field).save(uploaded_file.name, uploaded_file, save=False)
+        try:
+            getattr(instance, file_field).save(uploaded_file.name, uploaded_file, save=False)
+        except OSError as exc:
+            raise DomainError(
+                "This environment cannot store uploaded files. Use a Google Docs link instead, "
+                "or run the portal locally for Word uploads.",
+                code="file_storage_unavailable",
+            ) from exc
         if name_field:
             setattr(instance, name_field, uploaded_file.name[:255])
 

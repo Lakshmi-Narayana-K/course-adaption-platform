@@ -8,7 +8,13 @@ import { LoginPage } from "./LoginPage";
 const me = { id: 1, username: "demo_csi", full_name: "Priya Sharma", email: "", role: "csi_member", role_display: "CSI Coordinator (Member)", program: null, university: null, permissions: ["manage_courses"] };
 
 function respond(body: unknown, status = 200) {
-  return Promise.resolve({ status, ok: status < 400, json: () => Promise.resolve(body) });
+  const text = typeof body === "string" ? body : JSON.stringify(body);
+  return Promise.resolve({
+    status,
+    ok: status < 400,
+    text: () => Promise.resolve(text),
+    json: () => Promise.resolve(typeof body === "string" ? JSON.parse(body) : body),
+  });
 }
 
 afterEach(() => vi.unstubAllGlobals());

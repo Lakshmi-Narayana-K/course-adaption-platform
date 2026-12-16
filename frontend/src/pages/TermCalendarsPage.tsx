@@ -203,8 +203,29 @@ function CalendarModal({
   const [notes, setNotes] = useState(calendar?.notes ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dateInvalid = endDate < startDate;
+  const rawDays = useMemo(() => {
+    if (dateInvalid || !startDate || !endDate) return 0;
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+    const teachingDaysPerWeek = Math.min(6, Math.max(1, Number.parseInt(daysPerWeek, 10) || 5));
+    let count = 0;
+    for (let cursor = new Date(start); cursor <= end; cursor.setDate(cursor.getDate() + 1)) {
+      if (cursor.getDay() < teachingDaysPerWeek) count += 1;
+    }
+    return count;
+  }, [startDate, endDate, daysPerWeek, dateInvalid]);
+  const netTeaching = Math.max(
+    0,
+    rawDays - Math.max(0, Number.parseInt(examPrepDays, 10) || 0) - Math.max(0, Number.parseInt(excludedDays, 10) || 0),
+  );
+  const teachingWeeks = (Number.parseInt(daysPerWeek, 10) || 5) > 0 ? (netTeaching / (Number.parseInt(daysPerWeek, 10) || 5)).toFixed(1) : "0";
 
   const save = async () => {
+    if (dateInvalid) {
+      setError("End date must be on or after the start date.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -238,9 +259,18 @@ function CalendarModal({
           <Field label="Semester start date">
             <Input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} />
           </Field>
-          <Field label="Semester end date">
+          <Field label="Semester end date" error={dateInvalid ? "Must be on or after the start date." : null}>
             <Input type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} />
           </Field>
+        </div>
+        <div className="rounded-md border border-blue-100 bg-blue-50/50 px-3 py-2 text-xs text-gray-700">
+          <strong className="text-gray-900">Preview: </strong>
+          {dateInvalid ? "Fix the date range to see teaching days." : (
+            <>
+              {rawDays} working days in range → <strong>{netTeaching}</strong> net teaching days (
+              {teachingWeeks} weeks at {daysPerWeek} days/wk) · buffer slots: {bufferSlots || 0}
+            </>
+          )}
         </div>
         <div className="grid gap-3 sm:grid-cols-4">
           <Field label="Teaching days / wk">

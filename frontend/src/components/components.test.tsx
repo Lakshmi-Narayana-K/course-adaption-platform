@@ -83,7 +83,17 @@ describe("TransitionActions", () => {
 
   it("requires a content team before handing over", async () => {
     const team = { id: "t1", name: "Python team", members: [{ id: 5, username: "demo_content", full_name: "Deepa Rao", email: "", role: "content_team" }] };
-    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve([team]) })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve({
+          status: 200,
+          ok: true,
+          json: () => Promise.resolve([team]),
+          text: () => Promise.resolve(JSON.stringify([team])),
+        }),
+      ),
+    );
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(<TransitionActions actions={[{ action: "hand_over_to_content", label: "Hand over to content team", to_state: "with_content_team", requires_reason: false }]} onSubmit={onSubmit} />);
     fireEvent.click(screen.getByRole("button", { name: "Hand over to content team" }));

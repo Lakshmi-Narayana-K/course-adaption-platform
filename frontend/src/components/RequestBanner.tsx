@@ -3,7 +3,8 @@ import { motion } from "motion/react";
 import { useState } from "react";
 
 import { api } from "../api/client";
-import type { EditSla, RequestRound, RequestedEdit } from "../api/types";
+import type { CourseVersion, EditSla, RequestRound, RequestedEdit } from "../api/types";
+import { versionName } from "./VersionTimeline";
 import { formatDateTime, timeSince } from "../lib/format";
 import { Collapse, DisclosureButton, EASE_OUT } from "../lib/motion";
 import { cx } from "../lib/tremor/cx";
@@ -45,6 +46,8 @@ export interface RequestBannerProps {
   canMarkEdits: boolean;
   /** The university may add edits to its open request. */
   canAddEdits: boolean;
+  /** Course documents available when linking an edit to a version. */
+  documentVersions?: CourseVersion[];
   onChanged: () => Promise<void>;
 }
 
@@ -117,6 +120,9 @@ function EditList({ round, onToggle, busyId }: { round: RequestRound; onToggle?:
           <span className={cx("min-w-0 whitespace-pre-wrap", edit.done ? "text-gray-500" : "text-gray-900")}>
             {edit.description}
             {edit.added_later && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">Added later</span>}
+            {edit.addressed_in_version && (
+              <span className="ml-2 text-xs text-emerald-700">→ {versionName(edit.addressed_in_version)}</span>
+            )}
             {round.state === "addressed" && edit.done === false && <span className="ml-2 text-xs text-gray-500">Not addressed</span>}
           </span>
         </li>
@@ -125,8 +131,20 @@ function EditList({ round, onToggle, busyId }: { round: RequestRound; onToggle?:
   );
 }
 
-function ActiveRequest({ round, universityCode, internal, editSla, rolloutId, canMarkEdits, canAddEdits, onChanged }: RequestBannerProps & { round: RequestRound }) {
+function ActiveRequest({
+  round,
+  universityCode,
+  internal,
+  editSla,
+  rolloutId,
+  canMarkEdits,
+  canAddEdits,
+  documentVersions = [],
+  onChanged,
+}: RequestBannerProps & { round: RequestRound }) {
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [linkEdit, setLinkEdit] = useState<RequestedEdit | null>(null);
+  const [linkVersionId, setLinkVersionId] = useState("");
   const [adding, setAdding] = useState(false);
   const [newEdits, setNewEdits] = useState<string[]>([""]);
   const [saving, setSaving] = useState(false);
@@ -154,17 +172,31 @@ function ActiveRequest({ round, universityCode, internal, editSla, rolloutId, ca
         : "Update the document to address this, then ask the CSI Head again.";
   const progress = progressText(round);
 
-  const toggle = async (edit: RequestedEdit) => {
+  const toggle = async (edit: RequestedEdit, addressedInVersionId?: string | null) => {
     setBusyId(edit.id);
     setError(null);
     try {
-      await api.post(`/rollouts/${rolloutId}/edits/${edit.id}/`, { done: !edit.done });
+      const markingDone = !edit.done;
+      await api.post(`/rollouts/${rolloutId}/edits/${edit.id}/`, {
+        done: markingDone,
+        ...(markingDone && addressedInVersionId ? { addressed_in_version_id: addressedInVersionId } : {}),
+      });
+      setLinkEdit(null);
       await onChanged();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setBusyId(null);
     }
+  };
+
+  const requestToggle = (edit: RequestedEdit) => {
+    if (!edit.done && canMarkEdits && documentVersions.length) {
+      setLinkEdit(edit);
+      setLinkVersionId(documentVersions[0]?.id ?? "");
+      return;
+    }
+    void toggle(edit);
   };
 
   const addEdits = async () => {
@@ -221,7 +253,11 @@ function ActiveRequest({ round, universityCode, internal, editSla, rolloutId, ca
         </div>
       )}
       <div className={cx("mx-4 mb-3 rounded-md border-l-4 bg-white px-4 py-3 text-sm text-gray-900 shadow-sm", fromUniversity ? "border-amber-400" : "border-orange-400")}>
-        {round.edits.length ? <EditList round={round} onToggle={canMarkEdits ? (edit) => void toggle(edit) : undefined} busyId={busyId} /> : <p className="whitespace-pre-wrap">{round.reason}</p>}
+        {round.edits.length ? (
+          <EditList round={round} onToggle={canMarkEdits ? requestToggle : undefined} busyId={busyId} />
+        ) : (
+          <p className="whitespace-pre-wrap">{round.reason}</p>
+        )}
         {canAddEdits && fromUniversity && (
           <div className="mt-3">
             <Button variant="secondary" onClick={() => setAdding(true)}>
@@ -231,6 +267,33 @@ function ActiveRequest({ round, universityCode, internal, editSla, rolloutId, ca
         )}
       </div>
       <p className="px-4 pb-3 text-xs text-gray-600">{nextStep}</p>
+      <Modal open={Boolean(linkEdit)} title="Link edit to document version" onClose={() => setLinkEdit(null)}>
+        <p className="mb-3 text-sm text-gray-700">Which uploaded version addresses this edit point?</p>
+        <select
+          aria-label="Addressed in version"
+          className="w-full rounded-md border border-gray-300 px-2.5 py-1.5 text-sm"
+          value={linkVersionId}
+          onChange={(event) => setLinkVersionId(event.target.value)}
+        >
+          {documentVersions.map((version) => (
+            <option key={version.id} value={version.id}>
+              {versionName(version)} · {formatDateTime(version.created_at)}
+            </option>
+          ))}
+        </select>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setLinkEdit(null)}>
+            Cancel
+          </Button>
+          <Button
+            busy={busyId === linkEdit?.id}
+            disabled={!linkEdit || !linkVersionId}
+            onClick={() => linkEdit && void toggle(linkEdit, linkVersionId)}
+          >
+            Mark done
+          </Button>
+        </div>
+      </Modal>
       <Modal open={adding} title="Add more edits" onClose={() => setAdding(false)} wide>
         <div className="space-y-3">
           <p className="rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-800">These are added to your open request. CSI is notified and includes them in the same revision.</p>

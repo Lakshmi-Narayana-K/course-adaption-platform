@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 
 import { api } from "../api/client";
 import type { Rollout } from "../api/types";
+import { useAuth } from "../auth/AuthContext";
 import { VersionBadge } from "../components/VersionTimeline";
 import { Card, EmptyState, ErrorBanner, PageHeader, Spinner, StatusPill, Table, Td } from "../components/ui";
 import { formatDateTime, timeSince } from "../lib/format";
@@ -11,6 +12,7 @@ import { useApi } from "../lib/useApi";
 
 /** The content team's queue (only their team's rollouts): work handed to them, what is in sequence review or Program Ops, and what went live. */
 export function ContentQueuePage() {
+  const { meta } = useAuth();
   const queue = useApi(() => api.get<Rollout[]>("/rollouts/", { status: "with_content_team" }), []);
   const downstream = useApi(() => api.get<Rollout[]>("/rollouts/", { status: "csi_sequence_review,with_program_ops" }), []);
   const live = useApi(() => api.get<Rollout[]>("/rollouts/", { status: "live" }), []);
@@ -65,7 +67,7 @@ export function ContentQueuePage() {
                   </Link>
                 </Td>
                 <Td>
-                  <StatusPill status={rollout.status} />
+                  <StatusPill meta={meta} status={rollout.status} stage={rollout.content_stage} />
                 </Td>
                 <Td>{rollout.coordinator?.full_name ?? "—"}</Td>
                 <Td className="text-xs text-gray-500">{formatDateTime(rollout.prod_sequence_submitted_at)}</Td>

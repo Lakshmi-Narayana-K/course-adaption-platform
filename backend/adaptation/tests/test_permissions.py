@@ -30,8 +30,9 @@ def test_role_table_is_the_admin_member_contract():
         Permission.MANAGE_UNIVERSITY_REQUIREMENTS,
     }
     assert ROLE_PERMISSIONS[Role.UNIVERSITY_MEMBER] == {Permission.COMMENT}
-    assert ROLE_PERMISSIONS[Role.PLATFORM_ADMIN] == {Permission.VIEW_DASHBOARD,
-                                                     Permission.VIEW_INTERNAL}
+    assert ROLE_PERMISSIONS[Role.PLATFORM_ADMIN] == {
+        Permission.VIEW_DASHBOARD, Permission.VIEW_INTERNAL, Permission.MANAGE_PLATFORM,
+    }
 
 
 def test_me_returns_the_permission_list(world):

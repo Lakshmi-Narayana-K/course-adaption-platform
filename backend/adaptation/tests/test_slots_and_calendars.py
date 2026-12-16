@@ -162,7 +162,7 @@ def test_course_ltp_term_calendar_and_rollout_override_api_end_to_end(world):
     world.act(rollout, world.csi, "hand_over_to_content", content_team=world.team)
 
     initial = csi.get(f"/api/v1/rollouts/{rollout.pk}/").data
-    assert initial["slot_feasibility"]["status"] == SlotFeasibilityStatus.UNCONFIGURED
+    assert initial["slot_feasibility"]["status"] == SlotFeasibilityStatus.ESTIMATE_MISSING
     assert initial["slot_feasibility"]["missing"] == ["required_slots"]
     assert initial["slot_feasibility"]["base_available_slots"] == 39
 

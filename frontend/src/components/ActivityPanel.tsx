@@ -6,7 +6,8 @@ import { api, downloadFile, toFormData } from "../api/client";
 import type { AuditLog, Communication, Contact } from "../api/types";
 import { useAuth, useCan } from "../auth/AuthContext";
 import { EVENT_TEXT } from "../lib/events";
-import { formatDateTime, formatDuration, labelFor } from "../lib/format";
+import { formatDateTime, formatDuration, labelFor, timeSince } from "../lib/format";
+import { useNowMinute } from "../lib/useNowMinute";
 import { EASE_OUT } from "../lib/motion";
 import { errorMessage, useApi } from "../lib/useApi";
 import { FileDropzone } from "./FileDropzone";
@@ -104,6 +105,7 @@ export function ActivityPanel({
 }
 
 function EventItem({ log }: { log: AuditLog }) {
+  const now = useNowMinute();
   const { meta } = useAuth();
   const statusEnum = "RolloutStatus";
   const note = typeof log.after_data.note === "string" && !REASON_EVENTS.has(log.event_type) ? log.after_data.note : "";
@@ -131,13 +133,18 @@ function EventItem({ log }: { log: AuditLog }) {
           </div>
         )}
         {note && <div className="text-xs text-gray-600">Note: {note}</div>}
-        <div className="text-xs text-gray-400">{formatDateTime(log.created_at)}</div>
+        <div className="text-xs text-gray-400">
+          {formatDateTime(log.created_at)}
+          <span className="text-gray-300"> · </span>
+          {timeSince(log.created_at, now)} ago
+        </div>
       </div>
     </motion.li>
   );
 }
 
 function CommunicationItem({ entry }: { entry: Communication }) {
+  const now = useNowMinute();
   const can = useCan();
   const isLog = entry.entry_type === "interaction_log";
   return (
@@ -155,7 +162,9 @@ function CommunicationItem({ entry }: { entry: Communication }) {
         {entry.on_behalf_of && <span>on behalf of {entry.on_behalf_of}</span>}
         {isLog && <Badge tone="indigo">{entry.channel}</Badge>}
         {entry.visibility === "internal" && can("view_internal") && <Badge tone="amber">CSI only</Badge>}
-        <span>{formatDateTime(entry.occurred_at)}</span>
+        <span>
+          {formatDateTime(entry.occurred_at)} ({timeSince(entry.occurred_at, now)} ago)
+        </span>
       </div>
       {(entry.participants_text || entry.contacts.length > 0) && (
         <div className="mt-1 text-xs text-gray-500">

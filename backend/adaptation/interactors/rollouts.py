@@ -8,14 +8,16 @@ from adaptation.constants.enums import (
     ContentStage,
     InitiatedBySide,
     RolloutStatus,
+    SlotFeasibilityStatus,
 )
+from adaptation.domain.slots import compute_slot_feasibility
 from adaptation.constants.permissions import Permission
 from adaptation.domain import access_policy as policy
 from adaptation.domain.access_policy import Actor
 from adaptation.domain.audit import record_audit, snapshot
 from adaptation.domain.state_machine import rollout_state_machine
 from adaptation.exceptions import DomainError
-from adaptation.interactors.common import edit_sla_snapshot, edits_due_at, seconds_since
+from adaptation.interactors.common import edit_sla_snapshot, edits_due_at, holidays, seconds_since
 from adaptation.interactors.communications import post_communication
 from adaptation.interactors.courses import approved_base_versions
 from adaptation.models import (
@@ -26,6 +28,7 @@ from adaptation.models import (
     RequestedEdit,
     Term,
     University,
+    UniversityTermCalendar,
 )
 
 APPROVAL_FIELDS = ("approved_by", "approved_at", "approval_note", "approval_on_behalf_of")
@@ -41,6 +44,45 @@ REASON_PREFIXES = {
 REQUEST_ROUND_CLOSED_BY = {
     "request_edits": RolloutStatus.AWAITING_UNIVERSITY_REVIEW,
 }
+RESEND_PREFIX = "Resending the same document: "
+
+
+def _slot_feasibility(rollout: CourseRollout):
+    calendar = UniversityTermCalendar.objects.filter(
+        university_id=rollout.university_id, term_id=rollout.term_id,
+    ).first()
+    return compute_slot_feasibility(
+        calendar=calendar,
+        course=rollout.course,
+        rollout=rollout,
+        holidays=holidays(),
+    )
+
+
+def _ensure_resend_rules(rollout: CourseRollout, action: str, *, resend_same_version: bool,
+                          note: str) -> None:
+    if action != "send_to_university":
+        return
+    if rollout.status != RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY:
+        return
+    log = _latest_request_log(rollout)
+    if log is None or log.event_type != "status_changed:request_edits":
+        return
+    if rollout.audit_logs.filter(
+        event_type="version_uploaded", created_at__gte=log.created_at,
+    ).exists():
+        return
+    if not resend_same_version:
+        raise DomainError(
+            "Upload a revised document after the university's edit request, or confirm you are "
+            "sending the same document again.",
+            code="resend_requires_confirmation",
+        )
+    if not (note or "").strip():
+        raise DomainError(
+            "Say why you are sending the same document again.",
+            code="reason_required",
+        )
 
 
 @transaction.atomic
@@ -125,7 +167,41 @@ def request_adaptation(
     policy.require(actor, Permission.REQUEST_ADAPTATION)
     if not actor.is_university_scoped:
         raise DomainError("Only university users can request adaptation from this endpoint.")
-    university = University.objects.get(pk=actor.university_id)
+    from django.contrib.auth import get_user_model
+
+    from adaptation.constants.enums import Role
+
+    User = get_user_model()
+    university = University.objects.select_related("default_coordinator").get(
+        pk=actor.university_id,
+    )
+    coordinator = university.default_coordinator
+    if coordinator is None:
+        coordinator = (
+            User.objects.filter(
+                is_active=True,
+                profile__role=Role.CSI_ADMIN,
+                profile__program_id=university.program_id,
+            )
+            .order_by("username")
+            .first()
+        )
+    if coordinator is None:
+        coordinator = (
+            User.objects.filter(
+                is_active=True,
+                profile__role=Role.CSI_MEMBER,
+                profile__program_id=university.program_id,
+            )
+            .order_by("username")
+            .first()
+        )
+    if coordinator is None:
+        raise DomainError(
+            "No CSI coordinator is available for your program. Ask CSI to set a default "
+            "coordinator in Contacts.",
+            code="no_default_coordinator",
+        )
     base_version = approved_base_versions(course).first()
     if base_version is None:
         raise DomainError("This course is not available for adaptation yet.",
@@ -139,7 +215,7 @@ def request_adaptation(
     now = timezone.now()
     rollout = CourseRollout.objects.create(
         university=university, course=course, term=term,
-        coordinator=university.default_coordinator,
+        coordinator=coordinator,
         base_version=base_version, current_version=base_version,
         status=RolloutStatus.ADAPTATION_REQUESTED, status_changed_at=now,
         is_tentative=is_tentative, initiated_by_side=InitiatedBySide.UNIVERSITY,
@@ -163,12 +239,23 @@ def decline_adaptation_request(actor: Actor, rollout: CourseRollout, *, reason: 
     policy.ensure_university_access(actor, rollout.university_id)
     if rollout.status != RolloutStatus.ADAPTATION_REQUESTED:
         raise DomainError("Only pending adaptation requests can be declined.")
+    reason = (reason or "").strip()
+    if not reason:
+        raise DomainError("Say why the adaptation request is being declined.",
+                          code="reason_required")
+    rollout.adaptation_decline_reason = reason
+    rollout.save(update_fields=["adaptation_decline_reason", "updated_at"])
     _move(
         rollout,
         to_status=RolloutStatus.ADAPTATION_DECLINED,
         actor_user=actor.user,
         event_type="adaptation_declined",
-        extra_after={"reason": reason} if reason else {},
+        extra_after={"reason": reason},
+    )
+    post_communication(
+        actor, rollout=rollout,
+        body=f"CSI declined the adaptation request: {reason}",
+        reason_for="adaptation_declined",
     )
 
 
@@ -199,7 +286,7 @@ def _release_to_university(rollout: CourseRollout, now) -> dict:
     """Bookkeeping when a version reaches the university; returns extra audit data."""
     extra = {"released_version": rollout.current_version.label}
     rollout.released_version = rollout.current_version
-    rollout.sent_to_university_at = rollout.sent_to_university_at or now
+    rollout.sent_to_university_at = now
     snapshot_ = edit_sla_snapshot(rollout)
     if snapshot_ is not None:
         extra["edit_sla_met"] = snapshot_.remaining_seconds >= 0
@@ -227,6 +314,7 @@ def transition_rollout(
     available_slots_note: str = "",
     teachos_reference: str = "",
     edits: list[str] | None = None,
+    resend_same_version: bool = False,
 ) -> CourseRollout:
     """Move a rollout along the workflow.
 
@@ -235,9 +323,12 @@ def transition_rollout(
     ``estimated_slots_required``. Requesting edits takes ``edits`` (any number of points),
     tracked one by one.
     """
-    rollout = CourseRollout.objects.select_for_update().get(pk=rollout.pk)
+    rollout = CourseRollout.objects.select_for_update().select_related(
+        "course", "current_version",
+    ).get(pk=rollout.pk)
     policy.ensure_university_access(actor, rollout.university_id)
     policy.ensure_on_behalf_of_allowed(actor, on_behalf_of)
+    _ensure_resend_rules(rollout, action, resend_same_version=resend_same_version, note=note)
     edit_points = _clean_edits(edits)
     if action in REQUEST_ROUND_CLOSED_BY:
         edit_points = edit_points or _clean_edits([note])
@@ -287,6 +378,8 @@ def transition_rollout(
         if not link:
             raise DomainError("Add the Prod Sequence sheet link for CSI to review.",
                               code="prod_sequence_url_required")
+        rollout.content_stage = ContentStage.PROD_SEQUENCE_PREP
+        extra["content_stage"] = rollout.content_stage
         rollout.prod_sequence_url = link
         rollout.prod_sequence_submitted_at = now
         extra["prod_sequence_url"] = link
@@ -299,22 +392,49 @@ def transition_rollout(
     if action == "request_content_fixes":
         rollout.content_stage = ContentStage.FIXING_ISSUES
     if action == "hand_over_to_program_ops":
+        feasibility = _slot_feasibility(rollout)
+        if feasibility.status == SlotFeasibilityStatus.OVERFLOW:
+            overflow_reason = (note or "").strip()
+            if not overflow_reason:
+                raise DomainError(
+                    "The Prod Sequence exceeds available slots. Add a reason in the note field "
+                    "so Program Ops knows why you are handing over anyway.",
+                    code="overflow_reason_required",
+                )
+            rollout.slot_overflow_override_reason = overflow_reason
+            extra["slot_overflow_override_reason"] = overflow_reason
         rollout.handed_to_program_ops_at = now
         if available_slots_note:
             rollout.available_slots_note = available_slots_note
             extra["available_slots_note"] = available_slots_note
     if action == "mark_loaded_in_teachos":
+        reference = (teachos_reference or "").strip()
+        if not reference:
+            raise DomainError(
+                "Add the TeachOS / Campus Admin reference before marking Live.",
+                code="teachos_reference_required",
+            )
+        if rollout.deviations.filter(bos_reason="").exists():
+            raise DomainError(
+                "Each deviation in the register needs a BoS reason before the course goes Live.",
+                code="deviation_bos_required",
+            )
         rollout.teachos_loaded_at = now
         rollout.live_at = now
-        if teachos_reference:
-            rollout.teachos_reference = teachos_reference
-            extra["teachos_reference"] = teachos_reference
+        rollout.teachos_reference = reference
+        extra["teachos_reference"] = reference
     rollout = _move(rollout, to_status=to_status, actor_user=actor.user,
                     event_type=f"status_changed:{action}", on_behalf_of=on_behalf_of,
                     extra_after=extra)
     if action in REQUEST_ROUND_CLOSED_BY:
         _create_edits(rollout, _latest_request_log(rollout), edit_points, actor.user)
-    if action in REASON_PREFIXES:
+    if action == "send_to_university" and resend_same_version and (note or "").strip():
+        post_communication(
+            actor, rollout=rollout,
+            body=f"{RESEND_PREFIX}{note.strip()}",
+            on_behalf_of=on_behalf_of, reason_for=action,
+        )
+    elif action in REASON_PREFIXES:
         post_communication(actor, rollout=rollout, body=f"{REASON_PREFIXES[action]}{note}",
                            on_behalf_of=on_behalf_of, reason_for=action)
     return rollout
@@ -380,22 +500,42 @@ def add_requested_edits(actor: Actor, rollout: CourseRollout, *,
 
 
 @transaction.atomic
-def mark_requested_edit(actor: Actor, edit: RequestedEdit, *, done: bool) -> RequestedEdit:
+def mark_requested_edit(
+    actor: Actor,
+    edit: RequestedEdit,
+    *,
+    done: bool,
+    addressed_in_version_id=None,
+) -> RequestedEdit:
     """CSI ticks off a requested edit; the university sees it with the revision or new beta."""
+    from adaptation.models import CourseVersion
+
     policy.require(actor, Permission.MANAGE_COURSES)
     rollout = CourseRollout.objects.select_for_update().get(pk=edit.rollout_id)
     if _open_request_log(rollout) != edit.request_log:
         raise DomainError("This request was already answered with a revision.",
                           code="request_closed")
+    version = None
+    if done and addressed_in_version_id is not None:
+        version = CourseVersion.objects.filter(
+            pk=addressed_in_version_id, course_id=rollout.course_id,
+        ).first()
+        if version is None:
+            raise DomainError("That version does not belong to this course.", code="invalid_version")
     edit.done_at = timezone.now() if done else None
     edit.done_by = actor.user if done else None
-    edit.save(update_fields=["done_at", "done_by", "updated_at"])
+    edit.addressed_in_version = version if done else None
+    edit.save(update_fields=["done_at", "done_by", "addressed_in_version", "updated_at"])
     record_audit(
         entity_type=AuditEntityType.ROLLOUT,
         actor_user=actor.user,
         event_type="requested_edit_marked",
         rollout=rollout,
-        after={"edit": edit.description[:200], "done": done},
+        after={
+            "edit": edit.description[:200],
+            "done": done,
+            "addressed_in_version": str(version.pk) if version else None,
+        },
     )
     return edit
 
@@ -487,6 +627,13 @@ def update_rollout(actor: Actor, rollout: CourseRollout, data: dict) -> CourseRo
 @transaction.atomic
 def update_slot_planning(actor: Actor, rollout: CourseRollout, data: dict) -> CourseRollout:
     """Update slot estimates and per-rollout extra buffer classes for slot feasibility checks."""
+    from adaptation.constants.enums import Role
+
+    if actor.role == Role.CSI_MEMBER and rollout.coordinator_id != actor.user.id:
+        raise DomainError(
+            "Only the rollout coordinator or CSI Head can adjust slot planning.",
+            code="not_rollout_owner",
+        )
     if actor.can(Permission.MANAGE_ROLLOUTS):
         allowed = CSI_SLOT_PLANNING_FIELDS
     elif (actor.can(Permission.PREPARE_CONTENT)

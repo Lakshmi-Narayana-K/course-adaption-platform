@@ -2,8 +2,9 @@ import { AlertTriangle, ChevronDown, Loader2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 
-import type { ContentStage, RolloutStatus, SlaStatus } from "../api/types";
+import type { ContentStage, Meta, RolloutStatus, SlaStatus } from "../api/types";
 import { humanize } from "../lib/format";
+import { rolloutStatusLabel } from "../lib/statusLabels";
 import { Collapse, EASE_OUT } from "../lib/motion";
 import { cx } from "../lib/tremor/cx";
 import { Badge as TremorBadge, type BadgeProps } from "./tremor/Badge";
@@ -106,6 +107,7 @@ const STATUS_TONES: Record<RolloutStatus, string> = {
   live: "bg-emerald-50 text-emerald-800 ring-emerald-600/30",
 };
 
+/** @deprecated Use rolloutStatusLabel(meta, …) from ../lib/statusLabels — kept for CSV/filters without meta. */
 export const STATUS_LABELS: Record<RolloutStatus, string> = {
   adaptation_requested: "Adaptation requested",
   adaptation_declined: "Adaptation declined",
@@ -128,12 +130,24 @@ export const CONTENT_STAGE_LABELS: Record<ContentStage, string> = {
   fixing_issues: "Adjusting slots / content",
 };
 
-/** With the content team, the pill names the stage instead ("Content team · Content loading"). */
-export function StatusPill({ status, label, stage }: { status: string; label?: string; stage?: ContentStage | "" | null }) {
+/** With the content team, the pill appends the content stage from /meta/ enums. */
+export function StatusPill({
+  status,
+  label,
+  stage,
+  meta = null,
+}: {
+  status: string;
+  label?: string;
+  stage?: ContentStage | "" | null;
+  meta?: Meta | null;
+}) {
   const withStage = status === "with_content_team" && stage;
+  const resolved =
+    label ?? (meta ? rolloutStatusLabel(meta, status, stage) : (STATUS_LABELS[status as RolloutStatus] ?? humanize(status)));
   return (
     <TremorBadge variant="neutral" className={cx("py-0.5", STATUS_TONES[status as RolloutStatus], withStage && stage === "fixing_issues" && "bg-amber-50 text-amber-800 ring-amber-600/30")}>
-      {label ?? (withStage ? `Content team · ${CONTENT_STAGE_LABELS[stage]}` : (STATUS_LABELS[status as RolloutStatus] ?? humanize(status)))}
+      {resolved}
     </TremorBadge>
   );
 }
@@ -235,12 +249,28 @@ export function Modal({ open, title, onClose, children, wide = false }: { open: 
   );
 }
 
-export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+export function Field({
+  label,
+  hint,
+  required,
+  error,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  required?: boolean;
+  error?: string | null;
+  children: ReactNode;
+}) {
   return (
     <label className="block text-sm">
-      <span className="mb-1 block font-medium text-gray-900">{label}</span>
+      <span className="mb-1 block font-medium text-gray-900">
+        {label}
+        {required && <span className="text-rose-600"> *</span>}
+      </span>
       {children}
-      {hint && <span className="mt-1 block text-xs text-gray-500">{hint}</span>}
+      {error && <span className="mt-1 block text-xs text-rose-600">{error}</span>}
+      {hint && !error && <span className="mt-1 block text-xs text-gray-500">{hint}</span>}
     </label>
   );
 }
@@ -253,12 +283,20 @@ export function TextArea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
   return <Textarea rows={3} className={className} {...props} />;
 }
 
-export function Select({ options, placeholder, className, ...props }: SelectHTMLAttributes<HTMLSelectElement> & { options: { value: string; label: string }[]; placeholder?: string }) {
+export function Select({
+  options,
+  placeholder,
+  className,
+  ...props
+}: SelectHTMLAttributes<HTMLSelectElement> & {
+  options: { value: string; label: string; disabled?: boolean }[];
+  placeholder?: string;
+}) {
   return (
     <SelectNative className={cx("py-1.5", className)} {...props}>
       {placeholder !== undefined && <option value="">{placeholder}</option>}
       {options.map((option) => (
-        <option key={option.value} value={option.value}>
+        <option key={option.value} value={option.value} disabled={option.disabled}>
           {option.label}
         </option>
       ))}
@@ -305,4 +343,49 @@ export function Table({ headers, children }: { headers: ReactNode[]; children: R
 
 export function Td({ children, className }: { children: ReactNode; className?: string }) {
   return <TableCell className={cx("px-3 py-2 align-top text-gray-700", className)}>{children}</TableCell>;
+}
+
+/** Wide tables: first column stays visible while scrolling horizontally. */
+export function StickyTable({ headers, children }: { headers: ReactNode[]; children: ReactNode }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="min-w-full border-separate border-spacing-0 text-sm">
+        <thead>
+          <tr>
+            {headers.map((header, index) => (
+              <th
+                key={index}
+                className={cx(
+                  "border-b border-gray-200 bg-gray-50 px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-gray-500",
+                  index === 0 && "sticky left-0 z-10 min-w-[11rem] shadow-[1px_0_0_#e5e7eb]",
+                )}
+              >
+                {header}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
+  );
+}
+
+export function StickyTd({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <td className={cx("border-b border-gray-100 bg-white px-3 py-2 align-top text-gray-700", className)}>{children}</td>
+  );
+}
+
+export function StickyTdFirst({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <td
+      className={cx(
+        "sticky left-0 z-[1] border-b border-gray-100 bg-white px-3 py-2 align-top font-medium text-gray-900 shadow-[1px_0_0_#e5e7eb]",
+        className,
+      )}
+    >
+      {children}
+    </td>
+  );
 }

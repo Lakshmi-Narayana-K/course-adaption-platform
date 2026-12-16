@@ -31,6 +31,7 @@ export function StatusStepper({ steps, current, complete = false, failed = false
           const done = position < index || (position === index && complete);
           const active = position === index && !complete;
           const failedHere = position === index && failed;
+          const cancelled = failed && position > index;
           return (
             <li key={step.value} className="flex w-24 flex-col items-center gap-1.5 text-center text-xs" aria-current={position === index ? "step" : undefined}>
               <motion.span
@@ -42,12 +43,20 @@ export function StatusStepper({ steps, current, complete = false, failed = false
                   failedHere && "border-rose-500 bg-rose-500 text-white",
                   !failedHere && done && (accent === "emerald" ? "border-emerald-500 bg-emerald-500 text-white" : "border-blue-500 bg-blue-500 text-white"),
                   !failedHere && active && "border-blue-500 text-blue-600",
-                  !failedHere && !done && !active && "border-gray-300 text-gray-300",
+                  !failedHere && !done && !active && !cancelled && "border-gray-300 text-gray-300",
+                  cancelled && "border-gray-200 bg-gray-50 text-gray-300",
                 )}
               >
                 {failedHere ? <X className="size-3.5" /> : done ? <Check className="size-3.5" /> : <span className="size-2 rounded-full bg-current" />}
               </motion.span>
-              <span className={cx(position === index ? "font-medium text-gray-900" : done ? "text-gray-700" : "text-gray-400")}>{step.label}</span>
+              <span
+                className={cx(
+                  position === index ? "font-medium text-gray-900" : done ? "text-gray-700" : "text-gray-400",
+                  cancelled && "text-gray-300 line-through",
+                )}
+              >
+                {step.label}
+              </span>
             </li>
           );
         })}

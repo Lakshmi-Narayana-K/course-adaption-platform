@@ -3,10 +3,12 @@ import { afterEach, vi } from "vitest";
 import { api, ApiError, buildQuery, tokenStore, toFormData } from "./client";
 
 function mockFetch(status: number, body: unknown) {
+  const raw = typeof body === "string" ? body : JSON.stringify(body);
   const fetchMock = vi.fn().mockResolvedValue({
     status,
     ok: status >= 200 && status < 300,
     json: () => Promise.resolve(body),
+    text: () => Promise.resolve(raw),
   });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;

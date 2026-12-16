@@ -67,7 +67,7 @@ describe("VersionTimeline", () => {
       version("v1", { id: "b1", rollout: null, is_base: true }),
     ];
     render(<VersionTimeline versions={bases} onView={vi.fn()} />);
-    expect(screen.getByText("Awaiting CSI Head approval")).toBeInTheDocument();
+    expect(screen.getByText("Pending approval")).toBeInTheDocument();
     const current = screen.getByText("Current").parentElement as HTMLElement;
     expect(within(current).getByText("Base v1")).toBeInTheDocument();
   });

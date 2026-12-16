@@ -1,6 +1,6 @@
 import { Download, ExternalLink } from "lucide-react";
 import { motion } from "motion/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { api } from "../api/client";
@@ -13,17 +13,26 @@ import {
   Card,
   EmptyState,
   ErrorBanner,
+  Input,
   PageHeader,
   Select,
   SlaPill,
   Spinner,
   STATUS_LABELS,
   StatusPill,
+  StickyTable,
+  StickyTd,
+  StickyTdFirst,
   Table,
   Td,
 } from "../components/ui";
 import { formatDateTime, labelFor } from "../lib/format";
 import { EASE_OUT, staggerIn } from "../lib/motion";
+import {
+  loadRolloutFilterPresets,
+  saveRolloutFilterPresets,
+  type RolloutFilterPreset,
+} from "../lib/rolloutFilterPresets";
 import { useApi } from "../lib/useApi";
 
 const UNIVERSITY_STATUS_TABS: (RolloutStatus | "")[] = [
@@ -53,6 +62,7 @@ const SLOT_BADGE: Record<SlotFeasibilityStatus, { tone: "emerald" | "amber" | "r
   fits: { tone: "emerald", label: "Fits" },
   fits_with_buffer: { tone: "amber", label: "Buffer" },
   overflow: { tone: "rose", label: "Overflow" },
+  estimate_missing: { tone: "slate", label: "Estimate missing" },
   unconfigured: { tone: "slate", label: "Not set" },
 };
 
@@ -60,6 +70,7 @@ const SLOT_OPTIONS: { value: SlotFeasibilityStatus; label: string }[] = [
   { value: "overflow", label: "Overflow" },
   { value: "fits_with_buffer", label: "Fits with buffer" },
   { value: "fits", label: "Fits base slots" },
+  { value: "estimate_missing", label: "Slot estimate missing" },
   { value: "unconfigured", label: "Calendar / LTP not set" },
 ];
 
@@ -138,6 +149,15 @@ export function RolloutsPage() {
   const [term, setTerm] = useState("");
   const [contentTeam, setContentTeam] = useState("");
   const [mine, setMine] = useState(false);
+  const [search, setSearch] = useState("");
+  const [searchDebounced, setSearchDebounced] = useState("");
+  const [presets, setPresets] = useState<RolloutFilterPreset[]>(() => loadRolloutFilterPresets());
+  const [presetName, setPresetName] = useState("");
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => setSearchDebounced(search.trim()), 300);
+    return () => window.clearTimeout(handle);
+  }, [search]);
 
   const universities = useApi(() => api.get<University[]>("/universities/"), []);
   const terms = useApi(() => api.get<Term[]>("/terms/"), []);
@@ -154,9 +174,39 @@ export function RolloutsPage() {
         content_team: internal ? contentTeam : undefined,
         slot_status: internal ? slotStatus : undefined,
         coordinator: mine ? "me" : undefined,
+        search: searchDebounced || undefined,
       }),
-    [university, term, status, contentTeam, slotStatus, mine, internal],
+    [university, term, status, contentTeam, slotStatus, mine, internal, searchDebounced],
   );
+
+  const savePreset = () => {
+    const name = presetName.trim();
+    if (!name) return;
+    const params: Record<string, string> = {};
+    if (status) params.status = status;
+    if (slotStatus) params.slot_status = slotStatus;
+    if (university) params.university = university;
+    if (term) params.term = term;
+    if (contentTeam) params.content_team = contentTeam;
+    if (mine) params.coordinator = "me";
+    if (searchDebounced) params.search = searchDebounced;
+    const next = [...presets.filter((item) => item.name !== name), { id: name, name, params }];
+    setPresets(next);
+    saveRolloutFilterPresets(next);
+    setPresetName("");
+  };
+
+  const applyPreset = (preset: RolloutFilterPreset) => {
+    const next = new URLSearchParams();
+    if (preset.params.status) next.set("status", preset.params.status);
+    if (preset.params.slot_status) next.set("slot_status", preset.params.slot_status);
+    setParams(next, { replace: true });
+    setUniversity(preset.params.university ?? "");
+    setTerm(preset.params.term ?? "");
+    setContentTeam(preset.params.content_team ?? "");
+    setMine(preset.params.coordinator === "me");
+    setSearch(preset.params.search ?? "");
+  };
 
   const updateParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -200,6 +250,13 @@ export function RolloutsPage() {
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-3">
+            <Input
+              aria-label="Search rollouts"
+              className="w-48"
+              placeholder="Search course, uni, term…"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
             {(universities.data?.length ?? 0) > 1 && (
               <Select
                 aria-label="University"
@@ -245,6 +302,25 @@ export function RolloutsPage() {
                 <input type="checkbox" checked={mine} onChange={(event) => setMine(event.target.checked)} /> Coordinated by me
               </label>
             )}
+            {internal && (
+              <div className="flex flex-wrap items-center gap-2 border-l border-gray-200 pl-3">
+                {presets.map((preset) => (
+                  <Button key={preset.id} variant="ghost" onClick={() => applyPreset(preset)}>
+                    {preset.name}
+                  </Button>
+                ))}
+                <Input
+                  aria-label="Preset name"
+                  className="w-28"
+                  placeholder="Save as…"
+                  value={presetName}
+                  onChange={(event) => setPresetName(event.target.value)}
+                />
+                <Button variant="secondary" disabled={!presetName.trim()} onClick={savePreset}>
+                  Save filters
+                </Button>
+              </div>
+            )}
           </div>
         </div>
         <ErrorBanner message={rollouts.error} />
@@ -252,116 +328,116 @@ export function RolloutsPage() {
           <Spinner />
         ) : rollouts.data?.length ? (
           internal ? (
-            <Table headers={["University · Course", "Status", "Waiting on", "LTP & Slots", "Resources", "Owner", "Updated"]}>
-              {rollouts.data.map((rollout, index) => {
-                const slot = rollout.slot_summary;
-                const slotStyle = slot ? SLOT_BADGE[slot.status] : null;
-                return (
-                  <motion.tr key={rollout.id} {...staggerIn(index)} className="hover:bg-gray-50">
-                    <Td>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Link to={`/rollouts/${rollout.id}`} className="font-medium text-blue-600 hover:underline">
-                          {rollout.university.code} · {rollout.course.code}
-                        </Link>
-                        {rollout.is_tentative && <Badge tone="amber">Tentative</Badge>}
-                      </div>
-                      <div className="text-xs text-gray-500">
-                        {rollout.course.title} · {rollout.term.code}
-                      </div>
-                    </Td>
-                    <Td>
-                      <StatusPill status={rollout.status} stage={rollout.content_stage} />
-                    </Td>
-                    <Td>
-                      <span className="flex flex-col items-start gap-1">
-                        {labelFor(meta, "WaitingOn", rollout.waiting_on)}
-                        {rollout.edit_sla && <SlaPill status={rollout.edit_sla.status} />}
-                      </span>
-                    </Td>
-                    <Td className="whitespace-nowrap text-xs">
-                      {slot ? (
-                        <div className="flex flex-col items-start gap-1">
-                          <div className="flex items-center gap-1.5">
-                            {slotStyle && <Badge tone={slotStyle.tone}>{slotStyle.label}</Badge>}
-                            {slot.required_slots !== null && slot.total_available_slots !== null && (
-                              <span className="font-medium text-gray-700">
-                                {slot.required_slots}/{slot.total_available_slots}
-                              </span>
-                            )}
-                          </div>
-                          {slot.ltp_label && (
-                            <span className="text-gray-500">
-                              LTP {slot.ltp_label}
-                              {slot.ltp_source === "university_override" && (
-                                <span className="ml-1 rounded bg-blue-50 px-1 py-0.5 text-[10px] font-medium text-blue-700">
-                                  override
-                                </span>
-                              )}
-                            </span>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="text-gray-400">—</span>
+            <>
+              <motion.div className="space-y-3 md:hidden" initial={false}>
+                {rollouts.data.map((rollout, index) => (
+                  <motion.div key={rollout.id} {...staggerIn(index)} className="rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
+                    <Link to={`/rollouts/${rollout.id}`} className="font-medium text-blue-600 hover:underline">
+                      {rollout.university.code} · {rollout.course.code}
+                    </Link>
+                    <p className="text-xs text-gray-500">{rollout.course.title}</p>
+                    <motion.div className="mt-2 flex flex-wrap gap-2">
+                      <StatusPill meta={meta} status={rollout.status} stage={rollout.content_stage} />
+                      {rollout.slot_summary && (
+                        <Badge tone={SLOT_BADGE[rollout.slot_summary.status].tone}>{rollout.slot_summary.status_display}</Badge>
                       )}
-                    </Td>
-                    <Td className="text-xs">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <VersionBadge version={rollout.current_version} />
-                        {rollout.approval_reference_url && (
-                          <ResourceLink href={rollout.approval_reference_url} label="Approval" />
-                        )}
-                        {rollout.learning_portal_url && (
-                          <ResourceLink href={rollout.learning_portal_url} label="learning.ccbp" />
-                        )}
-                        {rollout.prod_sequence_url && (
-                          <ResourceLink href={rollout.prod_sequence_url} label="Prod Seq" />
-                        )}
-                        {rollout.teachos_reference && (
-                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-mono text-[11px] text-emerald-700">
-                            {rollout.teachos_reference}
+                    </motion.div>
+                    <p className="mt-2 text-xs text-gray-600">{labelFor(meta, "WaitingOn", rollout.waiting_on)}</p>
+                  </motion.div>
+                ))}
+              </motion.div>
+              <div className="hidden md:block">
+                <StickyTable headers={["University · Course", "Status", "Waiting on", "LTP & Slots", "Resources", "Owner", "Updated"]}>
+                  {rollouts.data.map((rollout, index) => {
+                    const slot = rollout.slot_summary;
+                    const slotStyle = slot ? SLOT_BADGE[slot.status] : null;
+                    return (
+                      <motion.tr key={rollout.id} {...staggerIn(index)} className="hover:bg-gray-50">
+                        <StickyTdFirst>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Link to={`/rollouts/${rollout.id}`} className="font-medium text-blue-600 hover:underline">
+                              {rollout.university.code} · {rollout.course.code}
+                            </Link>
+                            {rollout.is_tentative && <Badge tone="amber">Tentative</Badge>}
+                          </div>
+                          <div className="text-xs text-gray-500">
+                            {rollout.course.title} · {rollout.term.code}
+                          </div>
+                        </StickyTdFirst>
+                        <StickyTd>
+                          <StatusPill meta={meta} status={rollout.status} stage={rollout.content_stage} />
+                        </StickyTd>
+                        <StickyTd>
+                          <span className="flex flex-col items-start gap-1">
+                            {labelFor(meta, "WaitingOn", rollout.waiting_on)}
+                            {rollout.edit_sla && <SlaPill status={rollout.edit_sla.status} />}
                           </span>
-                        )}
-                      </div>
-                    </Td>
-                    <Td className="text-xs">
-                      <div className="text-gray-800">{rollout.coordinator?.full_name ?? "—"}</div>
-                      {rollout.content_team && <div className="text-gray-500">{rollout.content_team.name}</div>}
-                    </Td>
-                    <Td className="whitespace-nowrap text-xs text-gray-500">{formatDateTime(rollout.updated_at)}</Td>
-                  </motion.tr>
-                );
-              })}
-            </Table>
+                        </StickyTd>
+                        <StickyTd className="whitespace-nowrap text-xs">
+                          {slot ? (
+                            <div className="flex flex-col items-start gap-1">
+                              <div className="flex items-center gap-1.5">
+                                {slotStyle && <Badge tone={slotStyle.tone}>{slotStyle.label}</Badge>}
+                                {slot.required_slots !== null && slot.total_available_slots !== null && (
+                                  <span className="font-medium text-gray-700">
+                                    {slot.required_slots}/{slot.total_available_slots}
+                                  </span>
+                                )}
+                              </div>
+                              {slot.ltp_label && <span className="text-gray-500">LTP {slot.ltp_label}</span>}
+                            </div>
+                          ) : (
+                            <span className="text-gray-400">—</span>
+                          )}
+                        </StickyTd>
+                        <StickyTd className="text-xs">
+                          <VersionBadge version={rollout.current_version} />
+                        </StickyTd>
+                        <StickyTd className="text-xs">{rollout.coordinator?.full_name ?? "—"}</StickyTd>
+                        <StickyTd className="whitespace-nowrap text-xs text-gray-500">{formatDateTime(rollout.updated_at)}</StickyTd>
+                      </motion.tr>
+                    );
+                  })}
+                </StickyTable>
+              </div>
+            </>
           ) : (
-            <Table headers={["University", "Course", "Semester", "Status", "Waiting on", "Current version", "Coordinator", "Updated"]}>
-              {rollouts.data.map((rollout, index) => (
-                <motion.tr key={rollout.id} {...staggerIn(index)} className="hover:bg-gray-50">
-                  <Td className="font-medium">{rollout.university.code}</Td>
-                  <Td>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Link to={`/rollouts/${rollout.id}`} className="text-blue-600 hover:underline">
-                        {rollout.course.code} · {rollout.course.title}
-                      </Link>
-                      {rollout.is_tentative && <Badge tone="amber">Tentative</Badge>}
+            <>
+              <motion.div className="space-y-3 md:hidden" initial={false}>
+                {rollouts.data.map((rollout, index) => (
+                  <motion.div key={rollout.id} {...staggerIn(index)} className="rounded-lg border border-gray-200 bg-white p-3">
+                    <Link to={`/rollouts/${rollout.id}`} className="font-medium text-blue-600">
+                      {rollout.course.code} — {rollout.term.name}
+                    </Link>
+                    <div className="mt-2">
+                      <StatusPill meta={meta} status={rollout.status} stage={rollout.content_stage} />
                     </div>
-                  </Td>
-                  <Td>{rollout.term.name}</Td>
-                  <Td>
-                    <StatusPill status={rollout.status} stage={rollout.content_stage} />
-                  </Td>
-                  <Td>{labelFor(meta, "WaitingOn", rollout.waiting_on)}</Td>
-                  <Td>
-                    {rollout.current_version ? (
-                      <VersionBadge version={rollout.current_version} />
-                    ) : (
-                      <span className="text-gray-400">—</span>
-                    )}
-                  </Td>
-                  <Td>{rollout.coordinator?.full_name ?? "—"}</Td>
-                  <Td className="text-xs text-gray-500">{formatDateTime(rollout.updated_at)}</Td>
-                </motion.tr>
-              ))}
-            </Table>
+                  </motion.div>
+                ))}
+              </motion.div>
+              <div className="hidden md:block">
+                <StickyTable headers={["University", "Course", "Semester", "Status", "Waiting on", "Version", "Coordinator", "Updated"]}>
+                  {rollouts.data.map((rollout, index) => (
+                    <motion.tr key={rollout.id} {...staggerIn(index)} className="hover:bg-gray-50">
+                      <StickyTdFirst className="font-medium">{rollout.university.code}</StickyTdFirst>
+                      <StickyTd>
+                        <Link to={`/rollouts/${rollout.id}`} className="text-blue-600 hover:underline">
+                          {rollout.course.code}
+                        </Link>
+                      </StickyTd>
+                      <StickyTd>{rollout.term.name}</StickyTd>
+                      <StickyTd>
+                        <StatusPill meta={meta} status={rollout.status} stage={rollout.content_stage} />
+                      </StickyTd>
+                      <StickyTd>{labelFor(meta, "WaitingOn", rollout.waiting_on)}</StickyTd>
+                      <StickyTd>{rollout.current_version ? <VersionBadge version={rollout.current_version} /> : "—"}</StickyTd>
+                      <StickyTd>{rollout.coordinator?.full_name ?? "—"}</StickyTd>
+                      <StickyTd className="text-xs text-gray-500">{formatDateTime(rollout.updated_at)}</StickyTd>
+                    </motion.tr>
+                  ))}
+                </StickyTable>
+              </div>
+            </>
           )
         ) : (
           <EmptyState>No rollouts match the current filter.</EmptyState>

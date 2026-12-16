@@ -3,12 +3,13 @@ import { motion } from "motion/react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import { api } from "../api/client";
+import { ApiError, api } from "../api/client";
 import type { Course, Term } from "../api/types";
 import { useAuth, useCan } from "../auth/AuthContext";
 import { AskHeadToggle } from "../components/AskHeadToggle";
 import { VersionBadge } from "../components/VersionTimeline";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Field, Input, Modal, PageHeader, Select, Spinner, Table, Td, TextArea } from "../components/ui";
+import { useToast } from "../components/Toast";
 import { staggerIn } from "../lib/motion";
 import { errorMessage, useApi } from "../lib/useApi";
 
@@ -21,8 +22,10 @@ export function CoursesPage() {
     () => api.get<Course[]>("/courses/", { search, ...(catalogMode ? { catalog: true } : {}) }),
     [search, catalogMode],
   );
+  const toast = useToast();
   const [creating, setCreating] = useState(false);
   const [requesting, setRequesting] = useState<Course | null>(null);
+  const [requestedCourseIds, setRequestedCourseIds] = useState<Set<string>>(() => new Set());
   const requirements = useApi(
     () =>
       user?.university
@@ -114,9 +117,13 @@ export function CoursesPage() {
                 {catalogMode && (
                   <Td>
                     {course.latest_base_version ? (
-                      <Button variant="secondary" onClick={() => setRequesting(course)}>
-                        Request adaptation
-                      </Button>
+                      requestedCourseIds.has(course.id) ? (
+                        <Badge tone="emerald">Requested</Badge>
+                      ) : (
+                        <Button variant="secondary" onClick={() => setRequesting(course)}>
+                          Request adaptation
+                        </Button>
+                      )
                     ) : (
                       <span className="text-xs text-gray-400">Not available yet</span>
                     )}
@@ -134,7 +141,11 @@ export function CoursesPage() {
         open={requesting !== null}
         course={requesting}
         onClose={() => setRequesting(null)}
-        onSaved={() => void reload()}
+        onSaved={(courseId, code) => {
+          setRequestedCourseIds((prev) => new Set(prev).add(courseId));
+          toast(`Adaptation requested for ${code}. CSI will follow up on Rollouts.`);
+          void reload();
+        }}
       />
       {catalogMode && can("manage_university_requirements") && user?.university && (
         <UniversityRequirementsPanel universityId={user.university.id} onChanged={() => void requirements.reload()} />
@@ -152,9 +163,9 @@ function RequestAdaptationModal({
   open: boolean;
   course: Course | null;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (courseId: string, code: string) => void;
 }) {
-  const { data: terms } = useApi(() => api.get<Term[]>("/terms/"), []);
+  const { data: terms } = useApi(() => api.get<Term[]>("/terms/", { for_adaptation: 1 }), []);
   const [termId, setTermId] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -170,7 +181,7 @@ function RequestAdaptationModal({
         term_id: termId,
         note,
       });
-      onSaved();
+      onSaved(course.id, course.code);
       onClose();
     } catch (err) {
       setError(errorMessage(err));
@@ -189,7 +200,14 @@ function RequestAdaptationModal({
             value={termId}
             onChange={(event) => setTermId(event.target.value)}
             placeholder={terms ? "Choose a semester" : "Loading…"}
-            options={(terms ?? []).map((term) => ({ value: term.id, label: `${term.code} — ${term.name}` }))}
+            options={(terms ?? []).map((term) => ({
+              value: term.id,
+              label:
+                term.adaptation_calendar_ready === false
+                  ? `${term.code} — ${term.name} (no calendar for your university)`
+                  : `${term.code} — ${term.name}`,
+              disabled: term.adaptation_calendar_ready === false,
+            }))}
           />
         </Field>
         <Field label="Context for CSI (optional)" hint="Council decision, calendar constraints, or contact person.">
@@ -279,8 +297,24 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
   const [practice, setPractice] = useState(String(course?.practice_classes_per_week ?? 0));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  const validate = () => {
+    const errors: Record<string, string> = {};
+    if (!code.trim()) errors.code = "Code is required.";
+    if (!title.trim()) errors.title = "Title is required.";
+    const l = Number.parseInt(lecture, 10) || 0;
+    const t = Number.parseInt(tutorial, 10) || 0;
+    const p = Number.parseInt(practice, 10) || 0;
+    if (l + t + p < 1) errors.lecture = "Set at least one of L, T, or P above 0.";
+    const cr = credits.trim() ? Number.parseInt(credits.trim(), 10) : null;
+    if (cr !== null && cr < 1) errors.credits = "Credits must be at least 1.";
+    setFieldErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
 
   const save = async () => {
+    if (!validate()) return;
     setBusy(true);
     setError(null);
     const payload = {
@@ -299,6 +333,13 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
       onSaved();
       onClose();
     } catch (err) {
+      if (err instanceof ApiError && err.fieldErrors) {
+        const mapped: Record<string, string> = {};
+        Object.entries(err.fieldErrors).forEach(([key, messages]) => {
+          mapped[key] = messages.join(" ");
+        });
+        setFieldErrors(mapped);
+      }
       setError(errorMessage(err));
     } finally {
       setBusy(false);
@@ -310,11 +351,11 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
       <div className="space-y-3">
         <ErrorBanner message={error} />
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Code" hint="Saved in capitals without spaces, e.g. ds 202 becomes DS202.">
-            <Input value={code} onChange={(event) => setCode(event.target.value)} placeholder="e.g. DSA201" />
+          <Field label="Code" required error={fieldErrors.code} hint="Saved in capitals without spaces, e.g. ds 202 becomes DS202.">
+            <Input value={code} onChange={(event) => setCode(event.target.value)} placeholder="e.g. DSA201" onBlur={validate} />
           </Field>
-          <Field label="Title">
-            <Input value={title} onChange={(event) => setTitle(event.target.value)} />
+          <Field label="Title" required error={fieldErrors.title}>
+            <Input value={title} onChange={(event) => setTitle(event.target.value)} onBlur={validate} />
           </Field>
         </div>
         <Field label="Description">
@@ -328,10 +369,10 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
             Universities inherit this by default and can override LTP on their individual rollout.
           </p>
           <div className="grid gap-3 sm:grid-cols-4">
-            <Field label="Credits">
-              <Input type="number" min={0} max={20} placeholder="4" value={credits} onChange={(event) => setCredits(event.target.value)} />
+            <Field label="Credits" error={fieldErrors.credits}>
+              <Input type="number" min={1} max={20} placeholder="4" value={credits} onChange={(event) => setCredits(event.target.value)} />
             </Field>
-            <Field label="Lecture (L)">
+            <Field label="Lecture (L)" error={fieldErrors.lecture}>
               <Input type="number" min={0} max={20} value={lecture} onChange={(event) => setLecture(event.target.value)} />
             </Field>
             <Field label="Tutorial (T)">
@@ -347,7 +388,7 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button busy={busy} disabled={!code || !title} onClick={save}>
+          <Button busy={busy} onClick={save}>
             {askHead ? "Send for approval" : "Save"}
           </Button>
         </div>

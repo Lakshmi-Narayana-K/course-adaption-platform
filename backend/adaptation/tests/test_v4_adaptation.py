@@ -72,7 +72,9 @@ def test_delivery_feedback_on_live_rollout(world):
         prod_sequence_url=gdoc("prod"), estimated_slots_required=40,
     )
     rollout = world.act(rollout, world.csi, "hand_over_to_program_ops")
-    rollout = world.act(rollout, world.program_ops, "mark_loaded_in_teachos")
+    rollout = world.act(
+        rollout, world.program_ops, "mark_loaded_in_teachos", teachos_reference="TeachOS #TEST",
+    )
     feedback = bos_delivery.log_delivery_feedback(
         world.actor(world.csi),
         rollout,

@@ -7,10 +7,12 @@ from django.utils import timezone
 
 from adaptation.constants.enums import (
     WAITING_ON_BY_STATUS,
+    ReviewStatus,
     RolloutStatus,
     SlaStatus,
     SlotFeasibilityStatus,
 )
+from adaptation.models import CourseEditProposal, CourseVersion
 from adaptation.constants.permissions import Permission
 from adaptation.domain import access_policy as policy
 from adaptation.domain.access_policy import Actor
@@ -175,10 +177,31 @@ def _slot_overview(actor: Actor, rollouts) -> tuple[dict, list[dict]]:
             SlotFeasibilityStatus.FITS,
             SlotFeasibilityStatus.FITS_WITH_BUFFER,
             SlotFeasibilityStatus.OVERFLOW,
+            SlotFeasibilityStatus.ESTIMATE_MISSING,
             SlotFeasibilityStatus.UNCONFIGURED,
         )
     }
     return summary, attention
+
+
+def _csi_head_queue_total(actor: Actor) -> int:
+    """Rollouts plus course base versions and edits coordinators asked the Head to approve."""
+    course_ids = scoped_queries.courses(actor).values_list("pk", flat=True)
+    pending_courses = (
+        CourseVersion.objects.filter(
+            course_id__in=course_ids,
+            rollout__isnull=True,
+            review_status=ReviewStatus.AWAITING_CSI_HEAD,
+        ).count()
+        + CourseEditProposal.objects.filter(
+            course_id__in=course_ids,
+            status=ReviewStatus.AWAITING_CSI_HEAD,
+        ).count()
+    )
+    pending_rollouts = scoped_queries.rollouts(actor).filter(
+        status=RolloutStatus.AWAITING_CSI_HEAD,
+    ).count()
+    return pending_rollouts + pending_courses
 
 
 def _delivery_pipeline(rollouts) -> list[dict]:
@@ -211,9 +234,11 @@ def dashboard(actor: Actor, *, term_id=None) -> dict:
     )
     edit_sla = Counter(snapshot.status for snapshot in snapshots.values())
     slot_summary, slot_attention = _slot_overview(actor, rollouts)
+    waiting_on = dict(Counter(WAITING_ON_BY_STATUS[r.status] for r in rollouts))
+    waiting_on["csi_head"] = _csi_head_queue_total(actor)
     return {
         "rollouts_by_status": dict(Counter(r.status for r in rollouts)),
-        "waiting_on": dict(Counter(WAITING_ON_BY_STATUS[r.status] for r in rollouts)),
+        "waiting_on": waiting_on,
         "open_edit_requests": len(snapshots),
         "edit_sla": {status: edit_sla.get(status, 0)
                      for status in (SlaStatus.ON_TRACK, SlaStatus.AT_RISK, SlaStatus.BREACHED)},

@@ -9,6 +9,7 @@ import { formatDateTime } from "../lib/format";
 import { EASE_OUT } from "../lib/motion";
 import { cx } from "../lib/tremor/cx";
 import { errorMessage } from "../lib/useApi";
+import { useToast } from "./Toast";
 import { Button, ErrorBanner, Field, Modal, TextArea } from "./ui";
 
 const FIELD_LABELS: Record<keyof CourseEditFields, string> = {
@@ -23,7 +24,10 @@ const FIELD_LABELS: Record<keyof CourseEditFields, string> = {
 
 /** Approve / Request changes for the CSI Head; the request needs a reason. */
 export function ReviewButtons({ endpoint, subject, onDone }: { endpoint: string; subject: string; onDone: () => void }) {
+  const toast = useToast();
   const [asking, setAsking] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [approveNote, setApproveNote] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState<"approve" | "request_changes" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,8 +36,13 @@ export function ReviewButtons({ endpoint, subject, onDone }: { endpoint: string;
     setBusy(action);
     setError(null);
     try {
-      await api.post(endpoint, { action, reason: action === "request_changes" ? reason : "" });
+      await api.post(endpoint, {
+        action,
+        reason: action === "request_changes" ? reason : approveNote.trim(),
+      });
       setAsking(false);
+      setConfirming(false);
+      toast(action === "approve" ? "Approved." : "Sent back with requested changes.");
       onDone();
     } catch (err) {
       setError(errorMessage(err));
@@ -48,11 +57,30 @@ export function ReviewButtons({ endpoint, subject, onDone }: { endpoint: string;
         <Button variant="secondary" onClick={() => setAsking(true)}>
           <Undo2 className="size-4" /> Request changes
         </Button>
-        <Button busy={busy === "approve"} onClick={() => void review("approve")}>
+        <Button busy={busy === "approve"} onClick={() => setConfirming(true)}>
           <Check className="size-4" /> Approve
         </Button>
       </div>
-      {!asking && <ErrorBanner message={error} />}
+      {!asking && !confirming && <ErrorBanner message={error} />}
+      <Modal open={confirming} title={`Approve: ${subject}`} onClose={() => setConfirming(false)}>
+        <div className="space-y-3">
+          <ErrorBanner message={error} />
+          <p className="text-sm text-gray-700">
+            This publishes the document to coordinators and universities that rely on it. Confirm only after you have reviewed the file.
+          </p>
+          <Field label="Note for coordinators (optional)" hint="Recorded on the approval audit trail.">
+            <TextArea value={approveNote} onChange={(event) => setApproveNote(event.target.value)} rows={2} />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setConfirming(false)}>
+              Cancel
+            </Button>
+            <Button busy={busy === "approve"} onClick={() => void review("approve")}>
+              Approve
+            </Button>
+          </div>
+        </div>
+      </Modal>
       <Modal open={asking} title={`Request changes: ${subject}`} onClose={() => setAsking(false)}>
         <div className="space-y-3">
           <ErrorBanner message={error} />

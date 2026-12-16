@@ -60,10 +60,16 @@ def _released_rollouts(actor: Actor) -> QuerySet:
 
 
 def terms(actor: Actor) -> QuerySet:
-    queryset = Term.objects.select_related("program")
+    queryset = Term.objects.select_related("program").filter(is_active=True)
     if actor.is_university_scoped:
         if actor.program_id:
             return queryset.filter(program_id=actor.program_id)
+        if actor.university_id:
+            program_id = University.objects.filter(pk=actor.university_id).values_list(
+                "program_id", flat=True,
+            ).first()
+            if program_id:
+                return queryset.filter(program_id=program_id)
         return queryset.filter(rollouts__in=_released_rollouts(actor)).distinct()
     return _program_filter(actor, queryset)
 
@@ -82,7 +88,7 @@ def content_teams(actor: Actor) -> QuerySet:
     return _program_filter(actor, queryset)
 
 
-def rollouts(actor: Actor) -> QuerySet:
+def rollouts(actor: Actor, *, include_archived: bool = False) -> QuerySet:
     latest_base = CourseVersion.objects.filter(
         course_id=OuterRef("course_id"), rollout__isnull=True,
         review_status=ReviewStatus.APPROVED,
@@ -113,11 +119,16 @@ def rollouts(actor: Actor) -> QuerySet:
         )
     if actor.role == Role.CONTENT_TEAM:
         queryset = queryset.filter(content_team__members=actor.user)
-    return _program_filter(actor, queryset, "course__program_id")
+    queryset = _program_filter(actor, queryset, "course__program_id")
+    if not include_archived:
+        queryset = queryset.filter(archived_at__isnull=True, course__archived_at__isnull=True)
+    return queryset
 
 
-def courses(actor: Actor, *, catalog: bool = False) -> QuerySet:
+def courses(actor: Actor, *, catalog: bool = False, include_archived: bool = False) -> QuerySet:
     queryset = Course.objects.select_related("program")
+    if not include_archived:
+        queryset = queryset.filter(archived_at__isnull=True)
     if actor.is_university_scoped and catalog:
         return _program_filter(actor, queryset).filter(
             versions__rollout__isnull=True,

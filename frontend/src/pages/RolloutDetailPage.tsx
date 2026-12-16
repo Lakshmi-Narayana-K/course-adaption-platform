@@ -1,11 +1,12 @@
-import { ExternalLink, Info, Upload } from "lucide-react";
+import { ExternalLink, Info, Pencil, Trash2, Upload } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
 import type { Meta, RequestRound, RolloutDeviation, RolloutDetail, RolloutStatus } from "../api/types";
-import { useCan } from "../auth/AuthContext";
+import { useAuth, useCan } from "../auth/AuthContext";
+import { useToast } from "../components/Toast";
 import { ActivityPanel } from "../components/ActivityPanel";
 import { ContentPanel, ProgramOpsPanel } from "../components/ContentPanel";
 import { DocumentViewer } from "../components/DocumentViewer";
@@ -20,18 +21,19 @@ import {
   Badge,
   Button,
   Card,
-  CONTENT_STAGE_LABELS,
   ErrorBanner,
   Field,
   Input,
   PageHeader,
   Select,
+  Modal,
   Spinner,
-  STATUS_LABELS,
   StatusPill,
   TextArea,
 } from "../components/ui";
 import { formatDateTime, timeSince } from "../lib/format";
+import { rolloutStatusLabel } from "../lib/statusLabels";
+import { transitionSuccessMessage } from "../lib/transitionMessages";
 import { EASE_OUT } from "../lib/motion";
 import { errorMessage, useApi } from "../lib/useApi";
 
@@ -81,12 +83,19 @@ export function RolloutDetailPage() {
   const { rolloutId = "" } = useParams();
   const navigate = useNavigate();
   const can = useCan();
+  const { meta } = useAuth();
+  const toast = useToast();
   const rollout = useApi(() => api.get<RolloutDetail>(`/rollouts/${rolloutId}/`), [rolloutId]);
   const [uploading, setUploading] = useState(false);
   const [togglingTentative, setTogglingTentative] = useState(false);
   const [activityKey, setActivityKey] = useState(0);
   const [viewingId, setViewingId] = useState<string | null>(null);
+  const [compareId, setCompareId] = useState("");
   const [activityOpen, setActivityOpen] = useSidePanel();
+  const [declineOpen, setDeclineOpen] = useState(false);
+  const [declineReason, setDeclineReason] = useState("");
+  const [declineBusy, setDeclineBusy] = useState(false);
+  const [declineError, setDeclineError] = useState<string | null>(null);
 
   if (rollout.loading && !rollout.data) return <Spinner />;
   if (rollout.error || !rollout.data) return <ErrorBanner message={rollout.error ?? "Rollout not found."} />;
@@ -105,8 +114,8 @@ export function RolloutDetailPage() {
         value !== STEP_OF[data.status]
           ? STEP_LABELS[value]
           : data.status === "with_content_team" && data.content_stage
-            ? CONTENT_STAGE_LABELS[data.content_stage]
-            : STATUS_LABELS[data.status],
+            ? rolloutStatusLabel(meta, data.status, data.content_stage)
+            : rolloutStatusLabel(meta, data.status),
     }));
 
   const refresh = async () => {
@@ -120,8 +129,18 @@ export function RolloutDetailPage() {
   };
 
   const declineAdaptation = async () => {
-    await api.post(`/rollouts/${rolloutId}/decline-adaptation/`, { reason: "Not offered this term." });
-    navigate("/rollouts");
+    setDeclineBusy(true);
+    setDeclineError(null);
+    try {
+      await api.post(`/rollouts/${rolloutId}/decline-adaptation/`, { reason: declineReason.trim() });
+      toast(transitionSuccessMessage("decline_adaptation_request"));
+      setDeclineOpen(false);
+      navigate("/rollouts");
+    } catch (err) {
+      setDeclineError(errorMessage(err));
+    } finally {
+      setDeclineBusy(false);
+    }
   };
 
   const toggleTentative = async () => {
@@ -166,7 +185,7 @@ export function RolloutDetailPage() {
           title={
             <span className="flex flex-wrap items-center gap-2.5">
               {data.university.code} · {data.course.code} {data.course.title}
-              <StatusPill status={data.status} stage={data.content_stage} />
+              <StatusPill meta={meta} status={data.status} stage={data.content_stage} />
               {data.is_tentative && <Badge tone="amber">Tentative</Badge>}
             </span>
           }
@@ -176,14 +195,17 @@ export function RolloutDetailPage() {
               <TransitionActions
                 actions={data.available_actions}
                 onSubmit={transition}
-                warnings={openEditWarnings(data.requests)}
+                onSuccess={(action, label) => toast(transitionSuccessMessage(action, label))}
+                warnings={{ ...openEditWarnings(data.requests), ...deviationLiveWarnings(data.deviations ?? []) }}
                 initialLearningPortalUrl={data.learning_portal_url ?? ""}
                 initialProdSequenceUrl={data.prod_sequence_url ?? ""}
                 initialEstimatedSlots={data.estimated_slots_required}
                 initialAvailableSlotsNote={data.available_slots_note ?? ""}
+                rolloutStatus={data.status}
+                slotStatus={data.slot_summary?.status ?? data.slot_feasibility?.status ?? ""}
               />
               {internal && data.status === "adaptation_requested" && can("manage_courses") && (
-                <Button variant="secondary" onClick={() => void declineAdaptation()}>
+                <Button variant="secondary" onClick={() => setDeclineOpen(true)}>
                   Decline request
                 </Button>
               )}
@@ -200,6 +222,14 @@ export function RolloutDetailPage() {
             </p>
           </Card>
         )}
+        {data.adaptation_decline_reason && (
+          <Card>
+            <p className="text-sm text-gray-700">
+              <span className="font-medium text-gray-900">Decline reason: </span>
+              {data.adaptation_decline_reason}
+            </p>
+          </Card>
+        )}
 
         <RequestBanner
           rounds={data.requests}
@@ -209,6 +239,7 @@ export function RolloutDetailPage() {
           rolloutId={rolloutId}
           canMarkEdits={internal && can("manage_courses")}
           canAddEdits={!internal && can("review_rollout")}
+          documentVersions={data.versions.filter((version) => !version.is_base)}
           onChanged={refresh}
         />
 
@@ -217,7 +248,7 @@ export function RolloutDetailPage() {
             steps={steps}
             current={STEP_OF[data.status]}
             complete={data.status === "live"}
-            failed={RETURNED.includes(data.status)}
+            failed={RETURNED.includes(data.status) || data.status === "adaptation_declined"}
           />
           <AnimatePresence mode="wait">
             <motion.div
@@ -271,7 +302,17 @@ export function RolloutDetailPage() {
                   . Newer versions reach them when CSI sends the revision.
                 </p>
               )}
-              <VersionTimeline versions={data.versions} onView={(version) => setViewingId(version.id)} />
+              <VersionTimeline
+                versions={data.versions}
+                onView={(version) => {
+                  setViewingId(version.id);
+                  setCompareId("");
+                }}
+                onCompare={(primary, older) => {
+                  setViewingId(primary.id);
+                  setCompareId(older.id);
+                }}
+              />
             </Card>
           </div>
 
@@ -348,7 +389,15 @@ export function RolloutDetailPage() {
           </div>
         </div>
 
-        <DocumentViewer versions={data.versions} openId={viewingId} onClose={() => setViewingId(null)} />
+        <DocumentViewer
+          versions={data.versions}
+          openId={viewingId}
+          initialCompareId={compareId}
+          onClose={() => {
+            setViewingId(null);
+            setCompareId("");
+          }}
+        />
         <VersionUploadModal
           open={uploading}
           title={`Upload v${rolloutVersionCount + 1} for ${data.university.code}`}
@@ -357,6 +406,25 @@ export function RolloutDetailPage() {
           onClose={() => setUploading(false)}
           onSaved={() => void refresh()}
         />
+        <Modal open={declineOpen} title="Decline adaptation request" onClose={() => setDeclineOpen(false)}>
+          <div className="space-y-3">
+            <ErrorBanner message={declineError} />
+            <p className="text-sm text-gray-600">
+              The university will see this reason. This cannot be undone from the portal.
+            </p>
+            <Field label="Reason (required)">
+              <TextArea value={declineReason} onChange={(e) => setDeclineReason(e.target.value)} rows={3} />
+            </Field>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setDeclineOpen(false)}>
+                Cancel
+              </Button>
+              <Button busy={declineBusy} disabled={!declineReason.trim()} onClick={() => void declineAdaptation()}>
+                Decline request
+              </Button>
+            </div>
+          </div>
+        </Modal>
       </div>
     </SidePanelLayout>
   );
@@ -384,6 +452,16 @@ function openEditWarnings(rounds: RequestRound[]): Record<string, string> {
   return { send_to_university: text, submit_to_csi_head: text, approve_and_send: text };
 }
 
+function deviationLiveWarnings(deviations: RolloutDeviation[]): Record<string, string> {
+  const missing = deviations.filter((item) => !item.bos_reason?.trim()).length;
+  if (!missing) return {};
+  const text =
+    missing === 1
+      ? "One deviation still needs a BoS reason in the register before this can go Live."
+      : `${missing} deviations still need BoS reasons in the register before this can go Live.`;
+  return { mark_loaded_in_teachos: text };
+}
+
 function DeviationRegister({
   rolloutId,
   deviations,
@@ -402,6 +480,14 @@ function DeviationRegister({
   const [bosReason, setBosReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<RolloutDeviation | null>(null);
+  const [editCategory, setEditCategory] = useState("content");
+  const [editSummary, setEditSummary] = useState("");
+  const [editDiffers, setEditDiffers] = useState("");
+  const [editBosReason, setEditBosReason] = useState("");
+  const [editBusy, setEditBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<RolloutDeviation | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const categories =
     meta.data?.enums.DeviationCategory?.map((c) => ({ value: c.value, label: c.label })) ?? [
@@ -429,6 +515,50 @@ function DeviationRegister({
     }
   };
 
+  const openEdit = (item: RolloutDeviation) => {
+    setEditing(item);
+    setEditCategory(item.category);
+    setEditSummary(item.summary);
+    setEditDiffers(item.differs_from_base);
+    setEditBosReason(item.bos_reason ?? "");
+    setError(null);
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    setEditBusy(true);
+    setError(null);
+    try {
+      await api.patch(`/rollouts/${rolloutId}/deviations/${editing.id}/`, {
+        category: editCategory,
+        summary: editSummary,
+        differs_from_base: editDiffers,
+        bos_reason: editBosReason,
+      });
+      setEditing(null);
+      await onChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setEditBusy(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleteBusy(true);
+    setError(null);
+    try {
+      await api.delete(`/rollouts/${rolloutId}/deviations/${deleteTarget.id}/`);
+      setDeleteTarget(null);
+      await onChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
   return (
     <Card title="Deviation register">
       <p className="mb-3 text-xs text-gray-500">Structured record of what differs from the NIAT base and why BoS approved it.</p>
@@ -436,12 +566,28 @@ function DeviationRegister({
         <ul className="mb-3 space-y-2 text-sm">
           {deviations.map((item) => (
             <li key={item.id} className="rounded-md border border-gray-100 px-3 py-2">
-              <motion.div layout className="font-medium text-gray-900">
-                {item.summary}{" "}
-                <span className="text-xs font-normal text-gray-500">({item.category_display})</span>
+              <motion.div layout className="flex items-start justify-between gap-2">
+                <motion.div layout className="min-w-0 font-medium text-gray-900">
+                  {item.summary}{" "}
+                  <span className="text-xs font-normal text-gray-500">({item.category_display})</span>
+                </motion.div>
+                {canRecord && (
+                  <div className="flex shrink-0 gap-1">
+                    <Button variant="ghost" aria-label="Edit deviation" onClick={() => openEdit(item)}>
+                      <Pencil className="size-3.5" />
+                    </Button>
+                    <Button variant="ghost" aria-label="Delete deviation" onClick={() => setDeleteTarget(item)}>
+                      <Trash2 className="size-3.5 text-rose-600" />
+                    </Button>
+                  </div>
+                )}
               </motion.div>
               <div className="mt-1 text-gray-700">{item.differs_from_base}</div>
-              {item.bos_reason && <div className="mt-1 text-xs text-gray-500">BoS: {item.bos_reason}</div>}
+              {item.bos_reason ? (
+                <div className="mt-1 text-xs text-gray-500">BoS: {item.bos_reason}</div>
+              ) : (
+                <div className="mt-1 text-xs font-medium text-amber-700">BoS reason required before Live</div>
+              )}
             </li>
           ))}
         </ul>
@@ -461,7 +607,7 @@ function DeviationRegister({
             <Field label="Differs from NIAT base">
               <TextArea value={differs} onChange={(e) => setDiffers(e.target.value)} rows={2} />
             </Field>
-            <Field label="BoS reason (optional)">
+            <Field label="BoS reason" hint="Required before Program Ops can mark this rollout Live.">
               <TextArea value={bosReason} onChange={(e) => setBosReason(e.target.value)} rows={2} />
             </Field>
             <Button disabled={busy || !summary.trim() || !differs.trim()} onClick={() => void save()}>
@@ -470,6 +616,43 @@ function DeviationRegister({
           </div>
         </>
       )}
+      <Modal open={Boolean(editing)} title="Edit deviation" onClose={() => setEditing(null)}>
+        <div className="space-y-2">
+          <Field label="Category">
+            <Select aria-label="Deviation category" value={editCategory} onChange={(e) => setEditCategory(e.target.value)} options={categories} />
+          </Field>
+          <Field label="Summary">
+            <Input value={editSummary} onChange={(e) => setEditSummary(e.target.value)} />
+          </Field>
+          <Field label="Differs from NIAT base">
+            <TextArea value={editDiffers} onChange={(e) => setEditDiffers(e.target.value)} rows={2} />
+          </Field>
+          <Field label="BoS reason">
+            <TextArea value={editBosReason} onChange={(e) => setEditBosReason(e.target.value)} rows={2} />
+          </Field>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setEditing(null)}>
+              Cancel
+            </Button>
+            <Button busy={editBusy} disabled={!editSummary.trim() || !editDiffers.trim()} onClick={() => void saveEdit()}>
+              Save
+            </Button>
+          </div>
+        </div>
+      </Modal>
+      <Modal open={Boolean(deleteTarget)} title="Delete deviation?" onClose={() => setDeleteTarget(null)}>
+        <p className="text-sm text-gray-700">
+          Remove “{deleteTarget?.summary}” from the register? This cannot be undone.
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setDeleteTarget(null)}>
+            Cancel
+          </Button>
+          <Button busy={deleteBusy} onClick={() => void confirmDelete()}>
+            Delete
+          </Button>
+        </div>
+      </Modal>
     </Card>
   );
 }
