@@ -697,6 +697,6 @@ function nextStepText(rollout: RolloutDetail, internal: boolean): string {
     case "live":
       return "Live. The course document is frozen for this semester.";
     default:
-      return STATUS_LABELS[rollout.status] ?? rollout.status_display;
+      return rollout.status_display;
   }
 }

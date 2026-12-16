@@ -82,31 +82,35 @@ describe("SlotFeasibilityCard", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
     const onChanged = vi.fn().mockResolvedValue(undefined);
-    const rollout = makeRollout({
-      coordinator: { id: 1, username: "demo_csi", full_name: "Test CSI", email: "", role: "csi_member" },
-      status: "overflow",
-      status_display: "Exceeds available slots",
-      missing: [],
-      raw_working_days: 70,
-      net_teaching_days: 50,
-      teaching_days_per_week: 5,
-      teaching_weeks: 10,
-      ltp: {
-        credits: 4,
-        lecture: 2,
-        tutorial: 1,
-        practice: 1,
-        weekly_total: 4,
-        source: "course_default",
-        course_default: { lecture: 2, tutorial: 1, practice: 1 },
+    const rollout = makeRollout(
+      {
+        status: "overflow",
+        status_display: "Exceeds available slots",
+        missing: [],
+        raw_working_days: 70,
+        net_teaching_days: 50,
+        teaching_days_per_week: 5,
+        teaching_weeks: 10,
+        ltp: {
+          credits: 4,
+          lecture: 2,
+          tutorial: 1,
+          practice: 1,
+          weekly_total: 4,
+          source: "course_default",
+          course_default: { lecture: 2, tutorial: 1, practice: 1 },
+        },
+        base_available_slots: 40,
+        buffer_slots: 4,
+        total_available_slots: 44,
+        required_slots: 46,
+        delta: -2,
+        calendar_id: "cal1",
       },
-      base_available_slots: 40,
-      buffer_slots: 4,
-      total_available_slots: 44,
-      required_slots: 46,
-      delta: -2,
-      calendar_id: "cal1",
-    });
+      {
+        coordinator: { id: 1, username: "demo_csi", full_name: "Test CSI", email: "", role: "csi_member" },
+      },
+    );
 
     render(
       <MemoryRouter>

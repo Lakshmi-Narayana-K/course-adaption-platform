@@ -1,4 +1,4 @@
-import { Download, ExternalLink } from "lucide-react";
+import { Download } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -23,8 +23,6 @@ import {
   StickyTable,
   StickyTd,
   StickyTdFirst,
-  Table,
-  Td,
 } from "../components/ui";
 import { formatDateTime, labelFor } from "../lib/format";
 import { EASE_OUT, staggerIn } from "../lib/motion";
@@ -444,18 +442,5 @@ export function RolloutsPage() {
         )}
       </Card>
     </div>
-  );
-}
-
-function ResourceLink({ href, label }: { href: string; label: string }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer noopener"
-      className="inline-flex items-center gap-0.5 rounded bg-gray-100 px-1.5 py-0.5 font-medium text-blue-700 hover:bg-blue-50"
-    >
-      {label} <ExternalLink className="size-3" />
-    </a>
   );
 }

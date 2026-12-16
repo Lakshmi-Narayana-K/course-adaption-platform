@@ -31,8 +31,8 @@ export function PlatformAdminPage() {
 
   const roles = meta?.enums.Role ?? [];
 
-  const setRole = async (userId: string, role: string) => {
-    setBusy(userId);
+  const setRole = async (userId: number, role: string) => {
+    setBusy(String(userId));
     setError(null);
     try {
       await api.patch(`/platform/users/${userId}/`, { role });
@@ -117,12 +117,12 @@ export function PlatformAdminPage() {
                     aria-label={`Role for ${row.username}`}
                     value={row.role}
                     onChange={(event) => void setRole(row.id, event.target.value)}
-                    disabled={busy === row.id}
+                    disabled={busy === String(row.id)}
                     options={roles.map((choice) => ({ value: choice.value, label: choice.label }))}
                   />
                 </Td>
                 <Td>{row.university_code ?? <Badge tone="slate">NIAT</Badge>}</Td>
-                <Td />
+                <Td> </Td>
               </tr>
             ))}
           </Table>

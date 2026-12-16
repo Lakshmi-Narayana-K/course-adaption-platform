@@ -28,7 +28,15 @@ function round(overrides: Partial<RequestRound>): RequestRound {
 }
 
 const props = { rolloutId: "ro1", canMarkEdits: false, canAddEdits: false, onChanged: () => Promise.resolve() };
-const edit = (id: string, description: string, done: boolean | null, added_later = false) => ({ id, description, added_later, done, done_at: null, done_by: null });
+const edit = (id: string, description: string, done: boolean | null, added_later = false) => ({
+  id,
+  description,
+  added_later,
+  done,
+  done_at: null,
+  done_by: null,
+  addressed_in_version: null,
+});
 
 describe("RequestBanner", () => {
   it("pins the open request above everything with who asked and on which version", () => {
