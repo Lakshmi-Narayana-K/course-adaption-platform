@@ -6,7 +6,7 @@ from pathlib import PurePosixPath
 
 from django.core.files.base import ContentFile
 from django.core.files.storage import Storage
-from django.utils.deconstructible import deconstructible
+from django.utils.deconstruct import deconstructible
 
 DBSTORE_PREFIX = "dbstore/"
 _BLOB_ID_RE = re.compile(rf"^{re.escape(DBSTORE_PREFIX)}([0-9a-f-]{{36}})/")
