@@ -165,6 +165,7 @@ export function Layout() {
           <button type="button" onClick={() => void logout()} className="mt-2 inline-flex items-center gap-1 text-gray-500 hover:text-gray-800">
             <LogOut className="h-3.5 w-3.5" /> Sign out
           </button>
+          <div className="mt-2 text-[10px] text-gray-400">v{__APP_VERSION__}</div>
         </div>
     </>
   );

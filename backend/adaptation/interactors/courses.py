@@ -1,5 +1,5 @@
 from django.db import IntegrityError, transaction
-from django.db.models import Max
+from django.db.models import Exists, Max, OuterRef
 from django.utils import timezone
 
 from adaptation.constants.enums import (
@@ -197,12 +197,13 @@ def _create_version(actor: Actor, *, course: Course, rollout: CourseRollout | No
 
 
 def _apply_base_to_first_reviews(actor: Actor, version: CourseVersion) -> None:
-    """Rollouts still in the CSI Head's first review without their own version move to the
-    newly approved base. Rollouts already with a university keep theirs and show as behind."""
+    """Apply VP-1 / VP-2 (Feedback #9): only pristine first-review rollouts adopt the new base on
+    current_version; rollouts with a coordinator upload keep current and use newer_base banner."""
+    rollout_version = CourseVersion.objects.filter(rollout_id=OuterRef("pk"))
     in_first_review = CourseRollout.objects.filter(
         course=version.course, status__in=CSI_HEAD_REVIEW_STATUSES,
         sent_to_university_at__isnull=True,
-    ).exclude(versions__isnull=False)
+    ).filter(~Exists(rollout_version))
     for rollout in in_first_review.select_for_update():
         previous = rollout.current_version.label
         rollout.base_version = version
