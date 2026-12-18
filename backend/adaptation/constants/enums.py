@@ -51,6 +51,7 @@ class RolloutStatus(models.TextChoices):
     CSI_SEQUENCE_REVIEW = "csi_sequence_review", "CSI sequence & slot review"
     WITH_PROGRAM_OPS = "with_program_ops", "With Program Ops (TeachOS)"
     LIVE = "live", "Live"
+    COMPLETED = "completed", "Completed"
 
 
 # CSI-internal review: universities never see these steps or what is being reviewed.
@@ -94,6 +95,7 @@ WAITING_ON_BY_STATUS = {
     RolloutStatus.CSI_SEQUENCE_REVIEW: WaitingOn.CSI_TEAM,
     RolloutStatus.WITH_PROGRAM_OPS: WaitingOn.PROGRAM_OPS,
     RolloutStatus.LIVE: WaitingOn.NOBODY,
+    RolloutStatus.COMPLETED: WaitingOn.NOBODY,
 }
 
 # The university's role ends at document approval: CSI Head review stays masked as edits
@@ -163,6 +165,7 @@ class AuditEntityType(models.TextChoices):
     COURSE_VERSION = "course_version", "Course Version"
     COMMUNICATION = "communication", "Communication"
     TERM_CALENDAR = "term_calendar", "Term Calendar"
+    BATCH = "batch", "Batch"
 
 
 class UniversityRequirementCategory(models.TextChoices):

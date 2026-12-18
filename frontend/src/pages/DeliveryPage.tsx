@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { DeliveryFeedback, Meta, Rollout, UserBrief } from "../api/types";
-import { useCan } from "../auth/AuthContext";
+import type { Batch, DeliveryFeedback, Meta, Rollout, UserBrief } from "../api/types";
+import { useCan, useCurrentUser } from "../auth/AuthContext";
 import { Button, Card, EmptyState, ErrorBanner, Field, Input, PageHeader, Select, Spinner, Table, Td, TextArea } from "../components/ui";
 import { errorMessage, useApi } from "../lib/useApi";
 
@@ -85,10 +85,31 @@ function FeedbackRow({
 
 export function DeliveryPage() {
   const can = useCan();
+  const user = useCurrentUser();
   const canLog = can("log_delivery_feedback");
   const canTriage = can("view_internal");
-  const rollouts = useApi(() => api.get<Rollout[]>("/delivery/rollouts/"), []);
-  const feedback = useApi(() => api.get<DeliveryFeedback[]>("/delivery/feedback/"), []);
+  const isCoordinator = user.role === "csi_member";
+  const [scope, setScope] = useState<"mine" | "all">(isCoordinator ? "mine" : "all");
+  const [batchId, setBatchId] = useState("");
+  const [semesterNumber, setSemesterNumber] = useState("");
+  const batches = useApi(() => api.get<Batch[]>("/batches/"), []);
+  const rollouts = useApi(
+    () =>
+      api.get<Rollout[]>("/delivery/rollouts/", {
+        scope: isCoordinator ? scope : undefined,
+        batch: batchId || undefined,
+        semester_number: semesterNumber || undefined,
+      }),
+    [scope, batchId, semesterNumber, isCoordinator],
+  );
+  const feedback = useApi(
+    () =>
+      api.get<DeliveryFeedback[]>("/delivery/feedback/", {
+        batch: batchId || undefined,
+        semester_number: semesterNumber || undefined,
+      }),
+    [batchId, semesterNumber],
+  );
   const meta = useApi(() => api.get<Meta>("/meta/"), []);
   const users = useApi(() => (canTriage ? api.get<UserBrief[]>("/users/") : Promise.resolve([])), [canTriage]);
   const [rolloutId, setRolloutId] = useState("");
@@ -97,6 +118,7 @@ export function DeliveryPage() {
   const [zohoUrl, setZohoUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const selectedBatch = (batches.data ?? []).find((b) => b.id === batchId);
 
   const channels =
     meta.data?.enums.DeliveryFeedbackChannel?.map((c) => ({ value: c.value, label: c.label })) ?? [
@@ -134,6 +156,44 @@ export function DeliveryPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Delivery" subtitle="Live and loading rollouts for your assigned universities, plus delivery feedback." />
+      <div className="flex flex-wrap items-center gap-3">
+        {isCoordinator && (
+          <Select
+            aria-label="University scope"
+            className="w-48"
+            value={scope}
+            onChange={(e) => setScope(e.target.value as "mine" | "all")}
+            options={[
+              { value: "mine", label: "My assigned universities" },
+              { value: "all", label: "All universities" },
+            ]}
+          />
+        )}
+        <Select
+          aria-label="Batch"
+          className="w-56"
+          value={batchId}
+          onChange={(e) => {
+            setBatchId(e.target.value);
+            setSemesterNumber("");
+          }}
+          placeholder="All batches"
+          options={(batches.data ?? []).map((b) => ({ value: b.id, label: b.display_name }))}
+        />
+        {selectedBatch && (
+          <Select
+            aria-label="Semester"
+            className="w-44"
+            value={semesterNumber}
+            onChange={(e) => setSemesterNumber(e.target.value)}
+            placeholder="All semesters"
+            options={selectedBatch.semesters.map((s) => ({
+              value: String(s.semester_number),
+              label: `Sem ${s.semester_number}${s.is_current ? " (Current)" : s.is_next ? " (Next)" : ""}`,
+            }))}
+          />
+        )}
+      </div>
       {canLog && (
         <Card title="Log delivery feedback">
           <ErrorBanner message={error} />
@@ -146,7 +206,7 @@ export function DeliveryPage() {
                 placeholder={rollouts.data ? "Choose rollout" : "Loading…"}
                 options={(rollouts.data ?? []).map((r) => ({
                   value: r.id,
-                  label: `${r.course.code} · ${r.university.code} · ${r.term.code} (${r.status_display})`,
+                  label: `${r.course.code} · ${r.university.code} · ${r.semester_label || r.term?.code || ""} (${r.status_display})`,
                 }))}
               />
             </Field>
@@ -165,16 +225,16 @@ export function DeliveryPage() {
           </Button>
         </Card>
       )}
-      <Card title="Live rollouts">
+      <Card title="Live and loading">
         {rollouts.loading && !rollouts.data ? (
           <Spinner />
         ) : rollouts.data?.length ? (
-          <Table headers={["Course", "University", "Term", "Status", ""]}>
+          <Table headers={["Course", "University", "Batch & Semester", "Status", ""]}>
             {rollouts.data.map((r) => (
               <tr key={r.id} className="hover:bg-gray-50">
                 <Td>{r.course.code}</Td>
                 <Td>{r.university.code}</Td>
-                <Td>{r.term.code}</Td>
+                <Td>{r.semester_label || r.term?.code || "—"}</Td>
                 <Td>{r.status_display}</Td>
                 <Td>
                   <Link to={`/rollouts/${r.id}`} className="text-sm text-blue-600 hover:underline">

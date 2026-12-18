@@ -117,14 +117,14 @@ def test_course_ltp_term_calendar_and_rollout_override_api_end_to_end(world):
     updated = csi.patch(f"/api/v1/courses/{world.course.pk}/", {
         "code": world.course.code,
         "title": world.course.title,
-        "credits": 4,
+        "credits": 3.5,
         "lecture_classes_per_week": 2,
         "tutorial_classes_per_week": 1,
         "practice_classes_per_week": 1,
     }, format="json")
     assert updated.status_code == 200
     assert updated.data["weekly_ltp_classes"] == 4
-    assert updated.data["credits"] == 4
+    assert float(updated.data["credits"]) == 3.5
 
     # 2. Configure UniversityTermCalendar (CSI only)
     cal_payload = {

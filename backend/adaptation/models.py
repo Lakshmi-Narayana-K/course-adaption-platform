@@ -1,4 +1,6 @@
+import calendar as _calendar
 import uuid
+from datetime import date
 
 from django.conf import settings
 from django.db import models
@@ -109,6 +111,65 @@ class Term(TimeStampedModel):
         return self.code
 
 
+class Batch(TimeStampedModel):
+    """An intake cohort spanning partner universities (e.g. Batch 3, 2025 intake).
+
+    Academic semester labels and date windows are derived from intake year and semester number.
+    """
+
+    program = models.ForeignKey(Program, on_delete=models.PROTECT, related_name="batches")
+    name = models.CharField(max_length=120)
+    intake_year = models.PositiveSmallIntegerField(null=True, blank=True)
+    intake_label = models.CharField(max_length=60, blank=True)
+    start_date = models.DateField()
+    total_semesters = models.PositiveSmallIntegerField(default=8)
+    current_semester_number = models.PositiveSmallIntegerField(default=1)
+    universities = models.ManyToManyField(University, blank=True, related_name="batches")
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["-start_date", "name"]
+        constraints = [
+            models.UniqueConstraint(fields=["program", "name"], name="uniq_batch_name_per_program")
+        ]
+
+    def __str__(self) -> str:
+        return self.display_name
+
+    @property
+    def intake_display(self) -> str:
+        if self.intake_year:
+            return f"{self.intake_year} intake"
+        return self.intake_label or "Initial intake"
+
+    @property
+    def display_name(self) -> str:
+        return f"{self.name} ({self.intake_display})"
+
+    def semester_date_range(self, semester_number: int) -> tuple[date, date]:
+        """Derive a 5-month teaching window from start_date and 1-based semester_number."""
+        offset_months = (max(1, semester_number) - 1) * 6
+        start_total = (self.start_date.year * 12 + (self.start_date.month - 1)) + offset_months
+        s_year, s_month0 = divmod(start_total, 12)
+        s_month = s_month0 + 1
+        end_total = start_total + 4
+        e_year, e_month0 = divmod(end_total, 12)
+        e_month = e_month0 + 1
+        last_day = _calendar.monthrange(e_year, e_month)[1]
+        return date(s_year, s_month, 1), date(e_year, e_month, last_day)
+
+    def semester_label(self, semester_number: int, *, include_dates: bool = False) -> str:
+        base = f"{self.display_name} · Sem {semester_number}"
+        if not include_dates:
+            return base
+        start, end = self.semester_date_range(semester_number)
+        if start.year == end.year:
+            window = f"{start.strftime('%b')}–{end.strftime('%b %Y')}"
+        else:
+            window = f"{start.strftime('%b %Y')}–{end.strftime('%b %Y')}"
+        return f"{base} · {window}"
+
+
 class UniversityTermCalendar(TimeStampedModel):
     """Per-university semester teaching calendar used for automated LTP slot feasibility."""
 
@@ -116,8 +177,12 @@ class UniversityTermCalendar(TimeStampedModel):
         University, on_delete=models.CASCADE, related_name="term_calendars"
     )
     term = models.ForeignKey(
-        Term, on_delete=models.CASCADE, related_name="university_calendars"
+        Term, on_delete=models.CASCADE, null=True, blank=True, related_name="university_calendars"
     )
+    batch = models.ForeignKey(
+        Batch, on_delete=models.CASCADE, null=True, blank=True, related_name="university_calendars"
+    )
+    semester_number = models.PositiveSmallIntegerField(null=True, blank=True)
     start_date = models.DateField()
     end_date = models.DateField()
     teaching_days_per_week = models.PositiveSmallIntegerField(default=5)
@@ -134,15 +199,24 @@ class UniversityTermCalendar(TimeStampedModel):
     )
 
     class Meta:
-        ordering = ["-term__start_date", "university__code"]
+        ordering = ["-start_date", "university__code"]
         constraints = [
             models.UniqueConstraint(
-                fields=["university", "term"], name="uniq_calendar_per_university_term"
-            )
+                fields=["university", "term"],
+                condition=Q(batch__isnull=True, term__isnull=False),
+                name="uniq_calendar_per_university_term",
+            ),
+            models.UniqueConstraint(
+                fields=["university", "batch", "semester_number"],
+                condition=Q(batch__isnull=False),
+                name="uniq_calendar_per_uni_batch_sem",
+            ),
         ]
 
     def __str__(self) -> str:
-        return f"{self.university.code} · {self.term.code}"
+        if self.batch_id and self.semester_number:
+            return f"{self.university.code} · {self.batch.name} Sem {self.semester_number}"
+        return f"{self.university.code} · {self.term.code if self.term_id else 'Unscoped'}"
 
 
 class WorkingDayHoliday(models.Model):
@@ -186,10 +260,12 @@ class Course(TimeStampedModel):
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)
     # Default weekly LTP (Lecture / Tutorial / Practice) & credits; overridable per rollout.
-    credits = models.PositiveSmallIntegerField(null=True, blank=True)
+    credits = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
+    credits_override_note = models.CharField(max_length=255, blank=True)
     lecture_classes_per_week = models.PositiveSmallIntegerField(default=0)
     tutorial_classes_per_week = models.PositiveSmallIntegerField(default=0)
     practice_classes_per_week = models.PositiveSmallIntegerField(default=0)
+    is_test_data = models.BooleanField(default=False)
     archived_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
@@ -326,10 +402,38 @@ class ContentTeam(TimeStampedModel):
         return self.name
 
 
+class BatchCurriculumCourse(TimeStampedModel):
+    """Curriculum map: which courses a batch takes in each semester."""
+
+    batch = models.ForeignKey(Batch, on_delete=models.CASCADE, related_name="curriculum_courses")
+    semester_number = models.PositiveSmallIntegerField()
+    course = models.ForeignKey(
+        Course, on_delete=models.CASCADE, related_name="batch_curriculum_entries"
+    )
+
+    class Meta:
+        ordering = ["batch__name", "semester_number", "course__code"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["batch", "semester_number", "course"],
+                name="uniq_curriculum_batch_sem_course",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.batch.name} Sem {self.semester_number}: {self.course.code}"
+
+
 class CourseRollout(TimeStampedModel):
     university = models.ForeignKey(University, on_delete=models.PROTECT, related_name="rollouts")
     course = models.ForeignKey(Course, on_delete=models.PROTECT, related_name="rollouts")
-    term = models.ForeignKey(Term, on_delete=models.PROTECT, related_name="rollouts")
+    term = models.ForeignKey(
+        Term, on_delete=models.PROTECT, null=True, blank=True, related_name="rollouts"
+    )
+    batch = models.ForeignKey(
+        Batch, on_delete=models.PROTECT, null=True, blank=True, related_name="rollouts"
+    )
+    semester_number = models.PositiveSmallIntegerField(null=True, blank=True)
     coordinator = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -397,6 +501,7 @@ class CourseRollout(TimeStampedModel):
     teachos_loaded_at = models.DateTimeField(null=True, blank=True)
     teachos_reference = models.CharField(max_length=255, blank=True)
     live_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
     archived_at = models.DateTimeField(null=True, blank=True)
     raised_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="raised_rollouts"
@@ -408,12 +513,30 @@ class CourseRollout(TimeStampedModel):
         ordering = ["-updated_at"]
         constraints = [
             models.UniqueConstraint(
-                fields=["university", "course", "term"], name="uniq_rollout_univ_course_term"
-            )
+                fields=["university", "course", "term"],
+                condition=Q(batch__isnull=True, term__isnull=False),
+                name="uniq_rollout_univ_course_term",
+            ),
+            models.UniqueConstraint(
+                fields=["university", "batch", "semester_number", "course"],
+                condition=Q(batch__isnull=False),
+                name="uniq_rollout_univ_batch_sem_course",
+            ),
         ]
 
+    @property
+    def semester_label(self) -> str:
+        if self.batch_id and self.semester_number:
+            return self.batch.semester_label(self.semester_number, include_dates=True)
+        return self.term.name if self.term_id else ""
+
     def __str__(self) -> str:
-        return f"{self.university.code} / {self.course.code} / {self.term.code}"
+        scope = (
+            f"{self.batch.name} Sem {self.semester_number}"
+            if self.batch_id and self.semester_number
+            else (self.term.code if self.term_id else "Unscoped")
+        )
+        return f"{self.university.code} / {self.course.code} / {scope}"
 
 
 class UniversityRequirement(TimeStampedModel):

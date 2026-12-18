@@ -29,11 +29,11 @@ function doneCount(round: RequestRound) {
   return round.edits.filter((edit) => edit.done).length;
 }
 
-/** "2 of 3 done" for CSI while revising, and for everyone once the revision is sent. */
+/** "2 of 3 marked done" for past rounds, "2 of 3 done" while revising. */
 function progressText(round: RequestRound) {
   if (!round.edits.length || round.edits[0].done === null) return null;
   const done = doneCount(round);
-  return round.state === "addressed" ? `${done} of ${round.edits.length} addressed` : `${done} of ${round.edits.length} done`;
+  return round.state === "addressed" ? `${done} of ${round.edits.length} marked done` : `${done} of ${round.edits.length} done`;
 }
 
 export interface RequestBannerProps {
@@ -80,8 +80,7 @@ export function RequestBanner(props: RequestBannerProps) {
                     <div className="text-xs text-gray-500">
                       <span className="font-medium text-gray-800">{requester(round, universityCode, internal)}</span> asked {formatDateTime(round.requested_at)}
                       {round.version && ` on ${round.version}`}
-                      {round.addressed_at && ` · addressed ${formatDateTime(round.addressed_at)}`}
-                      {round.addressed_version && ` in ${round.addressed_version}`}
+                      {round.addressed_at && ` · Revision sent ${formatDateTime(round.addressed_at)}`}
                       {progressText(round) && ` · ${progressText(round)}`}
                     </div>
                     {round.edits.length ? <EditList round={round} /> : <p className="mt-0.5 whitespace-pre-wrap text-gray-700">{round.reason}</p>}
@@ -123,7 +122,6 @@ function EditList({ round, onToggle, busyId }: { round: RequestRound; onToggle?:
             {edit.addressed_in_version && (
               <span className="ml-2 text-xs text-emerald-700">→ {versionName(edit.addressed_in_version)}</span>
             )}
-            {round.state === "addressed" && edit.done === false && <span className="ml-2 text-xs text-gray-500">Not addressed</span>}
           </span>
         </li>
       ))}

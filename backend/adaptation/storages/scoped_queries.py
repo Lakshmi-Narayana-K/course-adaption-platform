@@ -17,6 +17,7 @@ from adaptation.constants.enums import (
 from adaptation.domain.access_policy import Actor, can_view_internal
 from adaptation.models import (
     AuditLog,
+    Batch,
     CommunicationEntry,
     ContentTeam,
     Course,
@@ -74,11 +75,26 @@ def terms(actor: Actor) -> QuerySet:
     return _program_filter(actor, queryset)
 
 
+def batches(actor: Actor) -> QuerySet:
+    queryset = Batch.objects.select_related("program").prefetch_related(
+        "universities", "curriculum_courses__course"
+    ).filter(is_active=True)
+    if actor.is_university_scoped and actor.university_id:
+        return queryset.filter(universities__id=actor.university_id).distinct()
+    return _program_filter(actor, queryset)
+
+
 def term_calendars(actor: Actor) -> QuerySet:
     if actor.is_university_scoped:
         return UniversityTermCalendar.objects.none()
-    queryset = UniversityTermCalendar.objects.select_related("university", "term", "updated_by")
-    return _program_filter(actor, queryset, "term__program_id")
+    queryset = UniversityTermCalendar.objects.select_related(
+        "university", "term", "batch", "updated_by"
+    )
+    if actor.program_id:
+        return queryset.filter(
+            Q(term__program_id=actor.program_id) | Q(batch__program_id=actor.program_id)
+        )
+    return queryset
 
 
 def content_teams(actor: Actor) -> QuerySet:
@@ -94,7 +110,7 @@ def rollouts(actor: Actor, *, include_archived: bool = False) -> QuerySet:
         review_status=ReviewStatus.APPROVED,
     ).order_by("-version_number")
     queryset = CourseRollout.objects.select_related(
-        "university", "course", "term", "coordinator", "base_version", "current_version",
+        "university", "course", "term", "batch", "coordinator", "base_version", "current_version",
         "released_version", "raised_by", "approved_by", "content_team",
     ).annotate(
         latest_base_version_number=Subquery(latest_base.values("version_number")[:1]),
@@ -103,6 +119,8 @@ def rollouts(actor: Actor, *, include_archived: bool = False) -> QuerySet:
             .values("available_at")[:1]
         ),
     )
+    if not include_archived:
+        queryset = queryset.filter(archived_at__isnull=True, course__archived_at__isnull=True)
     if actor.is_university_scoped:
         return queryset.filter(university_id=actor.university_id).filter(
             Q(sent_to_university_at__isnull=False)
@@ -115,13 +133,15 @@ def rollouts(actor: Actor, *, include_archived: bool = False) -> QuerySet:
         uni_ids = actor.user.profile.assigned_universities.values_list("id", flat=True)
         return queryset.filter(
             university_id__in=uni_ids,
-            status__in=(RolloutStatus.LIVE, RolloutStatus.WITH_PROGRAM_OPS),
+            status__in=(
+                RolloutStatus.LIVE,
+                RolloutStatus.WITH_PROGRAM_OPS,
+                RolloutStatus.COMPLETED,
+            ),
         )
     if actor.role == Role.CONTENT_TEAM:
         queryset = queryset.filter(content_team__members=actor.user)
     queryset = _program_filter(actor, queryset, "course__program_id")
-    if not include_archived:
-        queryset = queryset.filter(archived_at__isnull=True, course__archived_at__isnull=True)
     return queryset
 
 
@@ -131,6 +151,7 @@ def courses(actor: Actor, *, catalog: bool = False, include_archived: bool = Fal
         queryset = queryset.filter(archived_at__isnull=True)
     if actor.is_university_scoped and catalog:
         return _program_filter(actor, queryset).filter(
+            is_test_data=False,
             versions__rollout__isnull=True,
             versions__review_status=ReviewStatus.APPROVED,
         ).distinct()

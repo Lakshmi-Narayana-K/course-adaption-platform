@@ -43,7 +43,7 @@ def test_edit_sla_runs_two_working_days_including_the_heads_review(world):
     rollout = world.send()
     with freeze_time(FRIDAY):
         rollout = world.act(rollout, world.univ_a, "request_edits", "Shorter labs")
-    assert rollout.edits_due_at == datetime(2026, 7, 15, 11, 59, tzinfo=IST)
+    assert rollout.edits_due_at == datetime(2026, 7, 15, 10, 0, tzinfo=IST)
 
     world.version(rollout)
     with freeze_time(FRIDAY + timedelta(hours=1)):
@@ -60,7 +60,7 @@ def test_edit_sla_counts_working_days_on_the_india_calendar(world):
     monday_early = datetime(2026, 7, 13, 1, 0, tzinfo=IST)
     with freeze_time(monday_early.astimezone(ZoneInfo("UTC"))):
         rollout = world.act(rollout, world.univ_a, "request_edits", "Shorter labs")
-    assert rollout.edits_due_at == datetime(2026, 7, 15, 11, 59, tzinfo=IST)
+    assert rollout.edits_due_at == datetime(2026, 7, 15, 1, 0, tzinfo=IST)
 
 
 def test_edit_sla_requested_on_a_weekend_is_due_two_working_days_later(world):
@@ -68,4 +68,4 @@ def test_edit_sla_requested_on_a_weekend_is_due_two_working_days_later(world):
     saturday = datetime(2026, 7, 11, 23, 30, tzinfo=IST)
     with freeze_time(saturday):
         rollout = world.act(rollout, world.univ_a, "request_edits", "Shorter labs")
-    assert rollout.edits_due_at == datetime(2026, 7, 14, 11, 59, tzinfo=IST)
+    assert rollout.edits_due_at == datetime(2026, 7, 14, 23, 30, tzinfo=IST)

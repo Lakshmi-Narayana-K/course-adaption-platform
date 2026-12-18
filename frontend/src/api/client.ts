@@ -37,6 +37,41 @@ export function buildQuery(query?: Query): string {
   return text ? `?${text}` : "";
 }
 
+const FIELD_LABELS: Record<string, string> = {
+  prod_sequence_url: "Prod Sequence Google Sheet URL",
+  estimated_slots_required: "Estimated slots",
+  learning_portal_url: "Learning portal URL",
+  bos_meeting_date: "BoS meeting date",
+  bos_minutes_url: "BoS minutes URL",
+  credits_override_note: "Credits override note",
+  artifact_url: "Document link",
+  code: "Course code",
+  title: "Course title",
+  credits: "Credits",
+  lecture_classes_per_week: "Lecture hours (L)",
+  tutorial_classes_per_week: "Tutorial hours (T)",
+  practice_classes_per_week: "Practical hours (P)",
+  start_date: "Start date",
+  end_date: "End date",
+  teaching_days_per_week: "Teaching days per week",
+  exam_prep_days: "Exam / prep days",
+  excluded_days: "Excluded days",
+  buffer_slots: "Buffer slots",
+  university_id: "University",
+  term_id: "Semester",
+  batch_id: "Batch",
+  semester_number: "Semester number",
+  course_id: "Course",
+  reason: "Reason",
+  same_version_reason: "Reason for sending the same document",
+  slot_overflow_override_reason: "Overflow override reason",
+  zoho_ticket_url: "Zoho ticket URL",
+};
+
+export function fieldLabel(key: string): string {
+  return FIELD_LABELS[key] ?? key.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+}
+
 function messageFrom(body: unknown, status: number): { message: string; code?: string; fields?: Record<string, string[]> } {
   if (body && typeof body === "object") {
     const data = body as Record<string, unknown>;
@@ -54,7 +89,7 @@ function messageFrom(body: unknown, status: number): { message: string; code?: s
     if (first) {
       const [field, errors] = first;
       const text = Array.isArray(errors) ? errors.join(" ") : String(errors);
-      return { message: field === "non_field_errors" ? text : `${field}: ${text}`, fields };
+      return { message: field === "non_field_errors" ? text : `${fieldLabel(field)}: ${text}`, fields };
     }
   }
   if (typeof body === "string" && body.trim()) {

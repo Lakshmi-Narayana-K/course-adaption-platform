@@ -79,6 +79,11 @@ class AuditLogListView(ActorAPIView):
                 logs = logs.filter(course_id=params["course"], rollout__isnull=True)
         if university_ids := query_list(request, "university"):
             logs = logs.filter(rollout__university_id__in=university_ids)
+        if batch_ids := query_list(request, "batch"):
+            logs = logs.filter(rollout__batch_id__in=batch_ids)
+        if sem := params.get("semester_number"):
+            if sem.isdigit():
+                logs = logs.filter(rollout__semester_number=int(sem))
         if actor_ids := query_list(request, "actor"):
             logs = logs.filter(actor_id__in=actor_ids)
         if event_types := query_list(request, "event_type"):

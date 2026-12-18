@@ -17,6 +17,7 @@ const FIELD_LABELS: Record<keyof CourseEditFields, string> = {
   title: "Title",
   description: "Description",
   credits: "Credits",
+  credits_override_note: "Credits override note",
   lecture_classes_per_week: "Lecture / wk",
   tutorial_classes_per_week: "Tutorial / wk",
   practice_classes_per_week: "Practice / wk",

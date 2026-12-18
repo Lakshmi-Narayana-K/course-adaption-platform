@@ -111,7 +111,7 @@ export function ProgramOpsQueuePage() {
                   <VersionBadge version={rollout.current_version} />
                 </Td>
                 <Td className="text-xs text-gray-700">{rollout.teachos_reference || "—"}</Td>
-                <Td className="whitespace-nowrap">{rollout.term.name}</Td>
+                <Td className="whitespace-nowrap">{rollout.semester_label || rollout.term?.name || "—"}</Td>
                 <Td className="text-xs text-gray-500">{formatDateTime(rollout.live_at)}</Td>
               </motion.tr>
             ))}

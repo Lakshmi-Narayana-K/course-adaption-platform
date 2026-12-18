@@ -6,6 +6,7 @@ import { useAuth } from "./auth/AuthContext";
 import { Layout } from "./components/Layout";
 import { Spinner } from "./components/ui";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
+import { BatchesPage } from "./pages/BatchesPage";
 import { ContactsPage } from "./pages/ContactsPage";
 import { ContentQueuePage } from "./pages/ContentQueuePage";
 import { CourseDetailPage } from "./pages/CourseDetailPage";
@@ -32,6 +33,7 @@ export function App() {
   const canLoadTeachOs = Boolean(user?.permissions.includes("load_teachos"));
   const canViewDelivery = Boolean(user?.permissions.includes("view_delivery"));
   const canManagePlatform = Boolean(user?.permissions.includes("manage_platform"));
+  const canManageBatches = Boolean(user?.permissions.includes("manage_batches"));
   const home = canViewDashboard
     ? "/dashboard"
     : canPrepareContent
@@ -70,6 +72,7 @@ export function App() {
             {canViewDashboard && <Route path="/transactions" element={<TransactionsPage />} />}
             {canViewInternal && <Route path="/contacts" element={<ContactsPage />} />}
             {canViewInternal && <Route path="/calendars" element={<TermCalendarsPage />} />}
+            {canManageBatches && <Route path="/batches" element={<BatchesPage />} />}
             {canManagePlatform && <Route path="/platform-admin" element={<PlatformAdminPage />} />}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

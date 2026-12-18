@@ -1,4 +1,4 @@
-import { Activity, BookOpen, CalendarDays, Gauge, Inbox, Layers, LogOut, Menu, PackageCheck, Rocket, Settings, Truck, Users, X } from "lucide-react";
+import { Activity, BookOpen, CalendarDays, Gauge, GraduationCap, Inbox, Layers, LogOut, Menu, PackageCheck, Rocket, Settings, Truck, Users, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { ComponentType } from "react";
 import { useEffect, useState } from "react";
@@ -87,6 +87,7 @@ const NAV: NavSection[] = [
     title: "Directory",
     items: [
       { to: "/calendars", label: "Term calendars", icon: CalendarDays, permission: "view_internal", hint: sameForAll("Teaching days & slot buffers") },
+      { to: "/batches", label: "Batches", icon: GraduationCap, permission: "manage_batches", hint: sameForAll("Intake groups, curriculum & rollover") },
       { to: "/contacts", label: "Contacts", icon: Users, permission: "view_internal", hint: sameForAll("University people CSI works with") },
       {
         to: "/platform-admin",
@@ -133,6 +134,7 @@ export function Layout() {
                   <NavLink
                     key={to}
                     to={to}
+                    aria-label={label}
                     className={({ isActive }) => `relative flex items-start gap-2.5 rounded-md px-3 py-2 text-sm ${isActive ? "text-blue-700" : "text-gray-600 hover:bg-gray-50"}`}
                   >
                     {section === to && <motion.span layoutId="nav-active" className="absolute inset-0 rounded-md bg-blue-50" transition={{ duration: 0.25, ease: EASE_OUT }} />}

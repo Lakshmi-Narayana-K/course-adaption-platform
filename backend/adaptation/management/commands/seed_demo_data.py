@@ -5,6 +5,7 @@ a few timestamps are then shifted with queryset updates to simulate elapsed time
 """
 
 from datetime import date, timedelta
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -23,14 +24,18 @@ from adaptation.constants.enums import (
     RolloutStatus,
 )
 from adaptation.domain.access_policy import build_actor
+from adaptation.interactors import batches as batch_ops
+from adaptation.interactors import bos_delivery
 from adaptation.interactors import calendars as calendar_ops
 from adaptation.interactors import courses as course_ops
-from adaptation.interactors import bos_delivery
 from adaptation.interactors import platform_admin as platform_ops
 from adaptation.interactors import rollouts as rollout_ops
+from adaptation.interactors.common import edits_due_at
 from adaptation.interactors.communications import post_communication
 from adaptation.management.demo_documents import build_course_document
 from adaptation.models import (
+    AuditLog,
+    Batch,
     ContentTeam,
     CourseRollout,
     Notification,
@@ -95,7 +100,9 @@ class Command(BaseCommand):
         self.now = timezone.now()
         self._seed_organisation()
         self._seed_users()
+        self._seed_batches()
         self._seed_courses()
+        self._seed_batch_curriculum()
         self._seed_rollouts()
         self._seed_archived_test_course()
         self._seed_head_reviews()
@@ -124,21 +131,22 @@ class Command(BaseCommand):
             WorkingDayHoliday.objects.create(date=holiday_date, name=name, program=self.program)
 
         self.universities = {}
-        for code, name, location, portal in UNIVERSITIES:
+        for uni_idx, (code, name, location, portal) in enumerate(UNIVERSITIES, start=1):
             university = University.objects.create(
                 program=self.program, code=code, name=name, location=location,
                 portal_login_enabled=portal,
             )
             self.universities[code] = university
-            for designation, person in (
+            for contact_idx, (designation, person) in enumerate((
                 (ContactDesignation.DEAN, "Dean"),
                 (ContactDesignation.DIRECTOR, "Director"),
                 (ContactDesignation.ACADEMIC_TEAM, "Academic Coordinator"),
                 (ContactDesignation.PM, "Program Manager"),
-            ):
+            ), start=1):
                 UniversityContact.objects.create(
                     university=university, name=f"{person} ({code})", designation=designation,
                     email=f"{designation}.{code.lower()}@example.edu",
+                    phone=f"+91 98490 {uni_idx:02d}{contact_idx:03d}",
                 )
 
     def _user(self, username, first, last, role, *, university=None, staff=False):
@@ -177,11 +185,20 @@ class Command(BaseCommand):
             user = self._user(f"demo_univ_{code.lower()}", first, last, Role.UNIVERSITY_ADMIN,
                               university=self.universities[code])
             self.university_actors[code] = build_actor(user)
+            dean_contact = UniversityContact.objects.filter(
+                university=self.universities[code], designation=ContactDesignation.DEAN,
+            ).first()
+            if dean_contact:
+                dean_contact.name = f"{first} {last}"
+                dean_contact.email = user.email
+                dean_contact.has_portal_login = True
+                dean_contact.user = user
+                dean_contact.save(update_fields=["name", "email", "has_portal_login", "user", "updated_at"])
         self.aur_member = build_actor(self._user(
             "demo_univ_aur_faculty", "Arjun", "Varma", Role.UNIVERSITY_MEMBER,
             university=self.universities["AUR"],
         ))
-        self.instructor = self._user("demo_instructor_ops", "Meera", "Iyer", Role.INSTRUCTOR_OPS)
+        self.instructor = self._user("demo_instructor_ops", "Divya", "Krishnan", Role.INSTRUCTOR_OPS)
         self.instructor.profile.assigned_universities.set([
             self.universities["AUR"], self.universities["SVU"],
         ])
@@ -207,14 +224,14 @@ class Command(BaseCommand):
         return SimpleUploadedFile(filename, content, content_type=DOCX_CONTENT_TYPE)
 
     COURSE_LTP = {
-        "PY101": {"credits": 4, "lecture_classes_per_week": 2, "tutorial_classes_per_week": 1,
-                  "practice_classes_per_week": 2},
-        "DSA201": {"credits": 4, "lecture_classes_per_week": 2, "tutorial_classes_per_week": 1,
-                   "practice_classes_per_week": 2},
-        "WEB301": {"credits": 4, "lecture_classes_per_week": 1, "tutorial_classes_per_week": 1,
-                   "practice_classes_per_week": 2},
-        "DB201": {"credits": 3, "lecture_classes_per_week": 2, "tutorial_classes_per_week": 0,
-                  "practice_classes_per_week": 1},
+        "PY101": {"credits": Decimal("4.0"), "lecture_classes_per_week": 2,
+                  "tutorial_classes_per_week": 1, "practice_classes_per_week": 2},
+        "DSA201": {"credits": Decimal("4.0"), "lecture_classes_per_week": 2,
+                   "tutorial_classes_per_week": 1, "practice_classes_per_week": 2},
+        "WEB301": {"credits": Decimal("3.0"), "lecture_classes_per_week": 1,
+                   "tutorial_classes_per_week": 1, "practice_classes_per_week": 2},
+        "DB201": {"credits": Decimal("2.5"), "lecture_classes_per_week": 2,
+                  "tutorial_classes_per_week": 0, "practice_classes_per_week": 1},
     }
 
     UNIVERSITY_CALENDARS = {
@@ -232,6 +249,49 @@ class Command(BaseCommand):
                 "teaching_days_per_week": 5, "exam_prep_days": 8, "excluded_days": 4,
                 "buffer_slots": 4, "notes": "Standard 18-week odd semester."},
     }
+
+    def _seed_batches(self):
+        all_uni_ids = [u.pk for u in self.universities.values()]
+        self.batches = {
+            "B1": batch_ops.create_batch(self.head_actor, program=self.program, data={
+                "name": "Batch 1", "intake_year": None, "intake_label": "Initial intake",
+                "start_date": date(2023, 7, 1), "total_semesters": 8,
+                "current_semester_number": 8, "university_ids": [self.universities["AUR"].pk],
+            }),
+            "B2": batch_ops.create_batch(self.head_actor, program=self.program, data={
+                "name": "Batch 2", "intake_year": 2024, "start_date": date(2024, 7, 1),
+                "total_semesters": 8, "current_semester_number": 6,
+                "university_ids": [self.universities["AUR"].pk, self.universities["MRU"].pk],
+            }),
+            "B3": batch_ops.create_batch(self.head_actor, program=self.program, data={
+                "name": "Batch 3", "intake_year": 2025, "start_date": date(2025, 7, 1),
+                "total_semesters": 8, "current_semester_number": 4,
+                "university_ids": all_uni_ids,
+            }),
+            "B4": batch_ops.create_batch(self.head_actor, program=self.program, data={
+                "name": "Batch 4", "intake_year": 2026, "start_date": date(2026, 7, 1),
+                "total_semesters": 8, "current_semester_number": 2,
+                "university_ids": all_uni_ids,
+            }),
+        }
+
+    def _seed_batch_curriculum(self):
+        batch_ops.set_batch_curriculum(
+            self.head_actor, self.batches["B3"], semester_number=4,
+            course_ids=[self.courses["DSA201"].pk, self.courses["DB201"].pk, self.courses["WEB301"].pk],
+        )
+        batch_ops.set_batch_curriculum(
+            self.head_actor, self.batches["B3"], semester_number=5,
+            course_ids=[self.courses["WEB301"].pk, self.courses["DB201"].pk],
+        )
+        batch_ops.set_batch_curriculum(
+            self.head_actor, self.batches["B4"], semester_number=2,
+            course_ids=[self.courses["PY101"].pk, self.courses["DSA201"].pk],
+        )
+        batch_ops.set_batch_curriculum(
+            self.head_actor, self.batches["B4"], semester_number=3,
+            course_ids=[self.courses["DSA201"].pk, self.courses["WEB301"].pk],
+        )
 
     def _seed_courses(self):
         self.courses = {}
@@ -253,6 +313,24 @@ class Command(BaseCommand):
             calendar_ops.upsert_term_calendar(
                 self.csi_actor, university=self.universities[code], term=self.term, data=cal,
             )
+            even_cal = {
+                **cal,
+                "start_date": date(2027, 1, 11),
+                "end_date": date(2027, 5, 21),
+                "notes": f"{cal['notes']} (Even semester)",
+            }
+            calendar_ops.upsert_term_calendar(
+                self.platform_actor, university=self.universities[code], term=self.next_term,
+                data=even_cal,
+            )
+            calendar_ops.upsert_term_calendar(
+                self.head_actor, university=self.universities[code],
+                batch=self.batches["B3"], semester_number=4, data=even_cal,
+            )
+            calendar_ops.upsert_term_calendar(
+                self.head_actor, university=self.universities[code],
+                batch=self.batches["B4"], semester_number=2, data=even_cal,
+            )
         self.base_modules["WEB301"] = [
             ("Deployment & CI", ["Docker basics", "CI pipelines", "Deploying to the cloud"]),
         ]
@@ -271,9 +349,11 @@ class Command(BaseCommand):
     # ------------------------------------------------------------------ #
 
     def _raise(self, course, universities, *, actor=None, ask_csi_head=False,
-               is_tentative=False, start_in_prep=False, initiated_by_side="csi"):
+               is_tentative=False, start_in_prep=False, initiated_by_side="csi",
+               batch_key="B3", semester_number=4):
         return rollout_ops.raise_for_approval(
             actor or self.csi_actor, course=self.courses[course], term=self.term,
+            batch=self.batches[batch_key], semester_number=semester_number,
             universities=[self.universities[code] for code in universities],
             ask_csi_head=ask_csi_head, is_tentative=is_tentative,
             start_in_prep=start_in_prep, initiated_by_side=initiated_by_side,
@@ -327,9 +407,19 @@ class Command(BaseCommand):
         )
 
     def _edits_due_in(self, rollout, hours):
+        """#2: Keep edits_requested_at and edits_due_at mathematically consistent (+2 working days)."""
+        target_due = self.now + timedelta(hours=hours)
+        # Walk backwards 2 working days from target_due to derive a realistic requested_at.
+        requested = target_due
+        back = 0
+        while back < 2:
+            requested -= timedelta(days=1)
+            if requested.weekday() < 5:
+                back += 1
+        actual_due = edits_due_at(requested)
         CourseRollout.objects.filter(pk=rollout.pk).update(
-            edits_due_at=self.now + timedelta(hours=hours),
-            edits_requested_at=self.now - timedelta(days=2),
+            edits_requested_at=requested,
+            edits_due_at=actual_due,
         )
 
     def _age(self, rollout, days):
@@ -342,15 +432,16 @@ class Command(BaseCommand):
     # ------------------------------------------------------------------ #
 
     def _seed_archived_test_course(self):
-        """#5: DSA202 is QA-only and must not wait in a university queue."""
+        """#5: DSA202 is QA-only (is_test_data=True) and archived; never visible to universities."""
         course = course_ops.create_course(self.csi_actor, program=self.program, data={
             "code": "DSA202",
             "title": "Testing",
             "description": "Internal QA course (gradient-descent fixture); not for universities.",
-            "credits": 3,
+            "credits": Decimal("5.0"),
             "lecture_classes_per_week": 4,
             "tutorial_classes_per_week": 0,
             "practice_classes_per_week": 2,
+            "is_test_data": True,
         })
         course_ops.upload_base_version(
             self.csi_actor, course,
@@ -358,10 +449,6 @@ class Command(BaseCommand):
                 course, "Base v1", "NIAT base curriculum", [], [],
             ),
             notes="research-Gradient-Descent.docx",
-        )
-        rollout_ops.raise_for_approval(
-            self.csi_actor, course=course, term=self.term,
-            universities=[self.universities["AUR"]], ask_csi_head=True,
         )
         platform_ops.archive_course(self.platform_actor, course)
 
@@ -381,11 +468,13 @@ class Command(BaseCommand):
             cdu,
             course=self.courses["WEB301"],
             term=self.term,
+            batch=self.batches["B3"],
+            semester_number=4,
             note="Dean wants WEB301 adapted for our 6-day calendar before odd semester.",
         )
 
-        # PY101: Priya raised AUR + MRU and asked the CSI Head first; both wait (bulk demo).
-        py_aur, py_mru = self._raise("PY101", ["AUR", "MRU"], ask_csi_head=True)
+        # PY101: Priya raised AUR + MRU for Batch 4 Sem 2 and asked the CSI Head first; both wait (bulk demo).
+        py_aur, py_mru = self._raise("PY101", ["AUR", "MRU"], ask_csi_head=True, batch_key="B4", semester_number=2)
         self._comment(self.csi_actor, "Raised PY101 for AUR and MRU with the base curriculum; "
                       "no university-specific changes needed this term.", course=py_aur.course)
 

@@ -142,7 +142,7 @@ def test_versions_can_only_change_while_csi_owns_the_rollout(world):
         world.act(rollout, world.csi, "submit_to_csi_head")
 
 
-def test_a_new_base_applies_to_rollouts_still_in_their_first_head_review(world):
+def test_a_new_base_keeps_existing_rollouts_pinned_until_switched(world):
     untouched = world.raise_rollout(world.uni_a)
     adapted = world.raise_rollout(world.uni_b)
     world.version(adapted)
@@ -154,9 +154,12 @@ def test_a_new_base_applies_to_rollouts_still_in_their_first_head_review(world):
     course_ops.review_base_version(world.actor(world.head), base_v2, action="approve")
     for rollout in (untouched, adapted, sent):
         rollout.refresh_from_db()
-    assert untouched.current_version == base_v2
+    assert untouched.current_version == world.base
     assert adapted.current_version.label == "v1"
     assert sent.current_version == world.base
+    switched = course_ops.switch_rollout_to_latest_base(world.actor(world.csi), untouched)
+    assert switched.base_version == base_v2
+    assert switched.current_version == base_v2
 
 
 def test_head_bulk_actions_are_all_or_nothing(world):

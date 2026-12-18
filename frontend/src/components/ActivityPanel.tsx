@@ -6,7 +6,7 @@ import { api, downloadFile, toFormData } from "../api/client";
 import type { AuditLog, Communication, Contact } from "../api/types";
 import { useAuth, useCan } from "../auth/AuthContext";
 import { EVENT_TEXT } from "../lib/events";
-import { formatDateTime, formatDuration, labelFor, timeSince } from "../lib/format";
+import { formatActor, formatDateTime, formatDuration, labelFor, timeSince } from "../lib/format";
 import { useNowMinute } from "../lib/useNowMinute";
 import { EASE_OUT } from "../lib/motion";
 import { errorMessage, useApi } from "../lib/useApi";
@@ -114,7 +114,7 @@ function EventItem({ log }: { log: AuditLog }) {
       <History className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />
       <div className="min-w-0">
         <div className="text-gray-800">
-          <span className="font-medium">{log.actor.full_name}</span>
+          <span className="font-medium">{formatActor(log.actor)}</span>
           {log.on_behalf_of && <span className="text-gray-500"> on behalf of {log.on_behalf_of}</span>}
           <span className="text-gray-600">
             {" "}
@@ -158,7 +158,7 @@ function CommunicationItem({ entry }: { entry: Communication }) {
     >
       <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
         {isLog ? <Phone className="h-3.5 w-3.5" /> : <MessageSquare className="h-3.5 w-3.5" />}
-        <span className="font-medium text-gray-800">{entry.author.full_name}</span>
+        <span className="font-medium text-gray-800">{formatActor(entry.author)}</span>
         {entry.on_behalf_of && <span>on behalf of {entry.on_behalf_of}</span>}
         {isLog && <Badge tone="indigo">{entry.channel}</Badge>}
         {entry.visibility === "internal" && can("view_internal") && <Badge tone="amber">CSI only</Badge>}

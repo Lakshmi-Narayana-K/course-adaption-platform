@@ -34,8 +34,15 @@ export function DocumentViewer({
   useEffect(() => {
     if (!openId) return;
     setPrimaryId(openId);
-    setCompareId(initialCompareId);
-  }, [openId, initialCompareId]);
+    if (initialCompareId) {
+      setCompareId(initialCompareId);
+    } else {
+      const approvedBase = versions.find(
+        (v) => v.is_base && v.review_status === "approved" && v.id !== openId,
+      );
+      setCompareId(approvedBase?.id ?? "");
+    }
+  }, [openId, initialCompareId, versions]);
 
   useEffect(() => {
     if (!openId) return;

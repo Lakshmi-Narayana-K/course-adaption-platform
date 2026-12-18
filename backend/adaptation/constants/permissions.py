@@ -24,6 +24,8 @@ class Permission(models.TextChoices):
     VIEW_DELIVERY = "view_delivery", "Track live course delivery for assigned universities"
     LOG_DELIVERY_FEEDBACK = "log_delivery_feedback", "Report delivery issues and Zoho tickets"
     MANAGE_PLATFORM = "manage_platform", "Archive test data and manage portal users"
+    MANAGE_CALENDARS = "manage_calendars", "Create and edit semester teaching calendars"
+    MANAGE_BATCHES = "manage_batches", "Create and manage intake batches and curriculum maps"
 
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
@@ -35,6 +37,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         Permission.APPROVE_OUTGOING, Permission.REVIEW_ROLLOUT,
         Permission.PREPARE_CONTENT, Permission.LOAD_TEACHOS,
         Permission.REQUEST_ADAPTATION, Permission.MANAGE_UNIVERSITY_REQUIREMENTS,
+        Permission.MANAGE_BATCHES, Permission.MANAGE_PLATFORM,
     } | {Permission.RECORD_DEVIATIONS, Permission.VIEW_DELIVERY, Permission.LOG_DELIVERY_FEEDBACK},
     Role.UNIVERSITY_ADMIN: frozenset({
         Permission.REVIEW_ROLLOUT,
@@ -45,6 +48,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     Role.UNIVERSITY_MEMBER: frozenset({Permission.COMMENT}),
     Role.PLATFORM_ADMIN: frozenset({
         Permission.VIEW_DASHBOARD, Permission.VIEW_INTERNAL, Permission.MANAGE_PLATFORM,
+        Permission.MANAGE_CALENDARS, Permission.MANAGE_BATCHES,
     }),
     Role.CONTENT_TEAM: frozenset({
         Permission.PREPARE_CONTENT, Permission.COMMENT, Permission.VIEW_INTERNAL,

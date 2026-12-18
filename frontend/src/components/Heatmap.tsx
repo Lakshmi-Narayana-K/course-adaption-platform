@@ -17,17 +17,18 @@ const CELLS: Record<RolloutStatus, { label: string; tone: string }> = {
   csi_sequence_review: { label: "Sequence & slots", tone: "bg-fuchsia-200 text-fuchsia-900" },
   with_program_ops: { label: "Program Ops", tone: "bg-indigo-200 text-indigo-900" },
   live: { label: "Live", tone: "bg-emerald-300 text-emerald-900" },
+  completed: { label: "Completed", tone: "bg-gray-200 text-gray-800" },
 };
 
 /** University x Course grid for one semester; each cell is a rollout coloured by status. */
 export function Heatmap({ heatmap }: { heatmap: HeatmapData }) {
-  if (!heatmap.term || !heatmap.cells.length) return <EmptyState>No rollouts for this semester.</EmptyState>;
+  if (!heatmap.cells.length) return <EmptyState>No rollouts for this semester.</EmptyState>;
   const cellFor = (university: string, course: string) => heatmap.cells.find((cell) => cell.university_code === university && cell.course_code === course);
 
   return (
     <div className="space-y-3">
       <div className="overflow-x-auto">
-        <table className="text-xs" role="grid" aria-label={`Rollout heatmap for ${heatmap.term.code}`}>
+        <table className="text-xs" role="grid" aria-label={`Rollout heatmap for ${heatmap.term?.code ?? "batch"}`}>
           <thead>
             <tr>
               <th className="px-2 py-1 text-left text-gray-500">University \ Course</th>

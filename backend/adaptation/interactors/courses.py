@@ -1,5 +1,7 @@
+from decimal import Decimal
+
 from django.db import IntegrityError, transaction
-from django.db.models import Exists, Max, OuterRef
+from django.db.models import Max
 from django.utils import timezone
 
 from adaptation.constants.enums import (
@@ -22,9 +24,11 @@ COURSE_EDITABLE_FIELDS = (
     "title",
     "description",
     "credits",
+    "credits_override_note",
     "lecture_classes_per_week",
     "tutorial_classes_per_week",
     "practice_classes_per_week",
+    "is_test_data",
 )
 REVIEW_ACTIONS = ("approve", "request_changes")
 
@@ -48,10 +52,12 @@ def _normalized(data: dict) -> dict:
     return {**data, "code": normalize_course_code(data["code"])}
 
 
+def computed_credits(lecture: int, tutorial: int, practice: int) -> Decimal:
+    """Credits = L + T + P/2 (1 per lecture/tutorial hour, 0.5 per practical hour) (#14)."""
+    return Decimal(lecture) + Decimal(tutorial) + (Decimal(practice) / Decimal(2))
+
+
 def _validate_course_ldp(data: dict) -> None:
-    credits = data.get("credits")
-    if credits is not None and credits < 1:
-        raise DomainError("Credits must be at least 1.", code="invalid_credits")
     lecture = int(data.get("lecture_classes_per_week", 0) or 0)
     tutorial = int(data.get("tutorial_classes_per_week", 0) or 0)
     practice = int(data.get("practice_classes_per_week", 0) or 0)
@@ -59,6 +65,20 @@ def _validate_course_ldp(data: dict) -> None:
         raise DomainError(
             "Set at least one of Lecture, Tutorial, or Practice above 0.",
             code="invalid_ltp",
+        )
+    expected = computed_credits(lecture, tutorial, practice)
+    credits = data.get("credits")
+    if credits is None:
+        data["credits"] = expected
+        return
+    credits_dec = Decimal(str(credits))
+    if credits_dec < Decimal("0.5"):
+        raise DomainError("Credits must be at least 0.5.", code="invalid_credits")
+    if credits_dec != expected and not (data.get("credits_override_note") or "").strip():
+        raise DomainError(
+            f"Credits ({credits_dec:g}) differ from L + T + P/2 ({expected:g}). "
+            "Add a credits override note to explain the difference.",
+            code="credits_override_note_required",
         )
 
 
@@ -71,6 +91,8 @@ def create_course(actor: Actor, *, program: Program, data: dict) -> Course:
         merged = {field: data.get(field, 0 if field.endswith("_per_week") else None)
                   for field in COURSE_EDITABLE_FIELDS}
         _validate_course_ldp(merged)
+        if "credits" not in data and merged.get("credits") is not None:
+            data["credits"] = merged["credits"]
     if Course.objects.filter(program=program, code=data["code"], archived_at__isnull=True).exists():
         raise DomainError(f"A course with code {data['code']} already exists.")
     return Course.objects.create(
@@ -80,6 +102,8 @@ def create_course(actor: Actor, *, program: Program, data: dict) -> Course:
 
 def _apply_course_edit(course: Course, data: dict) -> None:
     for field, value in data.items():
+        if field == "credits" and value is not None:
+            value = Decimal(str(value))
         setattr(course, field, value)
     try:
         with transaction.atomic():
@@ -101,18 +125,44 @@ def _ensure_reviewable(actor: Actor, *, status: str, action: str, note: str) -> 
 @transaction.atomic
 def update_course(actor: Actor, course: Course, data: dict, *,
                   ask_csi_head: bool = False) -> Course:
-    """Edits apply at once, unless a coordinator asks the CSI Head to approve them first."""
+    """Edits apply at once, unless a coordinator asks the CSI Head to approve them first.
+
+    If the CSI Head previously requested changes on an edit proposal, resubmission by a
+    coordinator must go back to the Head (#7).
+    """
     policy.require(actor, Permission.MANAGE_COURSES)
     data = _normalized(data)
     ltp_keys = ("lecture_classes_per_week", "tutorial_classes_per_week", "practice_classes_per_week")
     if "credits" in data or any(key in data for key in ltp_keys):
         merged = {field: data.get(field, getattr(course, field)) for field in COURSE_EDITABLE_FIELDS}
+        if any(key in data for key in ltp_keys) and "credits" not in data:
+            expected = computed_credits(
+                merged.get("lecture_classes_per_week"),
+                merged.get("tutorial_classes_per_week"),
+                merged.get("practice_classes_per_week"),
+            )
+            if expected is not None:
+                data["credits"] = expected
+                merged["credits"] = expected
         _validate_course_ldp(merged)
+    latest_proposal = course.edit_proposals.first()
+    if (
+        latest_proposal is not None
+        and latest_proposal.status == ReviewStatus.CHANGES_REQUESTED
+        and not actor.can(Permission.APPROVE_OUTGOING)
+    ):
+        ask_csi_head = True
     changes = {field: data[field] for field in COURSE_EDITABLE_FIELDS
                if field in data and data[field] != getattr(course, field)}
     if not changes:
         return course
     previous = {field: getattr(course, field) for field in changes}
+    serialized_changes = {
+        k: (str(v) if isinstance(v, Decimal) else v) for k, v in changes.items()
+    }
+    serialized_previous = {
+        k: (str(v) if isinstance(v, Decimal) else v) for k, v in previous.items()
+    }
     if actor.can(Permission.APPROVE_OUTGOING) or not ask_csi_head:
         _apply_course_edit(course, changes)
         record_audit(
@@ -120,8 +170,8 @@ def update_course(actor: Actor, course: Course, data: dict, *,
             actor_user=actor.user,
             event_type="course_updated",
             course=course,
-            before=previous,
-            after={"changes": changes},
+            before=serialized_previous,
+            after={"changes": serialized_changes},
         )
         return course
     if "code" in changes and Course.objects.filter(
@@ -130,15 +180,18 @@ def update_course(actor: Actor, course: Course, data: dict, *,
     course.edit_proposals.filter(status=ReviewStatus.AWAITING_CSI_HEAD).update(
         status=ReviewStatus.SUPERSEDED)
     proposal = CourseEditProposal.objects.create(
-        course=course, proposed_data=changes, proposed_by=actor.user, previous_data=previous,
+        course=course,
+        proposed_data=serialized_changes,
+        proposed_by=actor.user,
+        previous_data=serialized_previous,
     )
     record_audit(
         entity_type=AuditEntityType.COURSE,
         actor_user=actor.user,
         event_type="course_edit_proposed",
         course=course,
-        before=previous,
-        after={"proposal": str(proposal.pk), "changes": changes,
+        before=serialized_previous,
+        after={"proposal": str(proposal.pk), "changes": serialized_changes,
                "proposed_by": actor.user.pk},
     )
     return course
@@ -197,26 +250,41 @@ def _create_version(actor: Actor, *, course: Course, rollout: CourseRollout | No
 
 
 def _apply_base_to_first_reviews(actor: Actor, version: CourseVersion) -> None:
-    """Apply VP-1 / VP-2 (Feedback #9): only pristine first-review rollouts adopt the new base on
-    current_version; rollouts with a coordinator upload keep current and use newer_base banner."""
-    rollout_version = CourseVersion.objects.filter(rollout_id=OuterRef("pk"))
-    in_first_review = CourseRollout.objects.filter(
-        course=version.course, status__in=CSI_HEAD_REVIEW_STATUSES,
-        sent_to_university_at__isnull=True,
-    ).filter(~Exists(rollout_version))
-    for rollout in in_first_review.select_for_update():
-        previous = rollout.current_version.label
-        rollout.base_version = version
-        rollout.current_version = version
-        rollout.save(update_fields=["base_version", "current_version", "updated_at"])
-        record_audit(
-            entity_type=AuditEntityType.COURSE_VERSION,
-            actor_user=actor.user,
-            event_type="base_version_applied",
-            rollout=rollout,
-            before={"current_version": previous},
-            after={"current_version": version.label},
+    """#9 & #42: Rollouts already raised keep their pinned version when a new base is approved.
+
+    Coordinators see a 'Base vN available — switch?' prompt and opt in via
+    switch_rollout_to_latest_base.
+    """
+    return None
+
+
+@transaction.atomic
+def switch_rollout_to_latest_base(actor: Actor, rollout: CourseRollout) -> CourseRollout:
+    """Explicitly switch an in-progress rollout to the course's latest approved base (#9, #42)."""
+    policy.require(actor, Permission.MANAGE_COURSES)
+    rollout = CourseRollout.objects.select_for_update().get(pk=rollout.pk)
+    if rollout.status not in CSI_EDITABLE_STATUSES:
+        raise DomainError(
+            "You can switch to a newer base version only while the rollout is with CSI.",
+            code="rollout_not_editable",
         )
+    latest = approved_base_versions(rollout.course).first()
+    if latest is None or latest.pk == rollout.base_version_id:
+        raise DomainError("This rollout is already on the latest approved base version.",
+                          code="already_latest_base")
+    previous = rollout.current_version.label
+    rollout.base_version = latest
+    rollout.current_version = latest
+    rollout.save(update_fields=["base_version", "current_version", "updated_at"])
+    record_audit(
+        entity_type=AuditEntityType.COURSE_VERSION,
+        actor_user=actor.user,
+        event_type="base_version_applied",
+        rollout=rollout,
+        before={"current_version": previous},
+        after={"current_version": latest.label},
+    )
+    return rollout
 
 
 @transaction.atomic

@@ -166,10 +166,10 @@ def test_meta_exposes_enums_permissions_and_workflows(world):
         "adaptation_requested", "adaptation_declined", "preparing_for_university",
         "awaiting_csi_head", "csi_head_changes_requested",
         "awaiting_university_review", "university_edits_requested", "approved_by_university",
-        "with_content_team", "csi_sequence_review", "with_program_ops", "live",
+        "with_content_team", "csi_sequence_review", "with_program_ops", "live", "completed",
     ]
     assert set(data["role_permissions"]["platform_admin"]) == {
-        "view_dashboard", "view_internal", "manage_platform",
+        "view_dashboard", "view_internal", "manage_platform", "manage_calendars", "manage_batches",
     }
     assert data["role_permissions"]["program_ops"] == [
         "comment", "load_teachos", "view_internal"]

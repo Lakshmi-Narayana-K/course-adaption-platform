@@ -26,7 +26,9 @@ export type Permission =
   | "record_deviations"
   | "view_delivery"
   | "log_delivery_feedback"
-  | "manage_platform";
+  | "manage_platform"
+  | "manage_calendars"
+  | "manage_batches";
 
 export type InitiatedBySide = "csi" | "university" | "program_ops";
 
@@ -42,7 +44,8 @@ export type RolloutStatus =
   | "with_content_team"
   | "csi_sequence_review"
   | "with_program_ops"
-  | "live";
+  | "live"
+  | "completed";
 /** What the content team is working on while a rollout is with them. */
 export type ContentStage = "course_creation" | "portal_loading" | "prod_sequence_prep" | "fixing_issues";
 /** The CSI Head's review of a coordinator's base version or course edit. */
@@ -79,6 +82,42 @@ export interface UserBrief {
   full_name: string;
   email: string;
   role: Role | null;
+  role_display?: string | null;
+  university_code?: string | null;
+}
+
+export interface BatchSemester {
+  semester_number: number;
+  label: string;
+  label_with_dates: string;
+  start_date: string;
+  end_date: string;
+  is_current: boolean;
+  is_next: boolean;
+}
+
+export interface BatchCurriculumGroup {
+  semester_number: number;
+  courses: { course_id: string; course_code: string; course_title: string }[];
+}
+
+export interface Batch {
+  id: string;
+  program: string;
+  name: string;
+  intake_year: number | null;
+  intake_label: string;
+  intake_display: string;
+  display_name: string;
+  start_date: string;
+  total_semesters: number;
+  current_semester_number: number;
+  universities: { id: string; code: string; name: string }[];
+  semesters: BatchSemester[];
+  curriculum: BatchCurriculumGroup[];
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface Program {
@@ -108,7 +147,10 @@ export interface Term {
 export interface UniversityTermCalendar {
   id: string;
   university: { id: string; code: string; name: string };
-  term: { id: string; code: string; name: string };
+  term: { id: string; code: string; name: string } | null;
+  batch?: { id: string; name: string; display_name: string } | null;
+  semester_number?: number | null;
+  scope_label?: string;
   start_date: string;
   end_date: string;
   teaching_days_per_week: number;
@@ -183,6 +225,7 @@ export interface Contact {
   email: string;
   phone: string;
   has_portal_login: boolean;
+  portal_user?: { id: number; username: string; email: string } | null;
 }
 
 export interface VersionBrief {
@@ -201,6 +244,8 @@ export interface Course {
   title: string;
   description: string;
   credits: number | null;
+  credits_override_note?: string;
+  is_test_data?: boolean;
   lecture_classes_per_week: number;
   tutorial_classes_per_week: number;
   practice_classes_per_week: number;
@@ -220,6 +265,7 @@ export type CourseEditFields = Partial<
     | "title"
     | "description"
     | "credits"
+    | "credits_override_note"
     | "lecture_classes_per_week"
     | "tutorial_classes_per_week"
     | "practice_classes_per_week"
@@ -304,7 +350,11 @@ export interface Rollout {
   id: string;
   university: { id: string; code: string; name: string };
   course: { id: string; code: string; title: string };
-  term: { id: string; code: string; name: string };
+  term: { id: string; code: string; name: string } | null;
+  batch?: { id: string; name: string; display_name: string; intake_year: number | null; intake_label: string } | null;
+  semester_number?: number | null;
+  semester_label?: string;
+  completed_at?: string | null;
   coordinator: UserBrief | null;
   base_version: VersionBrief;
   current_version: VersionBrief;
@@ -404,7 +454,10 @@ export interface DeliveryFeedback {
     label: string;
     university: { id: string; code: string; name: string };
     course: { id: string; code: string; title: string };
-    term: { id: string; code: string };
+    term: { id: string; code: string } | null;
+    batch?: { id: string; name: string; display_name: string } | null;
+    semester_number?: number | null;
+    semester_label?: string;
   };
   channel: string;
   channel_display: string;
@@ -450,6 +503,9 @@ export interface AuditLog {
   university_code: string | null;
   course_code: string | null;
   term_code: string | null;
+  batch_name?: string | null;
+  semester_number?: number | null;
+  semester_label?: string | null;
   actor: UserBrief;
   on_behalf_of: string;
   event_type: string;
@@ -511,9 +567,59 @@ export interface Heatmap {
   cells: HeatmapCell[];
 }
 
+export interface BatchCurrentGroup {
+  batch_id: string;
+  batch_name: string;
+  semester_number: number;
+  semester_label: string;
+  universities: { code: string; name: string }[];
+  courses: { code: string; title: string }[];
+  cells: {
+    rollout_id: string;
+    university_code: string;
+    course_code: string;
+    status: RolloutStatus;
+    version_label: string;
+  }[];
+}
+
+export interface BatchNextWarning {
+  batch_id: string;
+  batch_name: string;
+  semester_number: number;
+  semester_label: string;
+  start_date: string;
+  within_six_weeks: boolean;
+  not_raised: {
+    university_id: string;
+    university_code: string;
+    course_id: string;
+    course_code: string;
+    course_title: string;
+  }[];
+  not_approved_within_six_weeks: {
+    rollout_id: string;
+    university_code: string;
+    course_code: string;
+    status: RolloutStatus;
+    status_display: string;
+  }[];
+}
+
+export interface WaitingOnCsiBreakdown {
+  edits_open: number;
+  to_hand_over: number;
+  sequence_reviews: number;
+  head_changes_requested: number;
+  preparing: number;
+  adaptation_requests: number;
+  course_edits_sent_back: number;
+}
+
 export interface Dashboard {
   rollouts_by_status: Partial<Record<RolloutStatus, number>>;
   waiting_on: Partial<Record<WaitingOn, number>>;
+  waiting_on_csi_breakdown?: WaitingOnCsiBreakdown;
   open_edit_requests: number;
   edit_sla: Record<"on_track" | "at_risk" | "breached", number>;
   edit_sla_compliance: { completed: number; met: number; breached: number; compliance_pct: number | null };
@@ -524,6 +630,8 @@ export interface Dashboard {
   by_university: { university_code: string; total: number; by_status: Partial<Record<RolloutStatus, number>> }[];
   weekly_trend: { week_start: string; requested: number; returned: number; breached: number; compliance_pct: number | null }[];
   heatmap: Heatmap;
+  batch_current?: BatchCurrentGroup[];
+  batch_next?: BatchNextWarning[];
 }
 
 export interface Notification {

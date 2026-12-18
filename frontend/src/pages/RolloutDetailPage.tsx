@@ -31,7 +31,7 @@ import {
   StatusPill,
   TextArea,
 } from "../components/ui";
-import { formatDateTime, timeSince } from "../lib/format";
+import { formatDate, formatDateTime, timeSince } from "../lib/format";
 import { rolloutStatusLabel } from "../lib/statusLabels";
 import { transitionSuccessMessage } from "../lib/transitionMessages";
 import { EASE_OUT } from "../lib/motion";
@@ -68,6 +68,7 @@ const STEP_OF: Record<RolloutStatus, string> = {
   csi_sequence_review: "csi_sequence_review",
   with_program_ops: "with_program_ops",
   live: "live",
+  completed: "live",
 };
 const RETURNED: RolloutStatus[] = ["csi_head_changes_requested", "university_edits_requested"];
 const CSI_EDITABLE: RolloutStatus[] = [
@@ -96,6 +97,7 @@ export function RolloutDetailPage() {
   const [declineReason, setDeclineReason] = useState("");
   const [declineBusy, setDeclineBusy] = useState(false);
   const [declineError, setDeclineError] = useState<string | null>(null);
+  const [switchingBase, setSwitchingBase] = useState(false);
 
   if (rollout.loading && !rollout.data) return <Spinner />;
   if (rollout.error || !rollout.data) return <ErrorBanner message={rollout.error ?? "Rollout not found."} />;
@@ -153,6 +155,19 @@ export function RolloutDetailPage() {
     }
   };
 
+  const switchToLatestBase = async () => {
+    setSwitchingBase(true);
+    try {
+      await api.post(`/rollouts/${rolloutId}/switch-base/`);
+      toast(`Switched to Base v${data.newer_base_version_number}.`);
+      await refresh();
+    } catch (err) {
+      toast(errorMessage(err));
+    } finally {
+      setSwitchingBase(false);
+    }
+  };
+
   const rolloutVersionCount = data.versions.filter((version) => !version.is_base).length;
   const composerHint = !internal
     ? "CSI and your university see comments."
@@ -189,7 +204,7 @@ export function RolloutDetailPage() {
               {data.is_tentative && <Badge tone="amber">Tentative</Badge>}
             </span>
           }
-          subtitle={`${data.term.name} · Coordinator: ${data.coordinator?.full_name ?? "—"}`}
+          subtitle={`${data.semester_label || data.term?.name || "—"} · Coordinator: ${data.coordinator?.full_name ?? "—"}`}
           actions={
             <>
               <TransitionActions
@@ -197,6 +212,8 @@ export function RolloutDetailPage() {
                 onSubmit={transition}
                 onSuccess={(action, label) => toast(transitionSuccessMessage(action, label))}
                 warnings={{ ...openEditWarnings(data.requests), ...deviationLiveWarnings(data.deviations ?? []) }}
+                disabledActions={deviationLiveWarnings(data.deviations ?? [])}
+                dialogContext={`${data.course.code} · ${data.current_version.is_base ? "Base " : ""}${data.current_version.label}`}
                 initialLearningPortalUrl={data.learning_portal_url ?? ""}
                 initialProdSequenceUrl={data.prod_sequence_url ?? ""}
                 initialEstimatedSlots={data.estimated_slots_required}
@@ -247,7 +264,7 @@ export function RolloutDetailPage() {
           <StatusStepper
             steps={steps}
             current={STEP_OF[data.status]}
-            complete={data.status === "live"}
+            complete={data.status === "live" || data.status === "completed"}
             failed={RETURNED.includes(data.status) || data.status === "adaptation_declined"}
           />
           <AnimatePresence mode="wait">
@@ -260,7 +277,7 @@ export function RolloutDetailPage() {
               className="mt-5 flex flex-wrap items-start gap-2 rounded-md bg-gray-50 px-3 py-2 text-sm text-gray-700"
             >
               <Info className="mt-0.5 size-4 shrink-0 text-blue-500" />
-              <span className="flex-1">{nextStepText(data, internal)}</span>
+              <span className="flex-1">{nextStepText(data, internal, can("review_rollout"))}</span>
             </motion.div>
           </AnimatePresence>
         </Card>
@@ -279,18 +296,24 @@ export function RolloutDetailPage() {
               }
             >
               {data.newer_base_version_number && (
-                <motion.p
+                <motion.div
                   initial={{ opacity: 0, y: -4 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800"
+                  className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800"
                 >
-                  NIAT published <span className="font-semibold">Base v{data.newer_base_version_number}</span> after this
-                  rollout's current version. If its changes apply to {data.university.code}, merge them and upload a new
-                  version here.{" "}
-                  <Link to={`/courses/${data.course.id}`} className="font-medium underline">
-                    View base versions
-                  </Link>
-                </motion.p>
+                  <span>
+                    <span className="font-semibold">Base v{data.newer_base_version_number}</span> is available. This rollout stays on{" "}
+                    <span className="font-semibold">{data.current_version.is_base ? "Base " : ""}{data.current_version.label}</span> unless you switch.{" "}
+                    <Link to={`/courses/${data.course.id}`} className="font-medium underline">
+                      View base versions
+                    </Link>
+                  </span>
+                  {can("manage_courses") && CSI_EDITABLE.includes(data.status) && (
+                    <Button variant="secondary" busy={switchingBase} onClick={() => void switchToLatestBase()}>
+                      Switch to Base v{data.newer_base_version_number}
+                    </Button>
+                  )}
+                </motion.div>
               )}
               {internal && data.released_version && data.released_version.id !== data.current_version.id && (
                 <p className="mb-4 rounded-md bg-violet-50 px-3 py-2 text-sm text-violet-800">
@@ -333,7 +356,7 @@ export function RolloutDetailPage() {
                     {data.course.code} · {data.course.title}
                   </Link>
                 </Detail>
-                <Detail label="Semester">{data.term.name}</Detail>
+                <Detail label="Semester">{data.semester_label || data.term?.name || "—"}</Detail>
                 {internal && <Detail label="Initiated by">{data.initiated_by_side_display}</Detail>}
                 {(data.is_tentative || (internal && can("manage_rollouts") && data.status !== "live")) && (
                   <Detail label="Curriculum status">
@@ -372,7 +395,7 @@ export function RolloutDetailPage() {
                     )}
                     {(data.bos_meeting_date || data.bos_resolution_reference || data.bos_minutes_url) && (
                       <motion.div layout className="mt-2 space-y-1 text-xs text-gray-600">
-                        {data.bos_meeting_date && <div>BoS meeting: {data.bos_meeting_date}</div>}
+                        {data.bos_meeting_date && <div>BoS meeting: {formatDate(data.bos_meeting_date)}</div>}
                         {data.bos_resolution_reference && <div>Resolution: {data.bos_resolution_reference}</div>}
                         {data.bos_minutes_url && (
                           <a href={data.bos_minutes_url} target="_blank" rel="noreferrer noopener" className="text-blue-600 hover:underline">
@@ -607,7 +630,10 @@ function DeviationRegister({
             <Field label="Differs from NIAT base">
               <TextArea value={differs} onChange={(e) => setDiffers(e.target.value)} rows={2} />
             </Field>
-            <Field label="BoS reason" hint="Required before Program Ops can mark this rollout Live.">
+            <Field
+              label="BoS reason"
+              hint="No deviations: no gate. Each recorded deviation needs a BoS reason before Program Ops can mark this rollout Live."
+            >
               <TextArea value={bosReason} onChange={(e) => setBosReason(e.target.value)} rows={2} />
             </Field>
             <Button disabled={busy || !summary.trim() || !differs.trim()} onClick={() => void save()}>
@@ -657,7 +683,7 @@ function DeviationRegister({
   );
 }
 
-function nextStepText(rollout: RolloutDetail, internal: boolean): string {
+function nextStepText(rollout: RolloutDetail, internal: boolean, canReview: boolean): string {
   const since = timeSince(rollout.status_changed_at);
   switch (rollout.status) {
     case "adaptation_requested":
@@ -679,7 +705,9 @@ function nextStepText(rollout: RolloutDetail, internal: boolean): string {
     case "awaiting_university_review":
       return internal
         ? `With the university's professionals for review (${since}). They approve the document or request edits.`
-        : "Review the course document below. Approve it, or request edits with what should change.";
+        : canReview
+          ? "Review the course document below. Approve it, or request edits with what should change."
+          : "Review and comment; your university admin approves.";
     case "university_edits_requested":
       return internal
         ? "The university requested edits (see above). Update the document or discuss, then send the revision to the university, or ask the CSI Head to approve it first."
@@ -696,6 +724,8 @@ function nextStepText(rollout: RolloutDetail, internal: boolean): string {
       return `With Program Ops (${since}). Load the Prod Sequence into TeachOS via the Campus Admin Portal, align instructors, and mark it Live (or return to CSI if slots need adjustment).`;
     case "live":
       return "Live. The course document is frozen for this semester.";
+    case "completed":
+      return "Completed. This semester has closed and the rollout is read-only.";
     default:
       return rollout.status_display;
   }

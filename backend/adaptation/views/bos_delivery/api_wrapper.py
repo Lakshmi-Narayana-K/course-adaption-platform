@@ -65,23 +65,43 @@ class RolloutDeviationDetailView(ActorAPIView):
 
 
 class DeliveryTrackerView(ActorAPIView):
-    """Live rollouts visible to Instructor Ops (and internal CSI)."""
+    """Live and loading rollouts visible to Instructor Ops (and internal CSI) (#24, #44)."""
 
     def get(self, request):
-        rollouts = scoped_queries.rollouts(self.actor).filter(
-            status__in=("live", "with_program_ops"),
-        )
+        from adaptation.constants.enums import Role
         from adaptation.presenters.serializers import RolloutListSerializer
+
+        rollouts = scoped_queries.rollouts(self.actor).filter(
+            status__in=("live", "with_program_ops", "completed"),
+        )
+        scope = request.query_params.get("scope", "mine")
+        if scope == "mine" and self.actor.role == Role.CSI_MEMBER:
+            rollouts = rollouts.filter(university__default_coordinator=request.user)
+        if batch_id := request.query_params.get("batch"):
+            rollouts = rollouts.filter(batch_id=batch_id)
+        if sem := request.query_params.get("semester_number"):
+            if sem.isdigit():
+                rollouts = rollouts.filter(semester_number=int(sem))
+        if term_id := request.query_params.get("term"):
+            rollouts = rollouts.filter(term_id=term_id)
         return Response(RolloutListSerializer(rollouts, many=True, context=self.context()).data)
 
 
 class DeliveryFeedbackListView(ActorAPIView):
     def get(self, request):
-        rollout_ids = scoped_queries.rollouts(self.actor).values_list("id", flat=True)
+        rollout_qs = scoped_queries.rollouts(self.actor)
+        if batch_id := request.query_params.get("batch"):
+            rollout_qs = rollout_qs.filter(batch_id=batch_id)
+        if sem := request.query_params.get("semester_number"):
+            if sem.isdigit():
+                rollout_qs = rollout_qs.filter(semester_number=int(sem))
+        if term_id := request.query_params.get("term"):
+            rollout_qs = rollout_qs.filter(term_id=term_id)
+        rollout_ids = rollout_qs.values_list("id", flat=True)
         feedback = (
             DeliveryFeedback.objects.filter(rollout_id__in=rollout_ids)
             .select_related(
-                "rollout__university", "rollout__course", "rollout__term",
+                "rollout__university", "rollout__course", "rollout__term", "rollout__batch",
                 "reported_by", "owner",
             )
         )

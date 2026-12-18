@@ -78,10 +78,10 @@ describe("RequestBanner", () => {
 
   it("shows the university which edits were addressed once the revision arrives", () => {
     const edits = [edit("e1", "Shorter labs", true), edit("e2", "Add a capstone", false)];
-    render(<RequestBanner {...props} rounds={[round({ edits, state: "addressed", addressed_version: "v2" })]} universityCode="MRU" internal={false} editSla={null} />);
+    render(<RequestBanner {...props} rounds={[round({ edits, state: "addressed", addressed_version: "v2", addressed_at: "2026-12-16T09:34:00Z" })]} universityCode="MRU" internal={false} editSla={null} />);
     fireEvent.click(screen.getByRole("button", { name: "Past requests (1)" }));
-    expect(screen.getByText(/1 of 2 addressed/)).toBeInTheDocument();
-    expect(screen.getByText("Not addressed")).toBeInTheDocument();
+    expect(screen.getByText(/Revision sent/)).toBeInTheDocument();
+    expect(screen.getByText(/1 of 2 marked done/)).toBeInTheDocument();
   });
 
   it("lets the university add more edits to its open request", async () => {

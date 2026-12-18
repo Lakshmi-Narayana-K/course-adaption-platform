@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { AttentionRow, Dashboard, Meta, RolloutStatus, SlotAttentionRow, SlotFeasibilityStatus, Term } from "../api/types";
+import type { AttentionRow, Batch, Dashboard, Meta, RolloutStatus, SlotAttentionRow, SlotFeasibilityStatus, Term, WaitingOnCsiBreakdown } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { Heatmap } from "../components/Heatmap";
 import { AreaChart } from "../components/tremor/AreaChart";
@@ -12,7 +12,7 @@ import { BarList } from "../components/tremor/BarList";
 import { DonutChart } from "../components/tremor/DonutChart";
 import { ProgressCircle } from "../components/tremor/ProgressCircle";
 import { Badge, Card, EmptyState, ErrorBanner, PageHeader, Select, SlaPill, Spinner, Stat, STATUS_LABELS, StatusPill, Table, Td } from "../components/ui";
-import { formatDateTime, timeSince } from "../lib/format";
+import { formatDate, formatDateTime, timeSince } from "../lib/format";
 import { FadeIn, staggerIn } from "../lib/motion";
 import type { AvailableChartColorsKeys } from "../lib/tremor/chartColors";
 import { useApi } from "../lib/useApi";
@@ -52,12 +52,41 @@ const STATUS_COLORS: AvailableChartColorsKeys[] = [
 
 const count = (value: number) => value.toLocaleString();
 
+function csiBreakdownHint(breakdown: WaitingOnCsiBreakdown | undefined, data: Dashboard): string {
+  if (!breakdown) {
+    return `${data.open_edit_requests} edits open · ${data.rollouts_by_status.approved_by_university ?? 0} to hand over · ${data.rollouts_by_status.csi_sequence_review ?? 0} sequence reviews`;
+  }
+  const parts: string[] = [
+    `${breakdown.edits_open} edits open`,
+    `${breakdown.to_hand_over} to hand over`,
+    `${breakdown.sequence_reviews} sequence reviews`,
+    `${breakdown.head_changes_requested} Head changes`,
+    `${breakdown.preparing} preparing`,
+    `${breakdown.adaptation_requests} adaptation requests`,
+    `${breakdown.course_edits_sent_back} course edits sent back`,
+  ];
+  return parts.join(" · ");
+}
+
 export default function DashboardPage() {
   const navigate = useNavigate();
   const { meta } = useAuth();
+  const batches = useApi(() => api.get<Batch[]>("/batches/"), []);
   const terms = useApi(() => api.get<Term[]>("/terms/"), []);
+  const [batchId, setBatchId] = useState("");
+  const [semesterNumber, setSemesterNumber] = useState("");
   const [term, setTerm] = useState("");
-  const { data, error, loading } = useApi(() => api.get<Dashboard>("/dashboard/", { term }), [term]);
+  const [viewMode, setViewMode] = useState<"current" | "next">("current");
+  const selectedBatch = (batches.data ?? []).find((b) => b.id === batchId);
+  const { data, error, loading } = useApi(
+    () =>
+      api.get<Dashboard>("/dashboard/", {
+        term: term || undefined,
+        batch: batchId || undefined,
+        semester_number: semesterNumber || undefined,
+      }),
+    [term, batchId, semesterNumber],
+  );
 
   if (loading && !data) return <Spinner />;
   if (error || !data) return <ErrorBanner message={error} />;
@@ -71,7 +100,38 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Dashboard" subtitle="Where every course rollout stands and who it is waiting on." />
+      <PageHeader
+        title="Dashboard"
+        subtitle="Where every course rollout stands and who it is waiting on."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              aria-label="Filter by batch"
+              className="w-52"
+              value={batchId}
+              onChange={(e) => {
+                setBatchId(e.target.value);
+                setSemesterNumber("");
+              }}
+              placeholder="All batches"
+              options={(batches.data ?? []).map((b) => ({ value: b.id, label: b.display_name }))}
+            />
+            {selectedBatch && (
+              <Select
+                aria-label="Filter by semester"
+                className="w-40"
+                value={semesterNumber}
+                onChange={(e) => setSemesterNumber(e.target.value)}
+                placeholder="All semesters"
+                options={selectedBatch.semesters.map((s) => ({
+                  value: String(s.semester_number),
+                  label: `Sem ${s.semester_number}${s.is_current ? " (Current)" : s.is_next ? " (Next)" : ""}`,
+                }))}
+              />
+            )}
+          </div>
+        }
+      />
       <div className="grid gap-3 md:grid-cols-4">
         <FadeIn>
           <Stat
@@ -86,7 +146,7 @@ export default function DashboardPage() {
             label="Waiting on CSI coordinators"
             value={data.waiting_on.csi_team ?? 0}
             tone="amber"
-            hint={`${data.open_edit_requests} edits open · ${data.rollouts_by_status.approved_by_university ?? 0} to hand over · ${data.rollouts_by_status.csi_sequence_review ?? 0} sequence reviews`}
+            hint={csiBreakdownHint(data.waiting_on_csi_breakdown, data)}
           />
         </FadeIn>
         <FadeIn delay={0.1}>
@@ -224,6 +284,95 @@ export default function DashboardPage() {
           yAxisWidth={32}
         />
       </Card>
+
+      {((data.batch_current?.length ?? 0) > 0 || (data.batch_next?.length ?? 0) > 0) && (
+        <Card
+          title={viewMode === "current" ? "Current semester by batch" : "Next semester readiness"}
+          actions={
+            <div className="flex rounded-md border border-gray-200 bg-white p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setViewMode("current")}
+                className={`rounded-sm px-2.5 py-1 ${viewMode === "current" ? "bg-blue-500 text-white" : "text-gray-600 hover:bg-gray-50"}`}
+              >
+                Current semester
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("next")}
+                className={`rounded-sm px-2.5 py-1 ${viewMode === "next" ? "bg-blue-500 text-white" : "text-gray-600 hover:bg-gray-50"}`}
+              >
+                Next semester
+              </button>
+            </div>
+          }
+        >
+          {viewMode === "current" ? (
+            <div className="space-y-6">
+              {(data.batch_current ?? []).map((group) => (
+                <div key={group.batch_id} className="space-y-2">
+                  <h3 className="text-sm font-semibold text-gray-800">{group.semester_label}</h3>
+                  {group.cells.length > 0 ? (
+                    <Heatmap
+                      heatmap={{
+                        term: null,
+                        universities: group.universities,
+                        courses: group.courses,
+                        cells: group.cells.map((c) => ({ ...c, edit_rounds: 0 })),
+                      }}
+                    />
+                  ) : (
+                    <p className="text-xs text-gray-500">No rollouts raised yet for this batch-semester.</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {(data.batch_next ?? []).map((item) => (
+                <div key={item.batch_id} className="rounded-md border border-gray-200 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-sm font-semibold text-gray-900">{item.semester_label}</div>
+                    <div className="flex items-center gap-2 text-xs text-gray-500">
+                      <span>Starts {formatDate(item.start_date)}</span>
+                      {item.within_six_weeks && <Badge tone="amber">Within 6 weeks</Badge>}
+                    </div>
+                  </div>
+                  {item.not_raised.length > 0 ? (
+                    <div className="mt-2 text-xs text-gray-700">
+                      <span className="font-medium text-amber-800">
+                        {item.not_raised.length} planned rollout{item.not_raised.length === 1 ? "" : "s"} not yet raised:
+                      </span>{" "}
+                      {item.not_raised
+                        .slice(0, 8)
+                        .map((nr) => `${nr.university_code} · ${nr.course_code}`)
+                        .join(", ")}
+                      {item.not_raised.length > 8 && ` +${item.not_raised.length - 8} more`}
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-emerald-700">All curriculum courses for next semester have been raised.</p>
+                  )}
+                  {item.not_approved_within_six_weeks.length > 0 && (
+                    <div className="mt-2 rounded bg-rose-50 px-2.5 py-1.5 text-xs text-rose-800">
+                      <span className="font-semibold">
+                        6-week approval warning ({item.not_approved_within_six_weeks.length}):
+                      </span>{" "}
+                      {item.not_approved_within_six_weeks.map((r, i) => (
+                        <span key={r.rollout_id}>
+                          {i > 0 && ", "}
+                          <Link to={`/rollouts/${r.rollout_id}`} className="underline">
+                            {r.university_code} · {r.course_code} ({r.status_display})
+                          </Link>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
 
       <Card
         title={`University × Course${data.heatmap.term ? ` · ${data.heatmap.term.name}` : ""}`}

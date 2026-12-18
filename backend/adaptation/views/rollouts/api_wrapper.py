@@ -44,8 +44,12 @@ class RolloutListView(ActorAPIView):
             "university_id__in": query_list(request, "university"),
             "course_id__in": query_list(request, "course"),
             "term_id__in": query_list(request, "term"),
+            "batch_id__in": query_list(request, "batch"),
         }
         rollouts = rollouts.filter(**{key: value for key, value in filters.items() if value})
+        if sem := request.query_params.get("semester_number"):
+            if sem.isdigit():
+                rollouts = rollouts.filter(semester_number=int(sem))
         if search := (request.query_params.get("search") or request.query_params.get("q") or "").strip():
             rollouts = rollouts.filter(
                 Q(course__code__icontains=search)
@@ -53,6 +57,7 @@ class RolloutListView(ActorAPIView):
                 | Q(university__code__icontains=search)
                 | Q(university__name__icontains=search)
                 | Q(term__code__icontains=search)
+                | Q(batch__name__icontains=search)
             )
         if statuses := query_list(request, "status"):
             rollouts = rollouts.filter(status__in=self._as_stored_statuses(statuses))
@@ -63,17 +68,27 @@ class RolloutListView(ActorAPIView):
             rollouts = rollouts.filter(content_team_id__in=team_ids)
         context = self.context()
         if not self.actor.is_university_scoped:
-            cal_map = {
-                (cal.university_id, cal.term_id): cal
-                for cal in scoped_queries.term_calendars(self.actor)
-            }
+            cal_map = {}
+            batch_cal_map = {}
+            for cal in scoped_queries.term_calendars(self.actor):
+                if cal.batch_id and cal.semester_number:
+                    batch_cal_map[(cal.university_id, cal.batch_id, cal.semester_number)] = cal
+                elif cal.term_id:
+                    cal_map[(cal.university_id, cal.term_id)] = cal
             holiday_dates = holidays()
-            context.update(calendars_by_key=cal_map, holiday_dates=holiday_dates)
+            context.update(
+                calendars_by_key=cal_map,
+                batch_calendars_by_key=batch_cal_map,
+                holiday_dates=holiday_dates,
+            )
             if slot_statuses := set(query_list(request, "slot_status")):
                 rollouts = [
                     r for r in rollouts
                     if compute_slot_feasibility(
-                        calendar=cal_map.get((r.university_id, r.term_id)),
+                        calendar=(
+                            batch_cal_map.get((r.university_id, r.batch_id, r.semester_number))
+                            if r.batch_id and r.semester_number else None
+                        ) or cal_map.get((r.university_id, r.term_id)),
                         course=r.course,
                         rollout=r,
                         holidays=holiday_dates,
@@ -90,14 +105,24 @@ class RolloutListView(ActorAPIView):
                           if seen in visible]
 
     def post(self, request):
-        """Raise a course's latest base version for one or more universities in a term."""
+        """Raise a course's latest base version for one or more universities in a batch-semester or term."""
         payload = RaiseForApprovalInput(data=request.data)
         payload.is_valid(raise_exception=True)
         data = payload.validated_data
+        term = (
+            get_scoped_or_404(scoped_queries.terms(self.actor), data["term_id"])
+            if data.get("term_id") else None
+        )
+        batch = (
+            get_scoped_or_404(scoped_queries.batches(self.actor), data["batch_id"])
+            if data.get("batch_id") else None
+        )
         created = rollout_interactors.raise_for_approval(
             self.actor,
             course=get_scoped_or_404(scoped_queries.courses(self.actor), data["course_id"]),
-            term=get_scoped_or_404(scoped_queries.terms(self.actor), data["term_id"]),
+            term=term,
+            batch=batch,
+            semester_number=data.get("semester_number"),
             universities=get_scoped_list_or_404(scoped_queries.universities(self.actor),
                                                 data["university_ids"]),
             coordinator=get_coordinator_or_404(data.get("coordinator_id")),
@@ -115,11 +140,21 @@ class RequestAdaptationView(ActorAPIView):
         payload = RequestAdaptationInput(data=request.data)
         payload.is_valid(raise_exception=True)
         data = payload.validated_data
+        term = (
+            get_scoped_or_404(scoped_queries.terms(self.actor), data["term_id"])
+            if data.get("term_id") else None
+        )
+        batch = (
+            get_scoped_or_404(scoped_queries.batches(self.actor), data["batch_id"])
+            if data.get("batch_id") else None
+        )
         rollout = rollout_interactors.request_adaptation(
             self.actor,
             course=get_scoped_or_404(scoped_queries.courses(self.actor, catalog=True),
-                                   data["course_id"]),
-            term=get_scoped_or_404(scoped_queries.terms(self.actor), data["term_id"]),
+                                     data["course_id"]),
+            term=term,
+            batch=batch,
+            semester_number=data.get("semester_number"),
             note=data["note"],
             is_tentative=data["is_tentative"],
         )
@@ -127,6 +162,15 @@ class RequestAdaptationView(ActorAPIView):
             RolloutDetailSerializer(rollout, context=self.context()).data,
             status=status.HTTP_201_CREATED,
         )
+
+
+class RolloutSwitchBaseView(ActorAPIView):
+    """Explicitly switch an in-progress rollout to the course's latest approved base (#9, #42)."""
+
+    def post(self, request, pk):
+        rollout = get_scoped_or_404(scoped_queries.rollouts(self.actor), pk)
+        rollout = course_interactors.switch_rollout_to_latest_base(self.actor, rollout)
+        return Response(RolloutDetailSerializer(rollout, context=self.context()).data)
 
 
 class DeclineAdaptationView(ActorAPIView):

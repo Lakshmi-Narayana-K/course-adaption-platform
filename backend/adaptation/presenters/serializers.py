@@ -19,6 +19,7 @@ from adaptation.interactors.common import edit_sla_snapshot, holidays
 from adaptation.interactors.courses import approved_base_versions
 from adaptation.models import (
     AuditLog,
+    Batch,
     CommunicationEntry,
     ContentTeam,
     Course,
@@ -57,12 +58,15 @@ def user_brief(user) -> dict | None:
     if user is None:
         return None
     profile = getattr(user, "profile", None)
+    uni = profile.university if profile and profile.university_id else None
     return {
         "id": user.pk,
         "username": user.username,
         "full_name": user.get_full_name() or user.username,
         "email": user.email,
         "role": profile.role if profile else None,
+        "role_display": profile.get_role_display() if profile else None,
+        "university_code": uni.code if uni else None,
     }
 
 
@@ -141,9 +145,70 @@ class TermSerializer(serializers.ModelSerializer):
         return UniversityTermCalendar.objects.filter(university_id=university_id, term_id=obj.pk).exists()
 
 
+class BatchSerializer(serializers.ModelSerializer):
+    intake_display = serializers.CharField(read_only=True)
+    display_name = serializers.CharField(read_only=True)
+    universities = serializers.SerializerMethodField()
+    semesters = serializers.SerializerMethodField()
+    curriculum = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Batch
+        fields = [
+            "id", "program", "name", "intake_year", "intake_label", "intake_display",
+            "display_name", "start_date", "total_semesters", "current_semester_number",
+            "universities", "semesters", "curriculum", "is_active", "created_at", "updated_at",
+        ]
+
+    def get_universities(self, obj):
+        return [
+            {"id": u.pk, "code": u.code, "name": u.name}
+            for u in obj.universities.all().order_by("code")
+        ]
+
+    def get_semesters(self, obj):
+        """Current and next semesters first, followed by remaining semesters, with derived dates."""
+        ordered: list[int] = []
+        for s in (obj.current_semester_number, obj.current_semester_number + 1):
+            if 1 <= s <= obj.total_semesters and s not in ordered:
+                ordered.append(s)
+        for s in range(1, obj.total_semesters + 1):
+            if s not in ordered:
+                ordered.append(s)
+        rows = []
+        for sem in ordered:
+            start, end = obj.semester_date_range(sem)
+            rows.append({
+                "semester_number": sem,
+                "label": obj.semester_label(sem),
+                "label_with_dates": obj.semester_label(sem, include_dates=True),
+                "start_date": start,
+                "end_date": end,
+                "is_current": sem == obj.current_semester_number,
+                "is_next": sem == obj.current_semester_number + 1,
+            })
+        return rows
+
+    def get_curriculum(self, obj):
+        grouped: dict[int, list[dict]] = defaultdict(list)
+        for entry in obj.curriculum_courses.all():
+            if entry.course.archived_at is None:
+                grouped[entry.semester_number].append({
+                    "course_id": entry.course_id,
+                    "course_code": entry.course.code,
+                    "course_title": entry.course.title,
+                })
+        return [
+            {"semester_number": sem, "courses": courses}
+            for sem, courses in sorted(grouped.items())
+        ]
+
+
 class UniversityTermCalendarSerializer(serializers.ModelSerializer):
     university = serializers.SerializerMethodField()
     term = serializers.SerializerMethodField()
+    batch = serializers.SerializerMethodField()
+    semester_label = serializers.SerializerMethodField()
     updated_by = serializers.SerializerMethodField()
     raw_working_days = serializers.SerializerMethodField()
     net_teaching_days = serializers.SerializerMethodField()
@@ -152,7 +217,8 @@ class UniversityTermCalendarSerializer(serializers.ModelSerializer):
     class Meta:
         model = UniversityTermCalendar
         fields = [
-            "id", "university", "term", "start_date", "end_date", "teaching_days_per_week",
+            "id", "university", "term", "batch", "semester_number", "semester_label",
+            "start_date", "end_date", "teaching_days_per_week",
             "exam_prep_days", "excluded_days", "buffer_slots", "notes", "updated_by",
             "raw_working_days", "net_teaching_days", "teaching_weeks", "updated_at",
         ]
@@ -179,7 +245,24 @@ class UniversityTermCalendarSerializer(serializers.ModelSerializer):
                 "name": obj.university.name}
 
     def get_term(self, obj):
+        if not obj.term_id:
+            return None
         return {"id": obj.term_id, "code": obj.term.code, "name": obj.term.name}
+
+    def get_batch(self, obj):
+        if not obj.batch_id:
+            return None
+        return {
+            "id": obj.batch_id,
+            "name": obj.batch.name,
+            "display_name": obj.batch.display_name,
+            "intake_year": obj.batch.intake_year,
+        }
+
+    def get_semester_label(self, obj) -> str:
+        if obj.batch_id and obj.semester_number:
+            return obj.batch.semester_label(obj.semester_number, include_dates=True)
+        return obj.term.name if obj.term_id else ""
 
     def get_updated_by(self, obj):
         return user_brief(obj.updated_by)
@@ -211,13 +294,17 @@ class UniversitySerializer(serializers.ModelSerializer):
 class ContactSerializer(serializers.ModelSerializer):
     designation_display = serializers.CharField(source="get_designation_display", read_only=True)
     university_code = serializers.CharField(source="university.code", read_only=True)
+    portal_user = serializers.SerializerMethodField()
 
     class Meta:
         model = UniversityContact
         fields = [
             "id", "university", "university_code", "name", "designation", "designation_display",
-            "email", "phone", "has_portal_login",
+            "email", "phone", "has_portal_login", "portal_user",
         ]
+
+    def get_portal_user(self, obj):
+        return user_brief(obj.user)
 
 
 class CourseEditProposalSerializer(serializers.ModelSerializer):
@@ -249,10 +336,10 @@ class CourseSerializer(serializers.ModelSerializer):
     class Meta:
         model = Course
         fields = [
-            "id", "program", "code", "title", "description", "credits",
+            "id", "program", "code", "title", "description", "credits", "credits_override_note",
             "lecture_classes_per_week", "tutorial_classes_per_week", "practice_classes_per_week",
-            "weekly_ltp_classes", "latest_base_version", "pending_base_version", "pending_edit",
-            "created_at", "updated_at",
+            "weekly_ltp_classes", "is_test_data", "latest_base_version", "pending_base_version",
+            "pending_edit", "created_at", "updated_at",
         ]
 
     def get_latest_base_version(self, obj):
@@ -340,6 +427,8 @@ class RolloutListSerializer(serializers.ModelSerializer):
     university = serializers.SerializerMethodField()
     course = serializers.SerializerMethodField()
     term = serializers.SerializerMethodField()
+    batch = serializers.SerializerMethodField()
+    semester_label = serializers.CharField(read_only=True)
     coordinator = serializers.SerializerMethodField()
     base_version = serializers.SerializerMethodField()
     current_version = serializers.SerializerMethodField()
@@ -357,7 +446,8 @@ class RolloutListSerializer(serializers.ModelSerializer):
     class Meta:
         model = CourseRollout
         fields = [
-            "id", "university", "course", "term", "coordinator", "base_version",
+            "id", "university", "course", "term", "batch", "semester_number", "semester_label",
+            "coordinator", "base_version",
             "current_version", "status", "status_display", "status_changed_at", "waiting_on",
             "edit_sla", "edits_requested_at", "newer_base_version_number", "is_tentative",
             "initiated_by_side", "initiated_by_side_display", "adaptation_request_note",
@@ -369,15 +459,31 @@ class RolloutListSerializer(serializers.ModelSerializer):
             "estimated_slots_required", "lecture_classes_per_week", "tutorial_classes_per_week",
             "practice_classes_per_week", "available_slots_note", "slot_summary",
             "handed_to_program_ops_at", "teachos_loaded_at", "teachos_reference",
-            "live_at", "updated_at",
+            "live_at", "completed_at", "updated_at",
         ]
 
     def _calendar_for(self, obj):
+        batch_cal_map = self.context.get("batch_calendars_by_key")
+        if obj.batch_id and obj.semester_number:
+            if batch_cal_map is not None:
+                found = batch_cal_map.get((obj.university_id, obj.batch_id, obj.semester_number))
+                if found is not None:
+                    return found
+            else:
+                found = UniversityTermCalendar.objects.filter(
+                    university_id=obj.university_id,
+                    batch_id=obj.batch_id,
+                    semester_number=obj.semester_number,
+                ).first()
+                if found is not None:
+                    return found
         cal_map = self.context.get("calendars_by_key")
         if cal_map is not None:
             return cal_map.get((obj.university_id, obj.term_id))
+        if not obj.term_id:
+            return None
         return UniversityTermCalendar.objects.filter(
-            university_id=obj.university_id, term_id=obj.term_id
+            university_id=obj.university_id, term_id=obj.term_id, batch__isnull=True,
         ).first()
 
     def _holidays(self):
@@ -419,7 +525,19 @@ class RolloutListSerializer(serializers.ModelSerializer):
         return {"id": obj.course_id, "code": obj.course.code, "title": obj.course.title}
 
     def get_term(self, obj):
+        if not obj.term_id:
+            return None
         return {"id": obj.term_id, "code": obj.term.code, "name": obj.term.name}
+
+    def get_batch(self, obj):
+        if not obj.batch_id:
+            return None
+        return {
+            "id": obj.batch_id,
+            "name": obj.batch.name,
+            "display_name": obj.batch.display_name,
+            "intake_year": obj.batch.intake_year,
+        }
 
     def get_coordinator(self, obj):
         return user_brief(obj.coordinator)
@@ -455,7 +573,11 @@ class RolloutListSerializer(serializers.ModelSerializer):
         and was approved after the rollout's current version (a later upload counts as merged).
         Live rollouts are done, so they are never flagged."""
         actor = self.context.get("actor")
-        if actor is None or not can_view_internal(actor) or obj.status == RolloutStatus.LIVE:
+        if (
+            actor is None
+            or not can_view_internal(actor)
+            or obj.status in (RolloutStatus.LIVE, RolloutStatus.COMPLETED)
+        ):
             return None
         if hasattr(obj, "latest_base_version_number"):
             number, available_at = obj.latest_base_version_number, obj.latest_base_created_at
@@ -521,12 +643,19 @@ class DeliveryFeedbackSerializer(serializers.ModelSerializer):
 
     def get_rollout(self, obj):
         r = obj.rollout
+        scope = r.semester_label or (r.term.code if r.term_id else "")
         return {
             "id": r.pk,
-            "label": f"{r.course.code} · {r.university.code} · {r.term.code}",
+            "label": f"{r.course.code} · {r.university.code} · {scope}",
             "university": {"id": r.university_id, "code": r.university.code, "name": r.university.name},
             "course": {"id": r.course_id, "code": r.course.code, "title": r.course.title},
-            "term": {"id": r.term_id, "code": r.term.code},
+            "term": {"id": r.term_id, "code": r.term.code} if r.term_id else None,
+            "batch": (
+                {"id": r.batch_id, "name": r.batch.name, "display_name": r.batch.display_name}
+                if r.batch_id else None
+            ),
+            "semester_number": r.semester_number,
+            "semester_label": r.semester_label,
         }
 
 
@@ -724,6 +853,9 @@ class AuditLogSerializer(serializers.Serializer):
     university_code = serializers.SerializerMethodField()
     course_code = serializers.SerializerMethodField()
     term_code = serializers.SerializerMethodField()
+    batch_name = serializers.SerializerMethodField()
+    semester_number = serializers.SerializerMethodField()
+    semester_label = serializers.SerializerMethodField()
     actor = serializers.SerializerMethodField()
     on_behalf_of = serializers.CharField()
     event_type = serializers.SerializerMethodField()
@@ -743,7 +875,16 @@ class AuditLogSerializer(serializers.Serializer):
         return obj.course.code if obj.course_id else None
 
     def get_term_code(self, obj) -> str | None:
-        return obj.rollout.term.code if obj.rollout_id else None
+        return obj.rollout.term.code if obj.rollout_id and obj.rollout.term_id else None
+
+    def get_batch_name(self, obj) -> str | None:
+        return obj.rollout.batch.display_name if obj.rollout_id and obj.rollout.batch_id else None
+
+    def get_semester_number(self, obj) -> int | None:
+        return obj.rollout.semester_number if obj.rollout_id else None
+
+    def get_semester_label(self, obj) -> str | None:
+        return obj.rollout.semester_label if obj.rollout_id else None
 
     def get_actor(self, obj):
         return user_brief(obj.actor)

@@ -248,8 +248,11 @@ def _placeholders(log: AuditLog) -> dict:
     rollout = log.rollout
     return {
         "course": f"{course.code} {course.title}",
-        "rollout": f"{course.code} for {rollout.university.code} ({rollout.term.code})"
-        if rollout else course.code,
+        "rollout": (
+            f"{course.code} for {rollout.university.code} "
+            f"({rollout.semester_label if rollout.batch_id else (rollout.term.code if rollout.term_id else '')})"
+            if rollout else course.code
+        ),
         "university": rollout.university.code if rollout else "",
         "version": f"Base {log.after_data.get('version', '')}",
     }

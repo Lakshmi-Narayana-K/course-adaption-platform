@@ -1,6 +1,6 @@
 import { AlertTriangle, ChevronDown, Loader2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 
 import type { ContentStage, Meta, RolloutStatus, SlaStatus } from "../api/types";
 import { humanize } from "../lib/format";
@@ -105,6 +105,7 @@ const STATUS_TONES: Record<RolloutStatus, string> = {
   csi_sequence_review: "bg-fuchsia-50 text-fuchsia-800 ring-fuchsia-600/30",
   with_program_ops: "bg-indigo-50 text-indigo-800 ring-indigo-600/30",
   live: "bg-emerald-50 text-emerald-800 ring-emerald-600/30",
+  completed: "bg-gray-100 text-gray-700 ring-gray-400/30",
 };
 
 /** @deprecated Use rolloutStatusLabel(meta, …) from ../lib/statusLabels — kept for CSV/filters without meta. */
@@ -121,6 +122,7 @@ export const STATUS_LABELS: Record<RolloutStatus, string> = {
   csi_sequence_review: "CSI sequence & slot review",
   with_program_ops: "With Program Ops (TeachOS)",
   live: "Live",
+  completed: "Completed",
 };
 
 export const CONTENT_STAGE_LABELS: Record<ContentStage, string> = {
@@ -212,7 +214,41 @@ export function EmptyState({ children }: { children: ReactNode }) {
   return <p className="py-6 text-center text-sm text-gray-500">{children}</p>;
 }
 
-export function Modal({ open, title, onClose, children, wide = false }: { open: boolean; title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Modal({
+  open,
+  title,
+  onClose,
+  children,
+  wide = false,
+  dirty = false,
+}: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  wide?: boolean;
+  dirty?: boolean;
+}) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const editedRef = useRef(false);
+
+  useEffect(() => {
+    if (!open) {
+      editedRef.current = false;
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      if (dirty || editedRef.current) {
+        if (!window.confirm("Discard what you typed and close this dialog?")) return;
+      }
+      onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, dirty, onClose]);
+
   return (
     <AnimatePresence>
       {open && (
@@ -226,6 +262,7 @@ export function Modal({ open, title, onClose, children, wide = false }: { open: 
           onMouseDown={onClose}
         >
           <motion.div
+            ref={dialogRef}
             role="dialog"
             aria-label={title}
             initial={{ opacity: 0, y: 12, scale: 0.98 }}
@@ -234,6 +271,9 @@ export function Modal({ open, title, onClose, children, wide = false }: { open: 
             transition={{ duration: 0.2, ease: EASE_OUT }}
             className={cx("w-full rounded-lg border border-gray-200 bg-white shadow-lg", wide ? "max-w-2xl" : "max-w-lg")}
             onMouseDown={(event) => event.stopPropagation()}
+            onInput={() => {
+              editedRef.current = true;
+            }}
           >
             <header className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
               <h2 className="text-base font-semibold text-gray-900">{title}</h2>

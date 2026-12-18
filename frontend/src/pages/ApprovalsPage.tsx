@@ -29,10 +29,34 @@ export function ApprovalsPage() {
   const toast = useToast();
   const courseChanges = useApi(() => api.get<Course[]>("/courses/", { pending_review: 1 }), []);
   const [viewing, setViewing] = useState<CourseVersion | null>(null);
+  const [viewingVersions, setViewingVersions] = useState<CourseVersion[]>([]);
   const waiting = useApi(() => api.get<Rollout[]>("/rollouts/", { status: "awaiting_csi_head" }), []);
+
+  const openVersionViewer = async (version: CourseVersion) => {
+    setViewing(version);
+    setViewingVersions([version]);
+    try {
+      const allVersions = await api.get<CourseVersion[]>(`/courses/${version.course}/versions/`);
+      setViewingVersions(allVersions.length ? allVersions : [version]);
+    } catch {
+      setViewingVersions([version]);
+    }
+  };
+
+  const reloadAll = () => {
+    void courseChanges.reload();
+    void waiting.reload();
+  };
 
   const byCourse = new Map<string, Rollout[]>();
   for (const rollout of waiting.data ?? []) byCourse.set(rollout.course.id, [...(byCourse.get(rollout.course.id) ?? []), rollout]);
+  // #16: Stable order — oldest waiting first
+  const sortedGroups = [...byCourse.values()].sort((a, b) => {
+    const oldestA = Math.min(...a.map((r) => new Date(r.status_changed_at).getTime()));
+    const oldestB = Math.min(...b.map((r) => new Date(r.status_changed_at).getTime()));
+    if (oldestA !== oldestB) return oldestA - oldestB;
+    return a[0].course.code.localeCompare(b[0].course.code);
+  });
 
   const bulk = (rollouts: Rollout[]) => async (payload: TransitionPayload) => {
     await api.post("/rollouts/bulk-transition/", { rollout_ids: rollouts.map((rollout) => rollout.id), action: payload.action, reason: payload.reason });
@@ -56,9 +80,9 @@ export function ApprovalsPage() {
                   {course.code} · {course.title}
                 </Link>
                 {course.pending_base_version?.review_status === "awaiting_csi_head" && (
-                  <PendingBaseVersion course={course} version={course.pending_base_version} onView={setViewing} onDone={() => void courseChanges.reload()} />
+                  <PendingBaseVersion course={course} version={course.pending_base_version} onView={(v) => void openVersionViewer(v)} onDone={reloadAll} />
                 )}
-                {course.pending_edit?.status === "awaiting_csi_head" && <PendingCourseEdit proposal={course.pending_edit} onDone={() => void courseChanges.reload()} />}
+                {course.pending_edit?.status === "awaiting_csi_head" && <PendingCourseEdit proposal={course.pending_edit} onDone={reloadAll} />}
               </div>
             ))}
           </div>
@@ -67,9 +91,11 @@ export function ApprovalsPage() {
 
       {waiting.loading && !waiting.data ? (
         <Spinner />
-      ) : byCourse.size ? (
-        [...byCourse.values()].map((rollouts) => {
+      ) : sortedGroups.length ? (
+        sortedGroups.map((rollouts) => {
           const { course } = rollouts[0];
+          const countLabel = `${rollouts.length} rollout${rollouts.length === 1 ? "" : "s"}`;
+          const versionsSummary = [...new Set(rollouts.map((r) => (r.current_version.is_base ? `Base ${r.current_version.label}` : `${r.university.code} ${r.current_version.label}`)))].join(", ");
           return (
             <Card
               key={course.id}
@@ -81,6 +107,7 @@ export function ApprovalsPage() {
               actions={
                 <TransitionActions
                   actions={BULK_ACTIONS}
+                  dialogContext={`${course.code} (${countLabel}) · ${versionsSummary}`}
                   onSubmit={bulk(rollouts)}
                   onSuccess={(action) => toast(transitionSuccessMessage(action))}
                 />
@@ -96,7 +123,14 @@ export function ApprovalsPage() {
         </Card>
       )}
 
-      <DocumentViewer versions={viewing ? [viewing] : []} openId={viewing?.id ?? null} onClose={() => setViewing(null)} />
+      <DocumentViewer
+        versions={viewingVersions}
+        openId={viewing?.id ?? null}
+        onClose={() => {
+          setViewing(null);
+          setViewingVersions([]);
+        }}
+      />
     </div>
   );
 }
@@ -113,7 +147,7 @@ function RolloutRows({ meta, rollouts }: { meta: Meta | null; rollouts: Rollout[
             <div className="text-xs text-gray-500">{rollout.university.name}</div>
           </Td>
           <Td>{rollout.current_version.is_base ? `Base ${rollout.current_version.label}` : `${rollout.university.code} ${rollout.current_version.label}`}</Td>
-          <Td>{rollout.term.name}</Td>
+          <Td>{rollout.semester_label || rollout.term?.name || "—"}</Td>
           <Td>{rollout.coordinator?.full_name ?? "—"}</Td>
           <Td>
             <StatusPill

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { ContentTeam, Rollout, RolloutStatus, SlotFeasibilityStatus, Term, University } from "../api/types";
+import type { Batch, ContentTeam, Rollout, RolloutStatus, SlotFeasibilityStatus, Term, University } from "../api/types";
 import { useAuth, useCan } from "../auth/AuthContext";
 import { VersionBadge } from "../components/VersionTimeline";
 import {
@@ -40,6 +40,7 @@ const UNIVERSITY_STATUS_TABS: (RolloutStatus | "")[] = [
   "university_edits_requested",
   "approved_by_university",
   "live",
+  "completed",
 ];
 const INTERNAL_STATUS_TABS: (RolloutStatus | "")[] = [
   "",
@@ -54,6 +55,7 @@ const INTERNAL_STATUS_TABS: (RolloutStatus | "")[] = [
   "csi_sequence_review",
   "with_program_ops",
   "live",
+  "completed",
 ];
 
 const SLOT_BADGE: Record<SlotFeasibilityStatus, { tone: "emerald" | "amber" | "rose" | "slate"; label: string }> = {
@@ -82,6 +84,7 @@ function downloadRolloutsCsv(rows: Rollout[]) {
     "University",
     "Course",
     "Course Title",
+    "Batch",
     "Semester",
     "Status",
     "Waiting On",
@@ -106,7 +109,8 @@ function downloadRolloutsCsv(rows: Rollout[]) {
         r.university.code,
         r.course.code,
         r.course.title,
-        r.term.name,
+        r.batch?.display_name ?? "",
+        r.semester_number ? `Sem ${r.semester_number}` : (r.term?.name ?? ""),
         r.status_display,
         r.waiting_on,
         r.current_version.label,
@@ -144,6 +148,8 @@ export function RolloutsPage() {
   const status = params.get("status") ?? "";
   const slotStatus = params.get("slot_status") ?? "";
   const [university, setUniversity] = useState("");
+  const [batchId, setBatchId] = useState("");
+  const [semesterNumber, setSemesterNumber] = useState("");
   const [term, setTerm] = useState("");
   const [contentTeam, setContentTeam] = useState("");
   const [mine, setMine] = useState(false);
@@ -158,7 +164,9 @@ export function RolloutsPage() {
   }, [search]);
 
   const universities = useApi(() => api.get<University[]>("/universities/"), []);
+  const batches = useApi(() => api.get<Batch[]>("/batches/"), []);
   const terms = useApi(() => api.get<Term[]>("/terms/"), []);
+  const selectedBatch = (batches.data ?? []).find((b) => b.id === batchId);
   const teams = useApi(
     () => (internal ? api.get<ContentTeam[]>("/content-teams/") : Promise.resolve([])),
     [internal],
@@ -167,6 +175,8 @@ export function RolloutsPage() {
     () =>
       api.get<Rollout[]>("/rollouts/", {
         university,
+        batch: batchId || undefined,
+        semester_number: semesterNumber || undefined,
         term,
         status,
         content_team: internal ? contentTeam : undefined,
@@ -174,7 +184,7 @@ export function RolloutsPage() {
         coordinator: mine ? "me" : undefined,
         search: searchDebounced || undefined,
       }),
-    [university, term, status, contentTeam, slotStatus, mine, internal, searchDebounced],
+    [university, batchId, semesterNumber, term, status, contentTeam, slotStatus, mine, internal, searchDebounced],
   );
 
   const savePreset = () => {
@@ -266,11 +276,35 @@ export function RolloutsPage() {
               />
             )}
             <Select
+              aria-label="Batch"
+              className="w-52"
+              value={batchId}
+              onChange={(event) => {
+                setBatchId(event.target.value);
+                setSemesterNumber("");
+              }}
+              placeholder="All batches"
+              options={(batches.data ?? []).map((item) => ({ value: item.id, label: item.display_name }))}
+            />
+            {selectedBatch && (
+              <Select
+                aria-label="Batch semester"
+                className="w-40"
+                value={semesterNumber}
+                onChange={(event) => setSemesterNumber(event.target.value)}
+                placeholder="All semesters"
+                options={selectedBatch.semesters.map((s) => ({
+                  value: String(s.semester_number),
+                  label: `Sem ${s.semester_number}${s.is_current ? " (Current)" : s.is_next ? " (Next)" : ""}`,
+                }))}
+              />
+            )}
+            <Select
               aria-label="Semester"
               className="w-40"
               value={term}
               onChange={(event) => setTerm(event.target.value)}
-              placeholder="All semesters"
+              placeholder="All legacy terms"
               options={(terms.data ?? []).map((item) => ({ value: item.id, label: item.name }))}
             />
             {internal && (
@@ -333,7 +367,9 @@ export function RolloutsPage() {
                     <Link to={`/rollouts/${rollout.id}`} className="font-medium text-blue-600 hover:underline">
                       {rollout.university.code} · {rollout.course.code}
                     </Link>
-                    <p className="text-xs text-gray-500">{rollout.course.title}</p>
+                    <p className="text-xs text-gray-500">
+                      {rollout.course.title} · {rollout.semester_label || rollout.term?.name || rollout.term?.code || "—"}
+                    </p>
                     <motion.div className="mt-2 flex flex-wrap gap-2">
                       <StatusPill meta={meta} status={rollout.status} stage={rollout.content_stage} />
                       {rollout.slot_summary && (
@@ -359,7 +395,7 @@ export function RolloutsPage() {
                             {rollout.is_tentative && <Badge tone="amber">Tentative</Badge>}
                           </div>
                           <div className="text-xs text-gray-500">
-                            {rollout.course.title} · {rollout.term.code}
+                            {rollout.course.title} · {rollout.semester_label || rollout.term?.name || rollout.term?.code || "—"}
                           </div>
                         </StickyTdFirst>
                         <StickyTd>
@@ -405,7 +441,7 @@ export function RolloutsPage() {
                 {rollouts.data.map((rollout, index) => (
                   <motion.div key={rollout.id} {...staggerIn(index)} className="rounded-lg border border-gray-200 bg-white p-3">
                     <Link to={`/rollouts/${rollout.id}`} className="font-medium text-blue-600">
-                      {rollout.course.code} — {rollout.term.name}
+                      {rollout.course.code} — {rollout.semester_label || rollout.term?.name || "—"}
                     </Link>
                     <div className="mt-2">
                       <StatusPill meta={meta} status={rollout.status} stage={rollout.content_stage} />
@@ -414,7 +450,7 @@ export function RolloutsPage() {
                 ))}
               </motion.div>
               <div className="hidden md:block">
-                <StickyTable headers={["University", "Course", "Semester", "Status", "Waiting on", "Version", "Coordinator", "Updated"]}>
+                <StickyTable headers={["University", "Course", "Batch & Semester", "Status", "Waiting on", "Version", "Coordinator", "Updated"]}>
                   {rollouts.data.map((rollout, index) => (
                     <motion.tr key={rollout.id} {...staggerIn(index)} className="hover:bg-gray-50">
                       <StickyTdFirst className="font-medium">{rollout.university.code}</StickyTdFirst>
@@ -423,7 +459,7 @@ export function RolloutsPage() {
                           {rollout.course.code}
                         </Link>
                       </StickyTd>
-                      <StickyTd>{rollout.term.name}</StickyTd>
+                      <StickyTd>{rollout.semester_label || rollout.term?.name || "—"}</StickyTd>
                       <StickyTd>
                         <StatusPill meta={meta} status={rollout.status} stage={rollout.content_stage} />
                       </StickyTd>

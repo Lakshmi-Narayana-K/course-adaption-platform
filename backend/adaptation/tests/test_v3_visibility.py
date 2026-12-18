@@ -57,7 +57,7 @@ def test_rollouts_list_filters_by_content_team_and_slot_status(world):
     csi.patch(f"/api/v1/courses/{world.course.pk}/", {
         "code": world.course.code,
         "title": world.course.title,
-        "credits": 4,
+        "credits": 3.5,
         "lecture_classes_per_week": 2,
         "tutorial_classes_per_week": 1,
         "practice_classes_per_week": 1,

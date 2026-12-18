@@ -38,11 +38,11 @@ describe("api client", () => {
     });
   });
 
-  it("formats field validation errors", async () => {
-    mockFetch(400, { description: ["This field is required."] });
+  it("formats field validation errors with human-readable labels", async () => {
+    mockFetch(400, { prod_sequence_url: ["Enter a valid URL."] });
     const error = await api.post("/rollouts/", {}).catch((err: ApiError) => err);
     expect(error).toBeInstanceOf(ApiError);
-    expect((error as ApiError).message).toBe("description: This field is required.");
+    expect((error as ApiError).message).toBe("Prod Sequence Google Sheet URL: Enter a valid URL.");
   });
 
   it("clears the token on 401", async () => {

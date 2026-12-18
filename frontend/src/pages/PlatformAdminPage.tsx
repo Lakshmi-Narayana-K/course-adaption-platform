@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "../api/client";
 import type { Role, University, UserBrief } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
+import { useToast } from "../components/Toast";
 import { Badge, Button, Card, ErrorBanner, Field, Input, PageHeader, Select, Spinner, Table, Td } from "../components/ui";
 import { errorMessage, useApi } from "../lib/useApi";
 
@@ -17,6 +18,7 @@ type PortalUser = {
 
 export function PlatformAdminPage() {
   const { meta } = useAuth();
+  const toast = useToast();
   const users = useApi(() => api.get<PortalUser[]>("/platform/users/"), []);
   const universities = useApi(() => api.get<University[]>("/universities/"), []);
   const csiUsers = useApi(() => api.get<UserBrief[]>("/users/"), []);
@@ -26,68 +28,81 @@ export function PlatformAdminPage() {
   const [univId, setUnivId] = useState("");
   const [coordinatorId, setCoordinatorId] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string | null>>({});
 
   const roles = meta?.enums.Role ?? [];
 
+  const setCardError = (key: string, msg: string | null) =>
+    setErrors((prev) => ({ ...prev, [key]: msg }));
+
   const setRole = async (userId: number, role: string) => {
     setBusy(String(userId));
-    setError(null);
+    setCardError("users", null);
     try {
       await api.patch(`/platform/users/${userId}/`, { role });
-      setMessage("Role updated.");
+      toast("Role updated.");
       await users.reload();
     } catch (err) {
-      setError(errorMessage(err));
+      setCardError("users", errorMessage(err));
     } finally {
       setBusy(null);
     }
   };
 
   const archive = async (kind: "course" | "rollout", id: string) => {
-    if (!id.trim()) return;
+    const trimmed = id.trim();
+    if (!trimmed) return;
+    if (!window.confirm(`Archive this ${kind} (${trimmed})? It will be hidden from active lists.`)) return;
     setBusy(kind);
-    setError(null);
+    setCardError(kind, null);
     try {
-      await api.post(`/platform/${kind}s/${id.trim()}/archive/`);
-      setMessage(`${kind === "course" ? "Course" : "Rollout"} archived.`);
+      await api.post(`/platform/${kind}s/${trimmed}/archive/`);
+      toast(`${kind === "course" ? "Course" : "Rollout"} archived.`);
       if (kind === "course") setCourseId("");
       else setRolloutId("");
     } catch (err) {
-      setError(errorMessage(err));
+      setCardError(kind, errorMessage(err));
     } finally {
       setBusy(null);
     }
   };
 
   const archiveByCode = async () => {
-    if (!courseCode.trim()) return;
+    const trimmed = courseCode.trim().toUpperCase();
+    if (!trimmed) return;
+    if (!window.confirm(`Archive course ${trimmed} and its rollouts?`)) return;
     setBusy("code");
-    setError(null);
+    setCardError("code", null);
     try {
-      await api.post("/platform/courses/archive-by-code/", { code: courseCode.trim() });
-      setMessage(`Course ${courseCode.trim().toUpperCase()} archived.`);
+      await api.post("/platform/courses/archive-by-code/", { code: trimmed });
+      toast(`Course ${trimmed} archived.`);
       setCourseCode("");
     } catch (err) {
-      setError(errorMessage(err));
+      setCardError("code", errorMessage(err));
     } finally {
       setBusy(null);
     }
   };
 
+  const onSelectUniversity = (id: string) => {
+    setUnivId(id);
+    setCardError("coord", null);
+    const uni = (universities.data ?? []).find((u) => u.id === id);
+    setCoordinatorId(uni?.default_coordinator ? String(uni.default_coordinator.id) : "");
+  };
+
   const saveCoordinator = async () => {
     if (!univId || !coordinatorId) return;
     setBusy("coord");
-    setError(null);
+    setCardError("coord", null);
     try {
       await api.patch(`/platform/universities/${univId}/coordinator/`, {
         default_coordinator_id: coordinatorId,
       });
-      setMessage("Default coordinator updated.");
+      toast("Default coordinator updated.");
       await universities.reload();
     } catch (err) {
-      setError(errorMessage(err));
+      setCardError("coord", errorMessage(err));
     } finally {
       setBusy(null);
     }
@@ -99,9 +114,8 @@ export function PlatformAdminPage() {
         title="Platform administration"
         subtitle="Manage portal roles, university coordinators, and archive test courses or rollouts."
       />
-      <ErrorBanner message={error} />
-      {message && <p className="text-sm text-emerald-700">{message}</p>}
       <Card title="Portal users">
+        <ErrorBanner message={errors.users ?? null} />
         {users.loading && !users.data ? (
           <Spinner />
         ) : (
@@ -134,16 +148,22 @@ export function PlatformAdminPage() {
             <Select
               aria-label="University"
               value={univId}
-              onChange={(event) => setUnivId(event.target.value)}
+              onChange={(event) => onSelectUniversity(event.target.value)}
               placeholder="Choose university"
-              options={(universities.data ?? []).map((u) => ({ value: u.id, label: u.code }))}
+              options={(universities.data ?? []).map((u) => ({
+                value: u.id,
+                label: u.default_coordinator ? `${u.code} (${u.default_coordinator.full_name})` : u.code,
+              }))}
             />
           </Field>
           <Field label="CSI coordinator">
             <Select
               aria-label="Coordinator"
               value={coordinatorId}
-              onChange={(event) => setCoordinatorId(event.target.value)}
+              onChange={(event) => {
+                setCoordinatorId(event.target.value);
+                setCardError("coord", null);
+              }}
               placeholder="Choose coordinator"
               options={(csiUsers.data ?? [])
                 .filter((u) => u.role === "csi_admin" || u.role === "csi_member")
@@ -156,29 +176,51 @@ export function PlatformAdminPage() {
             </Button>
           </div>
         </div>
+        {errors.coord && <div className="mt-3"><ErrorBanner message={errors.coord} /></div>}
       </Card>
       <div className="grid gap-4 md:grid-cols-3">
         <Card title="Archive course (code)">
           <Field label="Course code" hint="e.g. E2E101">
-            <Input value={courseCode} onChange={(event) => setCourseCode(event.target.value)} />
+            <Input
+              value={courseCode}
+              onChange={(event) => {
+                setCourseCode(event.target.value);
+                setCardError("code", null);
+              }}
+            />
           </Field>
-          <Button className="mt-3" busy={busy === "code"} onClick={() => void archiveByCode()}>
+          {errors.code && <div className="mt-2"><ErrorBanner message={errors.code} /></div>}
+          <Button className="mt-3" busy={busy === "code"} disabled={!courseCode.trim()} onClick={() => void archiveByCode()}>
             Archive by code
           </Button>
         </Card>
         <Card title="Archive course (UUID)">
           <Field label="Course ID">
-            <Input value={courseId} onChange={(event) => setCourseId(event.target.value)} />
+            <Input
+              value={courseId}
+              onChange={(event) => {
+                setCourseId(event.target.value);
+                setCardError("course", null);
+              }}
+            />
           </Field>
-          <Button className="mt-3" busy={busy === "course"} onClick={() => void archive("course", courseId)}>
+          {errors.course && <div className="mt-2"><ErrorBanner message={errors.course} /></div>}
+          <Button className="mt-3" busy={busy === "course"} disabled={!courseId.trim()} onClick={() => void archive("course", courseId)}>
             Archive course
           </Button>
         </Card>
         <Card title="Archive rollout">
           <Field label="Rollout ID">
-            <Input value={rolloutId} onChange={(event) => setRolloutId(event.target.value)} />
+            <Input
+              value={rolloutId}
+              onChange={(event) => {
+                setRolloutId(event.target.value);
+                setCardError("rollout", null);
+              }}
+            />
           </Field>
-          <Button className="mt-3" busy={busy === "rollout"} onClick={() => void archive("rollout", rolloutId)}>
+          {errors.rollout && <div className="mt-2"><ErrorBanner message={errors.rollout} /></div>}
+          <Button className="mt-3" busy={busy === "rollout"} disabled={!rolloutId.trim()} onClick={() => void archive("rollout", rolloutId)}>
             Archive rollout
           </Button>
         </Card>

@@ -22,6 +22,7 @@ from adaptation.interactors.communications import post_communication
 from adaptation.interactors.courses import approved_base_versions
 from adaptation.models import (
     AuditLog,
+    Batch,
     ContentTeam,
     Course,
     CourseRollout,
@@ -63,9 +64,19 @@ def _validated_prod_sequence_url(url: str) -> str:
 
 
 def _slot_feasibility(rollout: CourseRollout):
-    calendar = UniversityTermCalendar.objects.filter(
-        university_id=rollout.university_id, term_id=rollout.term_id,
-    ).first()
+    calendar = None
+    if rollout.batch_id and rollout.semester_number:
+        calendar = UniversityTermCalendar.objects.filter(
+            university_id=rollout.university_id,
+            batch_id=rollout.batch_id,
+            semester_number=rollout.semester_number,
+        ).first()
+    if calendar is None and rollout.term_id:
+        calendar = UniversityTermCalendar.objects.filter(
+            university_id=rollout.university_id,
+            term_id=rollout.term_id,
+            batch__isnull=True,
+        ).first()
     return compute_slot_feasibility(
         calendar=calendar,
         course=rollout.course,
@@ -105,7 +116,9 @@ def raise_for_approval(
     actor: Actor,
     *,
     course: Course,
-    term: Term,
+    term: Term | None = None,
+    batch: Batch | None = None,
+    semester_number: int | None = None,
     universities: list[University],
     coordinator=None,
     ask_csi_head: bool = False,
@@ -115,16 +128,28 @@ def raise_for_approval(
 ) -> list[CourseRollout]:
     """Create one rollout per university from the course's latest approved base version.
 
-    Rollouts go straight to the university unless CSI starts in preparation (to tailor the
-    document with SMEs before sending v1) or a coordinator asks the CSI Head to approve first.
+    Supports both batch + semester_number (#34, #35) and legacy term scoping.
     """
     policy.require(actor, Permission.MANAGE_COURSES)
+    if course.is_test_data:
+        raise DomainError(
+            "Courses marked as test data can never be sent to a university.",
+            code="test_course_blocked",
+        )
+    if batch is None and term is None:
+        raise DomainError("Select a batch and semester.", code="scope_required")
+    if batch is not None:
+        if not semester_number or semester_number < 1 or semester_number > batch.total_semesters:
+            raise DomainError("Select a valid semester number for this batch.",
+                              code="invalid_semester")
+        if batch.program_id != course.program_id:
+            raise DomainError("The batch belongs to a different program than the course.")
+    elif term is not None and term.program_id != course.program_id:
+        raise DomainError("The semester belongs to a different program than the course.")
     base_version = approved_base_versions(course).first()
     if base_version is None:
         raise DomainError("The course needs an approved base version before it can be shared.",
                           code="no_approved_base")
-    if term.program_id != course.program_id:
-        raise DomainError("The semester belongs to a different program than the course.")
     if not universities:
         raise DomainError("Select at least one university.")
 
@@ -142,12 +167,25 @@ def raise_for_approval(
     for university in universities:
         if university.program_id != course.program_id:
             raise DomainError(f"{university.code} belongs to a different program.")
-        if CourseRollout.objects.filter(university=university, course=course, term=term).exists():
+        if batch is not None:
+            if CourseRollout.objects.filter(
+                university=university, batch=batch, semester_number=semester_number, course=course,
+                archived_at__isnull=True,
+            ).exists():
+                raise DomainError(
+                    f"{course.code} is already raised for {university.code} in "
+                    f"{batch.name} · Sem {semester_number}."
+                )
+        elif CourseRollout.objects.filter(
+            university=university, course=course, term=term, batch__isnull=True,
+            archived_at__isnull=True,
+        ).exists():
             raise DomainError(
                 f"{course.code} is already raised for {university.code} in {term.code}."
             )
         rollout = CourseRollout.objects.create(
             university=university, course=course, term=term,
+            batch=batch, semester_number=semester_number,
             coordinator=coordinator or university.default_coordinator or actor.user,
             base_version=base_version, current_version=base_version,
             released_version=base_version if sends_directly else None,
@@ -156,13 +194,19 @@ def raise_for_approval(
             raised_by=actor.user, raised_at=now,
             sent_to_university_at=now if sends_directly else None,
         )
+        scope_label = (
+            batch.semester_label(semester_number) if batch is not None and semester_number
+            else (term.code if term else "")
+        )
         record_audit(
             entity_type=AuditEntityType.ROLLOUT,
             actor_user=actor.user,
             event_type=event_type,
             rollout=rollout,
             to_status=status,
-            after={"version": base_version.label, "term": term.code,
+            after={"version": base_version.label, "term": scope_label,
+                   **({"batch": batch.display_name, "semester_number": semester_number}
+                      if batch is not None else {}),
                    **({"tentative": True} if is_tentative else {})},
         )
         created.append(rollout)
@@ -174,12 +218,29 @@ def request_adaptation(
     actor: Actor,
     *,
     course: Course,
-    term: Term,
+    term: Term | None = None,
+    batch: Batch | None = None,
+    semester_number: int | None = None,
     note: str = "",
     is_tentative: bool = False,
 ) -> CourseRollout:
     """University requests a course adaptation for their own university (CSI accepts later)."""
     policy.require(actor, Permission.REQUEST_ADAPTATION)
+    if course.is_test_data:
+        raise DomainError(
+            "Test courses are not available for adaptation.",
+            code="test_course_blocked",
+        )
+    if batch is None and term is None:
+        raise DomainError("Select a batch and semester.", code="scope_required")
+    if batch is not None:
+        if not semester_number or semester_number < 1 or semester_number > batch.total_semesters:
+            raise DomainError("Select a valid semester number for this batch.",
+                              code="invalid_semester")
+        if batch.program_id != course.program_id:
+            raise DomainError("The batch belongs to a different program than the course.")
+    elif term is not None and term.program_id != course.program_id:
+        raise DomainError("The semester belongs to a different program than the course.")
     if not actor.is_university_scoped:
         raise DomainError("Only university users can request adaptation from this endpoint.")
     from django.contrib.auth import get_user_model
@@ -221,15 +282,26 @@ def request_adaptation(
     if base_version is None:
         raise DomainError("This course is not available for adaptation yet.",
                           code="no_approved_base")
-    if term.program_id != course.program_id:
-        raise DomainError("The semester belongs to a different program than the course.")
-    if CourseRollout.objects.filter(university=university, course=course, term=term).exists():
+    if batch is not None:
+        if CourseRollout.objects.filter(
+            university=university, batch=batch, semester_number=semester_number, course=course,
+            archived_at__isnull=True,
+        ).exists():
+            raise DomainError(
+                f"{course.code} is already raised or requested for "
+                f"{batch.name} · Sem {semester_number}.",
+            )
+    elif CourseRollout.objects.filter(
+        university=university, course=course, term=term, batch__isnull=True,
+        archived_at__isnull=True,
+    ).exists():
         raise DomainError(
             f"{course.code} is already raised or requested for {term.code}.",
         )
     now = timezone.now()
     rollout = CourseRollout.objects.create(
         university=university, course=course, term=term,
+        batch=batch, semester_number=semester_number,
         coordinator=coordinator,
         base_version=base_version, current_version=base_version,
         status=RolloutStatus.ADAPTATION_REQUESTED, status_changed_at=now,
@@ -237,13 +309,17 @@ def request_adaptation(
         adaptation_request_note=note.strip(),
         raised_by=actor.user, raised_at=now,
     )
+    scope_label = (
+        batch.semester_label(semester_number) if batch is not None and semester_number
+        else (term.code if term else "")
+    )
     record_audit(
         entity_type=AuditEntityType.ROLLOUT,
         actor_user=actor.user,
         event_type="adaptation_requested",
         rollout=rollout,
         to_status=RolloutStatus.ADAPTATION_REQUESTED,
-        after={"course": course.code, "term": term.code, "note": note.strip()},
+        after={"course": course.code, "term": scope_label, "note": note.strip()},
     )
     return rollout
 
@@ -341,6 +417,10 @@ def transition_rollout(
     rollout = CourseRollout.objects.select_for_update().select_related(
         "course", "current_version",
     ).get(pk=rollout.pk)
+    if rollout.status == RolloutStatus.COMPLETED:
+        raise DomainError("Completed rollouts are read-only.", code="rollout_completed")
+    if bos_meeting_date is not None and bos_meeting_date > timezone.localdate():
+        raise DomainError("BoS meeting date must be today or earlier.", code="future_bos_date")
     policy.ensure_university_access(actor, rollout.university_id)
     policy.ensure_on_behalf_of_allowed(actor, on_behalf_of)
     _ensure_resend_rules(rollout, action, resend_same_version=resend_same_version, note=note)
@@ -446,7 +526,7 @@ def transition_rollout(
                     extra_after=extra)
     if action in REQUEST_ROUND_CLOSED_BY:
         _create_edits(rollout, _latest_request_log(rollout), edit_points, actor.user)
-    if action == "send_to_university" and resend_same_version and (note or "").strip():
+    if action in ("send_to_university", "submit_to_csi_head") and resend_same_version and (note or "").strip():
         post_communication(
             actor, rollout=rollout,
             body=f"{RESEND_PREFIX}{note.strip()}",

@@ -57,7 +57,18 @@ export function ContactsPage() {
                 <Td>{contact.university_code}</Td>
                 <Td>{contact.email || "—"}</Td>
                 <Td>{contact.phone || "—"}</Td>
-                <Td>{contact.has_portal_login ? <Badge tone="emerald">Login</Badge> : "—"}</Td>
+                <Td>
+                  {contact.portal_user ? (
+                    <span className="inline-flex flex-col gap-0.5">
+                      <Badge tone="emerald">Portal user</Badge>
+                      <span className="text-xs text-gray-500">{contact.portal_user.username}</span>
+                    </span>
+                  ) : contact.has_portal_login ? (
+                    <Badge tone="emerald">Login</Badge>
+                  ) : (
+                    "—"
+                  )}
+                </Td>
                 <Td>
                   {can("manage_contacts") && (
                     <Button variant="ghost" onClick={() => setEditing(contact)}>

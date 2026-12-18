@@ -61,6 +61,8 @@ export function TransitionActions({
   initialAvailableSlotsNote = "",
   rolloutStatus = "",
   slotStatus = "",
+  dialogContext = "",
+  disabledActions = {},
   onSuccess,
 }: {
   actions: AvailableAction[];
@@ -76,6 +78,10 @@ export function TransitionActions({
   initialAvailableSlotsNote?: string;
   rolloutStatus?: string;
   slotStatus?: string;
+  /** Appended to modal title so dialogs name the course/version (#9, #16). */
+  dialogContext?: string;
+  /** Map of action -> disable reason; disables the button and shows title (#12). */
+  disabledActions?: Record<string, string>;
 }) {
   const can = useCan();
   const [pending, setPending] = useState<AvailableAction | null>(null);
@@ -95,7 +101,23 @@ export function TransitionActions({
   const [teams, setTeams] = useState<ContentTeam[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const action = pending?.action;
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  const clearErrors = (field?: string) => {
+    setError(null);
+    if (field) {
+      setFieldErrors((prev) => {
+        if (!prev[field]) return prev;
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
+    } else {
+      setFieldErrors({});
+    }
+  };
 
   useEffect(() => {
     if (action !== "hand_over_to_content" || teams) return;
@@ -123,19 +145,30 @@ export function TransitionActions({
     setResendSame(false);
     setEdits([""]);
     setError(null);
+    setFieldErrors({});
   };
 
   const submit = async () => {
     if (!pending) return;
-    setBusy(true);
     setError(null);
-    const parsedSlots = estimatedSlots.trim() ? Number.parseInt(estimatedSlots.trim(), 10) : undefined;
-    if (action === "submit_prod_sequence" && estimatedSlots.trim()) {
-      if (!Number.isFinite(parsedSlots) || (parsedSlots ?? 0) < 1) {
-        setError("Estimated slots must be a whole number of 1 or more.");
-        return;
+    const nextFieldErrors: Record<string, string> = {};
+    const parsedSlots = estimatedSlots.trim() ? Number(estimatedSlots.trim()) : undefined;
+    if (action === "submit_prod_sequence") {
+      if (!prodSequenceUrl.trim().includes("docs.google.com/spreadsheets")) {
+        nextFieldErrors.prod_sequence_url = "Prod Sequence link must be a docs.google.com/spreadsheets URL.";
+      }
+      if (!estimatedSlots.trim() || !Number.isInteger(parsedSlots) || (parsedSlots ?? 0) < 1) {
+        nextFieldErrors.estimated_slots_required = "Estimated slots must be a whole number of 1 or more.";
       }
     }
+    if (action === "approve" && bosMeetingDate && bosMeetingDate > todayIso) {
+      nextFieldErrors.bos_meeting_date = "BoS meeting date must be today or earlier.";
+    }
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      return;
+    }
+    setBusy(true);
     try {
       const { action: submittedAction, label: submittedLabel } = pending;
       await onSubmit({
@@ -196,19 +229,24 @@ export function TransitionActions({
   return (
     <>
       <div className="flex flex-wrap gap-2">
-        {actions.map((item) => (
-          <Button
-            key={item.action}
-            variant={SECONDARY_ACTIONS.has(item.action) ? "secondary" : "primary"}
-            onClick={() => open(item)}
-          >
-            {item.label}
-          </Button>
-        ))}
+        {actions.map((item) => {
+          const disableReason = disabledActions[item.action];
+          return (
+            <Button
+              key={item.action}
+              variant={SECONDARY_ACTIONS.has(item.action) ? "secondary" : "primary"}
+              disabled={Boolean(disableReason)}
+              title={disableReason}
+              onClick={() => open(item)}
+            >
+              {item.label}
+            </Button>
+          );
+        })}
       </div>
       <Modal
         open={pending !== null}
-        title={pending?.label ?? ""}
+        title={pending ? (dialogContext ? `${pending.label} — ${dialogContext}` : pending.label) : ""}
         onClose={() => setPending(null)}
         wide={EDIT_POINT_ACTIONS.has(action ?? "")}
       >
@@ -229,12 +267,16 @@ export function TransitionActions({
                   onChange={(event) => setApprovalRefUrl(event.target.value)}
                 />
               </Field>
-              <Field label="BoS meeting date (optional)">
+              <Field label="BoS meeting date (optional)" error={fieldErrors.bos_meeting_date}>
                 <Input
                   aria-label="BoS meeting date"
                   type="date"
+                  max={todayIso}
                   value={bosMeetingDate}
-                  onChange={(event) => setBosMeetingDate(event.target.value)}
+                  onChange={(event) => {
+                    setBosMeetingDate(event.target.value);
+                    clearErrors("bos_meeting_date");
+                  }}
                 />
               </Field>
               <Field label="BoS resolution reference (optional)" hint="e.g. BoS/2026/odd/14">
@@ -280,23 +322,34 @@ export function TransitionActions({
                   onChange={(event) => setLearningPortalUrl(event.target.value)}
                 />
               </Field>
-              <Field label="Prod Sequence Google Sheet link (required)">
+              <Field label="Prod Sequence Google Sheet link (required)" error={fieldErrors.prod_sequence_url}>
                 <Input
                   aria-label="Prod Sequence link"
                   type="url"
                   placeholder="https://docs.google.com/spreadsheets/d/…"
                   value={prodSequenceUrl}
-                  onChange={(event) => setProdSequenceUrl(event.target.value)}
+                  onChange={(event) => {
+                    setProdSequenceUrl(event.target.value);
+                    clearErrors("prod_sequence_url");
+                  }}
                 />
               </Field>
-              <Field label="Estimated slots required (optional)" hint="Rough slot count for CSI to check against the university's semester calendar.">
+              <Field
+                label="Estimated slots required (required)"
+                hint="Whole number of 1 or more for CSI to check against the university's semester calendar."
+                error={fieldErrors.estimated_slots_required}
+              >
                 <Input
                   aria-label="Estimated slots required"
                   type="number"
                   min={1}
+                  step={1}
                   placeholder="e.g. 42"
                   value={estimatedSlots}
-                  onChange={(event) => setEstimatedSlots(event.target.value)}
+                  onChange={(event) => {
+                    setEstimatedSlots(event.target.value);
+                    clearErrors("estimated_slots_required");
+                  }}
                 />
               </Field>
             </>
@@ -331,7 +384,10 @@ export function TransitionActions({
                 type="checkbox"
                 className="mt-1"
                 checked={resendSame}
-                onChange={(event) => setResendSame(event.target.checked)}
+                onChange={(event) => {
+                  setResendSame(event.target.checked);
+                  clearErrors();
+                }}
               />
               <span>Send the same document again (requires a reason below)</span>
             </label>
@@ -356,7 +412,13 @@ export function TransitionActions({
                   : "Note (optional)"
               }
             >
-              <TextArea value={reason} onChange={(event) => setReason(event.target.value)} />
+              <TextArea
+                value={reason}
+                onChange={(event) => {
+                  setReason(event.target.value);
+                  clearErrors();
+                }}
+              />
             </Field>
           )}
           <div className="flex justify-end gap-2">

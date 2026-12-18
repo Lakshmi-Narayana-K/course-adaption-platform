@@ -1,5 +1,7 @@
 """Request payload validation. Ids are resolved against scoped querysets in the views."""
 
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from adaptation.constants.enums import (
@@ -20,10 +22,15 @@ class CourseInput(serializers.Serializer):
     title = serializers.CharField(max_length=255)
     description = serializers.CharField(required=False, allow_blank=True)
     program_id = serializers.UUIDField(required=False)
-    credits = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=20)
+    credits = serializers.DecimalField(
+        max_digits=4, decimal_places=1, required=False, allow_null=True,
+        min_value=Decimal("0"), max_value=Decimal("20"),
+    )
+    credits_override_note = serializers.CharField(required=False, allow_blank=True, max_length=255)
     lecture_classes_per_week = serializers.IntegerField(required=False, min_value=0, max_value=20)
     tutorial_classes_per_week = serializers.IntegerField(required=False, min_value=0, max_value=20)
     practice_classes_per_week = serializers.IntegerField(required=False, min_value=0, max_value=20)
+    is_test_data = serializers.BooleanField(required=False)
 
 
 class CourseUpdateInput(CourseInput):
@@ -54,7 +61,9 @@ class SemesterInput(serializers.Serializer):
 
 class RequestAdaptationInput(serializers.Serializer):
     course_id = serializers.UUIDField()
-    term_id = serializers.UUIDField()
+    term_id = serializers.UUIDField(required=False, allow_null=True)
+    batch_id = serializers.UUIDField(required=False, allow_null=True)
+    semester_number = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=12)
     note = serializers.CharField(required=False, allow_blank=True, default="")
     is_tentative = serializers.BooleanField(required=False, default=False)
 
@@ -97,7 +106,9 @@ class DeliveryFeedbackUpdateInput(serializers.Serializer):
 
 class RaiseForApprovalInput(serializers.Serializer):
     course_id = serializers.UUIDField()
-    term_id = serializers.UUIDField()
+    term_id = serializers.UUIDField(required=False, allow_null=True)
+    batch_id = serializers.UUIDField(required=False, allow_null=True)
+    semester_number = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=12)
     university_ids = serializers.ListField(child=serializers.UUIDField(), allow_empty=False)
     coordinator_id = serializers.IntegerField(required=False, allow_null=True)
     ask_csi_head = serializers.BooleanField(required=False, default=False)
@@ -175,7 +186,9 @@ class RolloutUpdateInput(serializers.Serializer):
 
 class TermCalendarInput(serializers.Serializer):
     university_id = serializers.UUIDField()
-    term_id = serializers.UUIDField()
+    term_id = serializers.UUIDField(required=False, allow_null=True)
+    batch_id = serializers.UUIDField(required=False, allow_null=True)
+    semester_number = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=12)
     start_date = serializers.DateField()
     end_date = serializers.DateField()
     teaching_days_per_week = serializers.IntegerField(required=False, default=5,
@@ -186,6 +199,46 @@ class TermCalendarInput(serializers.Serializer):
                                              min_value=0, max_value=120)
     buffer_slots = serializers.IntegerField(required=False, default=0, min_value=0, max_value=100)
     notes = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class CopyCalendarInput(serializers.Serializer):
+    university_id = serializers.UUIDField()
+    source_batch_id = serializers.UUIDField()
+    source_semester_number = serializers.IntegerField(min_value=1, max_value=12)
+    target_batch_id = serializers.UUIDField()
+    target_semester_number = serializers.IntegerField(min_value=1, max_value=12)
+
+
+class BatchInput(serializers.Serializer):
+    name = serializers.CharField(max_length=120)
+    intake_year = serializers.IntegerField(required=False, allow_null=True, min_value=2020, max_value=2050)
+    intake_label = serializers.CharField(required=False, allow_blank=True, max_length=60, default="")
+    start_date = serializers.DateField()
+    total_semesters = serializers.IntegerField(required=False, default=8, min_value=1, max_value=12)
+    current_semester_number = serializers.IntegerField(required=False, default=1, min_value=1, max_value=12)
+    university_ids = serializers.ListField(child=serializers.UUIDField(), required=False, default=list)
+    program_id = serializers.UUIDField(required=False)
+
+
+class BatchUpdateInput(serializers.Serializer):
+    name = serializers.CharField(required=False, max_length=120)
+    intake_year = serializers.IntegerField(required=False, allow_null=True, min_value=2020, max_value=2050)
+    intake_label = serializers.CharField(required=False, allow_blank=True, max_length=60)
+    start_date = serializers.DateField(required=False)
+    total_semesters = serializers.IntegerField(required=False, min_value=1, max_value=12)
+    current_semester_number = serializers.IntegerField(required=False, min_value=1, max_value=12)
+    university_ids = serializers.ListField(child=serializers.UUIDField(), required=False)
+    is_active = serializers.BooleanField(required=False)
+
+
+class BatchCurriculumInput(serializers.Serializer):
+    semester_number = serializers.IntegerField(min_value=1, max_value=12)
+    course_ids = serializers.ListField(child=serializers.UUIDField(), default=list)
+
+
+class MapRolloutBatchInput(serializers.Serializer):
+    batch_id = serializers.UUIDField()
+    semester_number = serializers.IntegerField(min_value=1, max_value=12)
 
 
 class SlotPlanningInput(serializers.Serializer):

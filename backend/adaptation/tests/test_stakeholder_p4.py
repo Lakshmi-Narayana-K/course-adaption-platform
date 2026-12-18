@@ -51,7 +51,7 @@ def test_submit_prod_sequence_advances_content_stage(world):
 def test_platform_admin_can_archive_course(world):
     course = course_ops.create_course(
         world.actor(world.csi), program=world.program,
-        data={"code": "ARCH1", "title": "Archive me", "credits": 3,
+        data={"code": "ARCH1", "title": "Archive me", "credits": 2,
               "lecture_classes_per_week": 2, "tutorial_classes_per_week": 0,
               "practice_classes_per_week": 0},
     )

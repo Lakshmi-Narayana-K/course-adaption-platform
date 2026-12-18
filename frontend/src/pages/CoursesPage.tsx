@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { ApiError, api } from "../api/client";
-import type { Course, Term } from "../api/types";
+import type { Batch, Course, Rollout, Term } from "../api/types";
 import { useAuth, useCan } from "../auth/AuthContext";
 import { AskHeadToggle } from "../components/AskHeadToggle";
 import { VersionBadge } from "../components/VersionTimeline";
@@ -165,22 +165,60 @@ function RequestAdaptationModal({
   onClose: () => void;
   onSaved: (courseId: string, code: string) => void;
 }) {
+  const { data: batches } = useApi(() => api.get<Batch[]>("/batches/"), []);
   const { data: terms } = useApi(() => api.get<Term[]>("/terms/", { for_adaptation: 1 }), []);
-  const [termId, setTermId] = useState("");
+  const { data: existingRollouts } = useApi(
+    () => (open && course ? api.get<Rollout[]>("/rollouts/", { course: course.id }) : Promise.resolve([])),
+    [open, course?.id],
+  );
+  const [selection, setSelection] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const batchSemOptions = (batches ?? []).flatMap((batch) =>
+    batch.semesters.map((sem) => {
+      const value = `batch:${batch.id}:${sem.semester_number}`;
+      const already = (existingRollouts ?? []).some(
+        (r) => r.batch?.id === batch.id && r.semester_number === sem.semester_number,
+      );
+      return {
+        value,
+        label: `${sem.label_with_dates}${sem.is_current ? " · Current" : sem.is_next ? " · Next" : ""}${already ? " — Already requested" : ""}`,
+        disabled: already,
+      };
+    }),
+  );
+
+  const legacyTermOptions = (terms ?? []).map((term) => {
+    const already = (existingRollouts ?? []).some((r) => r.term?.id === term.id);
+    const noCal = term.adaptation_calendar_ready === false;
+    return {
+      value: `term:${term.id}`,
+      label: `${term.code} — ${term.name}${already ? " — Already requested" : noCal ? " (no calendar yet)" : ""}`,
+      disabled: already,
+    };
+  });
+
+  const options = batchSemOptions.length > 0 ? batchSemOptions : legacyTermOptions;
+  const selectedLegacyTerm = selection.startsWith("term:")
+    ? (terms ?? []).find((t) => t.id === selection.slice(5))
+    : null;
+
   const submit = async () => {
-    if (!course || !termId) return;
+    if (!course || !selection) return;
     setBusy(true);
     setError(null);
     try {
-      await api.post("/rollouts/request-adaptation/", {
-        course_id: course.id,
-        term_id: termId,
-        note,
-      });
+      const payload: Record<string, unknown> = { course_id: course.id, note };
+      if (selection.startsWith("batch:")) {
+        const [, batchId, semNum] = selection.split(":");
+        payload.batch_id = batchId;
+        payload.semester_number = Number(semNum);
+      } else if (selection.startsWith("term:")) {
+        payload.term_id = selection.slice(5);
+      }
+      await api.post("/rollouts/request-adaptation/", payload);
       onSaved(course.id, course.code);
       onClose();
     } catch (err) {
@@ -193,31 +231,39 @@ function RequestAdaptationModal({
   return (
     <Modal open={open} title={course ? `Request ${course.code} adaptation` : ""} onClose={onClose}>
       <motion.div className="space-y-3">
-        <ErrorBanner message={error} />
-        <Field label="Semester" hint="Pick the term you want this course adapted for.">
+        <Field label="Batch & Semester" hint="Pick the batch and semester you want this course adapted for. Current and next semesters are listed first.">
           <Select
             aria-label="Semester"
-            value={termId}
-            onChange={(event) => setTermId(event.target.value)}
-            placeholder={terms ? "Choose a semester" : "Loading…"}
-            options={(terms ?? []).map((term) => ({
-              value: term.id,
-              label:
-                term.adaptation_calendar_ready === false
-                  ? `${term.code} — ${term.name} (no calendar for your university)`
-                  : `${term.code} — ${term.name}`,
-              disabled: term.adaptation_calendar_ready === false,
-            }))}
+            value={selection}
+            onChange={(event) => {
+              setSelection(event.target.value);
+              setError(null);
+            }}
+            placeholder={batches || terms ? "Choose batch & semester" : "Loading…"}
+            options={options}
           />
         </Field>
+        {selectedLegacyTerm?.adaptation_calendar_ready === false && (
+          <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            No calendar is configured yet for this semester. You can still submit — slot review will wait until CSI or Platform Admin sets the calendar.
+          </p>
+        )}
         <Field label="Context for CSI (optional)" hint="Council decision, calendar constraints, or contact person.">
-          <TextArea value={note} onChange={(event) => setNote(event.target.value)} rows={4} />
+          <TextArea
+            value={note}
+            onChange={(event) => {
+              setNote(event.target.value);
+              setError(null);
+            }}
+            rows={4}
+          />
         </Field>
+        <ErrorBanner message={error} />
         <motion.div layout className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={busy || !termId} onClick={() => void submit()}>
+          <Button disabled={busy || !selection} onClick={() => void submit()}>
             Submit request
           </Button>
         </motion.div>
@@ -286,29 +332,67 @@ function UniversityRequirementsPanel({
   );
 }
 
+function expectedCreditsFromLtp(l: number, t: number, p: number): number {
+  return l + t + p * 0.5;
+}
+
 export function CourseFormModal({ open, onClose, onSaved, course }: { open: boolean; onClose: () => void; onSaved: () => void; course?: Course }) {
-  const [askHead, setAskHead] = useState(false);
-  const [code, setCode] = useState(course?.code ?? "");
-  const [title, setTitle] = useState(course?.title ?? "");
-  const [description, setDescription] = useState(course?.description ?? "");
-  const [credits, setCredits] = useState(course?.credits !== null && course?.credits !== undefined ? String(course.credits) : "");
-  const [lecture, setLecture] = useState(String(course?.lecture_classes_per_week ?? 0));
-  const [tutorial, setTutorial] = useState(String(course?.tutorial_classes_per_week ?? 0));
-  const [practice, setPractice] = useState(String(course?.practice_classes_per_week ?? 0));
+  const sentBackEdit = course?.pending_edit?.status === "changes_requested" ? course.pending_edit : null;
+  const proposed = sentBackEdit?.proposed_data;
+
+  const initL = proposed?.lecture_classes_per_week ?? course?.lecture_classes_per_week ?? 0;
+  const initT = proposed?.tutorial_classes_per_week ?? course?.tutorial_classes_per_week ?? 0;
+  const initP = proposed?.practice_classes_per_week ?? course?.practice_classes_per_week ?? 0;
+  const initCredits = proposed?.credits !== undefined ? proposed.credits : course?.credits;
+
+  const [askHead, setAskHead] = useState(Boolean(sentBackEdit));
+  const [code, setCode] = useState(proposed?.code ?? course?.code ?? "");
+  const [title, setTitle] = useState(proposed?.title ?? course?.title ?? "");
+  const [description, setDescription] = useState(proposed?.description ?? course?.description ?? "");
+  const [credits, setCredits] = useState(initCredits !== null && initCredits !== undefined ? String(initCredits) : "");
+  const [creditsOverrideNote, setCreditsOverrideNote] = useState(
+    proposed?.credits_override_note ?? course?.credits_override_note ?? "",
+  );
+  const [creditsTouched, setCreditsTouched] = useState(false);
+  const [lecture, setLecture] = useState(String(initL));
+  const [tutorial, setTutorial] = useState(String(initT));
+  const [practice, setPractice] = useState(String(initP));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  const lNum = Math.max(0, Number.parseInt(lecture, 10) || 0);
+  const tNum = Math.max(0, Number.parseInt(tutorial, 10) || 0);
+  const pNum = Math.max(0, Number.parseInt(practice, 10) || 0);
+  const computedCr = expectedCreditsFromLtp(lNum, tNum, pNum);
+  const parsedCredits = credits.trim() ? Number.parseFloat(credits.trim()) : null;
+  const creditsOverridden =
+    parsedCredits !== null && Number.isFinite(parsedCredits) && lNum + tNum + pNum > 0 && Math.abs(parsedCredits - computedCr) > 0.001;
+
+  const updateLtp = (field: "l" | "t" | "p", value: string) => {
+    const nextL = field === "l" ? Math.max(0, Number.parseInt(value, 10) || 0) : lNum;
+    const nextT = field === "t" ? Math.max(0, Number.parseInt(value, 10) || 0) : tNum;
+    const nextP = field === "p" ? Math.max(0, Number.parseInt(value, 10) || 0) : pNum;
+    if (field === "l") setLecture(value);
+    if (field === "t") setTutorial(value);
+    if (field === "p") setPractice(value);
+    if (!creditsTouched && nextL + nextT + nextP > 0) {
+      setCredits(String(expectedCreditsFromLtp(nextL, nextT, nextP)));
+    }
+    setError(null);
+  };
 
   const validate = () => {
     const errors: Record<string, string> = {};
     if (!code.trim()) errors.code = "Code is required.";
     if (!title.trim()) errors.title = "Title is required.";
-    const l = Number.parseInt(lecture, 10) || 0;
-    const t = Number.parseInt(tutorial, 10) || 0;
-    const p = Number.parseInt(practice, 10) || 0;
-    if (l + t + p < 1) errors.lecture = "Set at least one of L, T, or P above 0.";
-    const cr = credits.trim() ? Number.parseInt(credits.trim(), 10) : null;
-    if (cr !== null && cr < 1) errors.credits = "Credits must be at least 1.";
+    if (lNum + tNum + pNum < 1) errors.lecture = "Set at least one of L, T, or P above 0.";
+    if (parsedCredits !== null && (!Number.isFinite(parsedCredits) || parsedCredits < 0.5)) {
+      errors.credits = "Credits must be at least 0.5.";
+    }
+    if (creditsOverridden && !creditsOverrideNote.trim()) {
+      errors.credits_override_note = `Credits (${parsedCredits}) differ from L + T + P/2 (${computedCr}). Add a note explaining why.`;
+    }
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -321,11 +405,12 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
       code,
       title,
       description,
-      credits: credits.trim() ? Number.parseInt(credits.trim(), 10) : null,
-      lecture_classes_per_week: Math.max(0, Number.parseInt(lecture, 10) || 0),
-      tutorial_classes_per_week: Math.max(0, Number.parseInt(tutorial, 10) || 0),
-      practice_classes_per_week: Math.max(0, Number.parseInt(practice, 10) || 0),
-      ...(course && { ask_csi_head: askHead }),
+      credits: parsedCredits !== null && Number.isFinite(parsedCredits) ? parsedCredits : computedCr,
+      credits_override_note: creditsOverridden ? creditsOverrideNote.trim() : "",
+      lecture_classes_per_week: lNum,
+      tutorial_classes_per_week: tNum,
+      practice_classes_per_week: pNum,
+      ...(course && { ask_csi_head: sentBackEdit ? true : askHead }),
     };
     try {
       if (course) await api.patch(`/courses/${course.id}/`, payload);
@@ -349,13 +434,33 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
   return (
     <Modal open={open} title={course ? "Edit course" : "New course"} onClose={onClose} wide>
       <div className="space-y-3">
-        <ErrorBanner message={error} />
+        {sentBackEdit && (
+          <div className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <span className="font-semibold">CSI Head requested changes:</span> {sentBackEdit.review_note}
+            <div className="mt-0.5 text-amber-700">Pre-filled with your proposed values so you can update only what was asked.</div>
+          </div>
+        )}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Code" required error={fieldErrors.code} hint="Saved in capitals without spaces, e.g. ds 202 becomes DS202.">
-            <Input value={code} onChange={(event) => setCode(event.target.value)} placeholder="e.g. DSA201" onBlur={validate} />
+            <Input
+              value={code}
+              onChange={(event) => {
+                setCode(event.target.value);
+                setError(null);
+              }}
+              placeholder="e.g. DSA201"
+              onBlur={validate}
+            />
           </Field>
           <Field label="Title" required error={fieldErrors.title}>
-            <Input value={title} onChange={(event) => setTitle(event.target.value)} onBlur={validate} />
+            <Input
+              value={title}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                setError(null);
+              }}
+              onBlur={validate}
+            />
           </Field>
         </div>
         <Field label="Description">
@@ -366,30 +471,73 @@ export function CourseFormModal({ open, onClose, onSaved, course }: { open: bool
             Default LTP (classes per week)
           </div>
           <p className="mb-2 text-xs text-gray-500">
-            Universities inherit this by default and can override LTP on their individual rollout.
+            Credits = L + T + P/2 (pre-filled automatically; overridable with a note).
           </p>
           <div className="grid gap-3 sm:grid-cols-4">
-            <Field label="Credits" error={fieldErrors.credits}>
-              <Input type="number" min={1} max={20} placeholder="4" value={credits} onChange={(event) => setCredits(event.target.value)} />
-            </Field>
             <Field label="Lecture (L)" error={fieldErrors.lecture}>
-              <Input type="number" min={0} max={20} value={lecture} onChange={(event) => setLecture(event.target.value)} />
+              <Input type="number" min={0} max={20} value={lecture} onChange={(event) => updateLtp("l", event.target.value)} />
             </Field>
             <Field label="Tutorial (T)">
-              <Input type="number" min={0} max={20} value={tutorial} onChange={(event) => setTutorial(event.target.value)} />
+              <Input type="number" min={0} max={20} value={tutorial} onChange={(event) => updateLtp("t", event.target.value)} />
             </Field>
             <Field label="Practice (P)">
-              <Input type="number" min={0} max={20} value={practice} onChange={(event) => setPractice(event.target.value)} />
+              <Input type="number" min={0} max={20} value={practice} onChange={(event) => updateLtp("p", event.target.value)} />
+            </Field>
+            <Field label="Credits" error={fieldErrors.credits} hint={lNum + tNum + pNum > 0 ? `Formula: ${computedCr}` : undefined}>
+              <Input
+                type="number"
+                min={0.5}
+                max={20}
+                step={0.5}
+                placeholder={String(computedCr || 4)}
+                value={credits}
+                onChange={(event) => {
+                  setCredits(event.target.value);
+                  setCreditsTouched(true);
+                  setError(null);
+                }}
+              />
             </Field>
           </div>
+          {creditsOverridden && (
+            <div className="mt-3">
+              <Field
+                label="Credits override note"
+                required
+                error={fieldErrors.credits_override_note}
+                hint={`Required because ${parsedCredits} differs from L + T + P/2 (${computedCr}).`}
+              >
+                <Input
+                  value={creditsOverrideNote}
+                  onChange={(event) => {
+                    setCreditsOverrideNote(event.target.value);
+                    setError(null);
+                  }}
+                  placeholder="e.g. University BoS credit norm"
+                />
+              </Field>
+            </div>
+          )}
         </div>
-        {course && <AskHeadToggle checked={askHead} onChange={setAskHead} hint="The course keeps its current details until the Head approves." />}
+        {course && (
+          <AskHeadToggle
+            checked={sentBackEdit ? true : askHead}
+            locked={Boolean(sentBackEdit)}
+            onChange={setAskHead}
+            hint={
+              sentBackEdit
+                ? "Locked because the CSI Head requested changes — resubmission goes back to the Head."
+                : "The course keeps its current details until the Head approves."
+            }
+          />
+        )}
+        <ErrorBanner message={error} />
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
           <Button busy={busy} onClick={save}>
-            {askHead ? "Send for approval" : "Save"}
+            {sentBackEdit || askHead ? "Send for approval" : "Save"}
           </Button>
         </div>
       </div>

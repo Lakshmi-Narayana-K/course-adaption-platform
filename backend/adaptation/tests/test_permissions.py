@@ -16,6 +16,7 @@ def test_role_table_is_the_admin_member_contract():
         Permission.APPROVE_OUTGOING, Permission.REVIEW_ROLLOUT,
         Permission.PREPARE_CONTENT, Permission.LOAD_TEACHOS,
         Permission.REQUEST_ADAPTATION, Permission.MANAGE_UNIVERSITY_REQUIREMENTS,
+        Permission.MANAGE_PLATFORM, Permission.MANAGE_BATCHES,
     } | {Permission.RECORD_DEVIATIONS, Permission.VIEW_DELIVERY, Permission.LOG_DELIVERY_FEEDBACK}
     assert ROLE_PERMISSIONS[Role.CONTENT_TEAM] == {
         Permission.PREPARE_CONTENT, Permission.COMMENT, Permission.VIEW_INTERNAL,
@@ -32,6 +33,7 @@ def test_role_table_is_the_admin_member_contract():
     assert ROLE_PERMISSIONS[Role.UNIVERSITY_MEMBER] == {Permission.COMMENT}
     assert ROLE_PERMISSIONS[Role.PLATFORM_ADMIN] == {
         Permission.VIEW_DASHBOARD, Permission.VIEW_INTERNAL, Permission.MANAGE_PLATFORM,
+        Permission.MANAGE_CALENDARS, Permission.MANAGE_BATCHES,
     }
 
 

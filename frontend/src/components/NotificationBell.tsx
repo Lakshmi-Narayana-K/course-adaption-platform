@@ -5,7 +5,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import { api } from "../api/client";
 import type { Inbox, Notification } from "../api/types";
-import { timeSince } from "../lib/format";
+import { formatActor, timeSince } from "../lib/format";
 import { EASE_OUT } from "../lib/motion";
 import { useApi } from "../lib/useApi";
 
@@ -73,7 +73,7 @@ export function NotificationBell() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.15, ease: EASE_OUT }}
-            className="absolute left-0 top-9 z-50 w-80 rounded-md border border-gray-200 bg-white shadow-lg"
+            className="fixed left-4 right-4 top-14 z-50 rounded-md border border-gray-200 bg-white shadow-lg sm:absolute sm:left-0 sm:right-auto sm:top-9 sm:w-80"
           >
             <div className="flex items-center justify-between border-b border-gray-100 px-3 py-2">
               <span className="text-sm font-medium text-gray-800">Notifications</span>
@@ -93,7 +93,7 @@ export function NotificationBell() {
                         <span className={`block text-sm ${item.read_at ? "text-gray-600" : "font-medium text-gray-900"}`}>{item.title}</span>
                         {item.detail && <span className="mt-0.5 line-clamp-3 block whitespace-pre-line break-words text-xs text-gray-600">{item.detail}</span>}
                         <span className="block text-xs text-gray-400">
-                          {item.actor.full_name} · {timeSince(item.created_at)}
+                          {formatActor(item.actor)} · {timeSince(item.created_at)}
                         </span>
                       </span>
                     </button>

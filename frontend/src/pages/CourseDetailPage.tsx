@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { Course, CourseVersion, Rollout, Term, University } from "../api/types";
+import type { Batch, Course, CourseVersion, Rollout, Term, University, UniversityTermCalendar } from "../api/types";
 import { useAuth, useCan } from "../auth/AuthContext";
 import { useToast } from "../components/Toast";
 import { ActivityPanel } from "../components/ActivityPanel";
@@ -16,7 +16,7 @@ import { SidePanelLayout, SidePanelToggle, useSidePanel } from "../components/Si
 import { UniversityPicker } from "../components/UniversityPicker";
 import { VersionBadge, VersionTimeline } from "../components/VersionTimeline";
 import { VersionUploadModal } from "../components/VersionUploadModal";
-import { Badge, Button, Card, EmptyState, ErrorBanner, Modal, PageHeader, Spinner, StatusPill, Table, Td } from "../components/ui";
+import { Badge, Button, Card, EmptyState, ErrorBanner, Modal, PageHeader, Select, Spinner, StatusPill, Table, Td } from "../components/ui";
 import { formatDateTime } from "../lib/format";
 import { cx } from "../lib/tremor/cx";
 import { staggerIn } from "../lib/motion";
@@ -104,7 +104,7 @@ export function CourseDetailPage() {
                       {rollout.university.code}
                     </Link>
                   </Td>
-                  <Td className="whitespace-nowrap">{rollout.term.name}</Td>
+                  <Td className="whitespace-nowrap">{rollout.semester_label || rollout.term?.name || "—"}</Td>
                   <Td>
                     <StatusPill meta={meta} status={rollout.status} stage={rollout.content_stage} />
                   </Td>
@@ -178,14 +178,44 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
   const [isTentative, setIsTentative] = useState(false);
   const [initiatedBySide, setInitiatedBySide] = useState<"csi" | "university" | "program_ops">("csi");
   const universities = useApi(() => api.get<University[]>("/universities/"), []);
+  const batches = useApi(() => api.get<Batch[]>("/batches/"), []);
   const terms = useApi(() => api.get<Term[]>("/terms/"), []);
   const [created, setCreated] = useState<Term[]>([]);
   const semesters = [...created, ...(terms.data ?? []).filter((term) => !created.some((item) => item.id === term.id))];
   const termsReady = !terms.loading && terms.data !== undefined;
+  const [batchId, setBatchId] = useState("");
+  const [semesterNumber, setSemesterNumber] = useState("");
   const [termId, setTermId] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const hasBatches = (batches.data?.length ?? 0) > 0;
+  const activeBatch = useMemo(() => {
+    const list = batches.data ?? [];
+    if (!list.length) return null;
+    return list.find((b) => b.id === batchId) ?? list.find((b) => b.universities.length > 0) ?? list[0];
+  }, [batches.data, batchId]);
+
+  const activeSemNumber = useMemo(() => {
+    if (!activeBatch) return null;
+    const parsed = Number(semesterNumber);
+    if (parsed >= 1 && parsed <= activeBatch.total_semesters) return parsed;
+    return activeBatch.current_semester_number;
+  }, [activeBatch, semesterNumber]);
+
+  const calendars = useApi(
+    () =>
+      hasBatches && activeBatch && activeSemNumber
+        ? api.get<UniversityTermCalendar[]>("/term-calendars/", {
+            batch: activeBatch.id,
+            semester_number: activeSemNumber,
+          })
+        : termId
+          ? api.get<UniversityTermCalendar[]>("/term-calendars/", { term: termId })
+          : Promise.resolve([]),
+    [hasBatches, activeBatch?.id, activeSemNumber, termId],
+  );
 
   useEffect(() => {
     if (!termsReady || termId || !semesters.length) return;
@@ -194,10 +224,39 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
   }, [termsReady, termId, semesters]);
 
   const activeTerm = termId;
-  const alreadyShared = useMemo(
-    () => new Set(existing.filter((rollout) => rollout.term.id === activeTerm).map((rollout) => rollout.university.id)),
-    [existing, activeTerm],
+  const alreadyShared = useMemo(() => {
+    if (hasBatches && activeBatch && activeSemNumber) {
+      return new Set(
+        existing
+          .filter((rollout) => rollout.batch?.id === activeBatch.id && rollout.semester_number === activeSemNumber)
+          .map((rollout) => rollout.university.id),
+      );
+    }
+    return new Set(existing.filter((rollout) => rollout.term?.id === activeTerm).map((rollout) => rollout.university.id));
+  }, [existing, hasBatches, activeBatch, activeSemNumber, activeTerm]);
+
+  const inCurriculum = useMemo(() => {
+    if (!activeBatch || !activeSemNumber) return false;
+    const group = activeBatch.curriculum.find((g) => g.semester_number === activeSemNumber);
+    return Boolean(group?.courses.some((c) => c.course_id === course.id));
+  }, [activeBatch, activeSemNumber, course.id]);
+
+  const configuredUniIds = useMemo(
+    () => new Set((calendars.data ?? []).map((c) => c.university.id)),
+    [calendars.data],
   );
+  const missingCalendarCount = selected.filter((id) => !configuredUniIds.has(id)).length;
+
+  const pickerUniversities = useMemo(() => {
+    const all = universities.data ?? [];
+    if (hasBatches && activeBatch && activeBatch.universities.length > 0) {
+      const ids = new Set(activeBatch.universities.map((u) => u.id));
+      return all.filter((u) => ids.has(u.id));
+    }
+    return all;
+  }, [universities.data, hasBatches, activeBatch]);
+
+  const scopeReady = hasBatches ? Boolean(activeBatch && activeSemNumber) : Boolean(activeTerm);
 
   const share = async () => {
     setBusy(true);
@@ -205,7 +264,9 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
     try {
       await api.post("/rollouts/", {
         course_id: course.id,
-        term_id: activeTerm,
+        ...(hasBatches && activeBatch && activeSemNumber
+          ? { batch_id: activeBatch.id, semester_number: activeSemNumber }
+          : { term_id: activeTerm }),
         university_ids: selected,
         ask_csi_head: startInPrep ? false : askHead,
         start_in_prep: startInPrep,
@@ -227,19 +288,21 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
     }
   };
 
+  const versionTitle = course.latest_base_version ? `Base ${course.latest_base_version.label}` : "";
+
   return (
-    <Modal open title={`Send ${course.code} Base ${course.latest_base_version?.label ?? ""}`} onClose={onClose} wide>
+    <Modal open title={`Send ${course.code} ${versionTitle}`} onClose={onClose} wide>
       <div className="space-y-3">
-        <ErrorBanner message={error} />
         {step === "confirm" ? (
           <>
             <p className="text-sm text-gray-800">
               {startInPrep
-                ? `Create ${selected.length} internal rollout${selected.length === 1 ? "" : "s"} in “Preparing for university”?`
+                ? `Create ${selected.length} internal rollout${selected.length === 1 ? "" : "s"} (${course.code} ${versionTitle}) in “Preparing for university”?`
                 : askHead
-                  ? `Ask the CSI Head to approve sending to ${selected.length} universit${selected.length === 1 ? "y" : "ies"}?`
-                  : `Send the current base document to ${selected.length} universit${selected.length === 1 ? "y" : "ies"} now? Universities will be able to review once the Head approves (if applicable).`}
+                  ? `Ask the CSI Head to approve sending ${course.code} ${versionTitle} to ${selected.length} universit${selected.length === 1 ? "y" : "ies"}?`
+                  : `Send ${course.code} ${versionTitle} to ${selected.length} universit${selected.length === 1 ? "y" : "ies"} now?`}
             </p>
+            <ErrorBanner message={error} />
             <div className="flex justify-end gap-2">
               <Button variant="secondary" onClick={() => setStep("form")}>
                 Back
@@ -252,42 +315,96 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
         ) : (
           <>
         <p className="text-xs text-gray-500">
-          Each university gets its own rollout, starting from the latest base version ({formatDateTime(course.latest_base_version?.created_at)}), owned by that university's CSI coordinator.
+          Each university gets its own rollout, starting from the latest base version ({versionTitle}, {formatDateTime(course.latest_base_version?.created_at)}), owned by that university's CSI coordinator.
         </p>
-        <div className="block text-sm">
-          <span className="mb-1 block font-medium text-gray-900">Semester</span>
-          {terms.loading && !terms.data ? (
-            <Spinner />
-          ) : (
-            <SemesterPicker
-              semesters={semesters}
-              value={activeTerm}
-              onChange={(id) => {
-                setTermId(id);
-                setSelected([]);
-              }}
-              onCreated={(semester) => {
-                setCreated((current) => [semester, ...current]);
-                setTermId(semester.id);
-                setSelected([]);
-              }}
-            />
-          )}
-        </div>
+        {hasBatches && activeBatch ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium text-gray-900">Batch</span>
+              <Select
+                aria-label="Batch"
+                value={activeBatch.id}
+                onChange={(e) => {
+                  setBatchId(e.target.value);
+                  setSemesterNumber("");
+                  setSelected([]);
+                  setError(null);
+                }}
+                options={(batches.data ?? []).map((b) => ({ value: b.id, label: b.display_name }))}
+              />
+            </label>
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium text-gray-900">Semester</span>
+              <Select
+                aria-label="Batch semester"
+                value={String(activeSemNumber ?? "")}
+                onChange={(e) => {
+                  setSemesterNumber(e.target.value);
+                  setSelected([]);
+                  setError(null);
+                }}
+                options={activeBatch.semesters.map((s) => ({
+                  value: String(s.semester_number),
+                  label: `${s.label_with_dates}${s.is_current ? " · Current" : s.is_next ? " · Next" : ""}`,
+                }))}
+              />
+            </label>
+          </div>
+        ) : (
+          <div className="block text-sm">
+            <span className="mb-1 block font-medium text-gray-900">Semester</span>
+            {terms.loading && !terms.data ? (
+              <Spinner />
+            ) : (
+              <SemesterPicker
+                semesters={semesters}
+                value={activeTerm}
+                onChange={(id) => {
+                  setTermId(id);
+                  setSelected([]);
+                  setError(null);
+                }}
+                onCreated={(semester) => {
+                  setCreated((current) => [semester, ...current]);
+                  setTermId(semester.id);
+                  setSelected([]);
+                  setError(null);
+                }}
+              />
+            )}
+          </div>
+        )}
+        {hasBatches && activeBatch && activeSemNumber && (
+          <div className="text-xs">
+            {inCurriculum ? (
+              <Badge tone="emerald">In {activeBatch.name} · Sem {activeSemNumber} curriculum</Badge>
+            ) : (
+              <Badge tone="slate">Not in {activeBatch.name} · Sem {activeSemNumber} curriculum map</Badge>
+            )}
+          </div>
+        )}
         <div className="block text-sm">
           <span className="mb-1 block font-medium text-gray-900">Universities</span>
           {universities.loading && !universities.data ? (
             <Spinner />
           ) : (
             <UniversityPicker
-              ready={!!activeTerm}
-              universities={universities.data ?? []}
+              ready={scopeReady}
+              universities={pickerUniversities}
               alreadyShared={alreadyShared}
               selected={selected}
-              onChange={setSelected}
+              onChange={(next) => {
+                setSelected(next);
+                setError(null);
+              }}
             />
           )}
         </div>
+        {missingCalendarCount > 0 && (
+          <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            {missingCalendarCount} selected universit{missingCalendarCount === 1 ? "y has" : "ies have"} no calendar set for this semester yet. You can still send — slot review will wait until the calendar is configured.
+          </p>
+        )}
         <div className="block text-sm">
           <label className="mb-1 block font-medium text-gray-900" htmlFor="initiated-by-side">
             Initiated by
@@ -320,11 +437,12 @@ function ShareModal({ course, existing, onClose, onShared }: { course: Course; e
           </label>
         </div>
         {!startInPrep && <AskHeadToggle checked={askHead} onChange={setAskHead} hint="The universities see it only after the Head approves." />}
+        <ErrorBanner message={error} />
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button busy={busy} disabled={!activeTerm || !selected.length} onClick={() => setStep("confirm")}>
+          <Button busy={busy} disabled={!scopeReady || !selected.length} onClick={() => setStep("confirm")}>
             {startInPrep ? "Create in prep" : askHead ? "Ask the CSI Head" : "Send to universities"}
             {selected.length > 1 ? ` (${selected.length})` : ""}
           </Button>

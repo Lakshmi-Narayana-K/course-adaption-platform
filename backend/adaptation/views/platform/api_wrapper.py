@@ -6,11 +6,16 @@ from adaptation.api_support.base import ActorAPIView, get_scoped_or_404
 from adaptation.domain import access_policy as policy
 from adaptation.exceptions import DomainError
 from adaptation.constants.enums import Role
+from adaptation.interactors import batches as batch_ops
 from adaptation.interactors import platform_admin as platform_ops
 from adaptation.models import University
-from adaptation.presenters.inputs import ArchiveCourseByCodeInput, PortalUserRoleInput, UniversityCoordinatorInput
-from adaptation.presenters.serializers import UniversitySerializer
-from adaptation.presenters.serializers import user_brief
+from adaptation.presenters.inputs import (
+    ArchiveCourseByCodeInput,
+    MapRolloutBatchInput,
+    PortalUserRoleInput,
+    UniversityCoordinatorInput,
+)
+from adaptation.presenters.serializers import RolloutListSerializer, UniversitySerializer, user_brief
 from adaptation.storages import scoped_queries
 
 User = get_user_model()
@@ -89,3 +94,33 @@ class PlatformUniversityCoordinatorView(ActorAPIView):
             coordinator_id=payload.validated_data["default_coordinator_id"],
         )
         return Response(UniversitySerializer(university).data)
+
+
+class PlatformUnmappedRolloutsView(ActorAPIView):
+    """Legacy term-only rollouts not yet mapped to a batch & semester (#37)."""
+
+    def get(self, request):
+        from adaptation.constants.permissions import Permission
+
+        policy.require(self.actor, Permission.MANAGE_BATCHES)
+        rollouts = scoped_queries.rollouts(self.actor).filter(batch__isnull=True)
+        return Response(RolloutListSerializer(rollouts, many=True, context=self.context()).data)
+
+
+class PlatformMapRolloutBatchView(ActorAPIView):
+    """Map a legacy rollout to its batch and semester (#37)."""
+
+    def post(self, request, pk):
+        rollout = get_scoped_or_404(scoped_queries.rollouts(self.actor), pk)
+        payload = MapRolloutBatchInput(data=request.data)
+        payload.is_valid(raise_exception=True)
+        batch = get_scoped_or_404(
+            scoped_queries.batches(self.actor), payload.validated_data["batch_id"]
+        )
+        rollout = batch_ops.map_rollout_to_batch(
+            self.actor,
+            rollout,
+            batch=batch,
+            semester_number=payload.validated_data["semester_number"],
+        )
+        return Response(RolloutListSerializer(rollout, context=self.context()).data)
