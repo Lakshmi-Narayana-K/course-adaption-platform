@@ -4,7 +4,7 @@ from adaptation.constants.enums import RolloutStatus
 from adaptation.interactors import bos_delivery, rollouts as rollout_ops
 from adaptation.interactors import courses as course_ops
 from adaptation.models import CourseRollout, UniversityRequirement
-from adaptation.tests.conftest import gdoc
+from adaptation.tests.conftest import gdoc, gsheets
 
 
 def _second_course(world, code: str):
@@ -69,7 +69,7 @@ def test_delivery_feedback_on_live_rollout(world):
     )
     rollout = world.act(
         rollout, world.content, "submit_prod_sequence",
-        prod_sequence_url=gdoc("prod"), estimated_slots_required=40,
+        prod_sequence_url=gsheets("prod"), estimated_slots_required=40,
     )
     rollout = world.act(rollout, world.csi, "hand_over_to_program_ops")
     rollout = world.act(

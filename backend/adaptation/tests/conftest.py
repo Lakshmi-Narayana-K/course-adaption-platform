@@ -120,6 +120,10 @@ def gdoc(name: str) -> str:
     return f"https://docs.google.com/document/d/{name}/edit"
 
 
+def gsheets(name: str) -> str:
+    return f"https://docs.google.com/spreadsheets/d/{name}/edit"
+
+
 def docx_upload(name: str = "outline.docx", text: str = "Course outline"):
     content = build_course_document(course_code="PY101", course_title="Python",
                                     version_name=text, audience="Test", changes=[])

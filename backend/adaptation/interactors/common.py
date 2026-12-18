@@ -16,9 +16,14 @@ def seconds_since(moment) -> int:
 
 
 def edits_due_at(requested_at):
-    """Working days and holidays are judged on the local (India) calendar date, not UTC's."""
-    return add_working_days(timezone.localtime(requested_at), settings.SLA_DEFAULT_WORKING_DAYS,
-                            holidays())
+    """Due at 11:59 IST on the Nth working day after the request (Mon–Fri, excluding holidays)."""
+    due = add_working_days(
+        timezone.localtime(requested_at),
+        settings.SLA_DEFAULT_WORKING_DAYS,
+        holidays(),
+    )
+    due_local = timezone.localtime(due)
+    return due_local.replace(hour=11, minute=59, second=0, microsecond=0)
 
 
 def edit_sla_snapshot(rollout: CourseRollout, now=None) -> SlaSnapshot | None:

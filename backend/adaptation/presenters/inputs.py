@@ -137,6 +137,7 @@ class TransitionInput(serializers.Serializer):
                                              max_length=1000)
     estimated_slots_required = serializers.IntegerField(required=False, allow_null=True,
                                                         min_value=1, max_value=500)
+    resend_same_version = serializers.BooleanField(required=False, default=False)
     available_slots_note = serializers.CharField(required=False, allow_blank=True, default="",
                                                  max_length=255)
     teachos_reference = serializers.CharField(required=False, allow_blank=True, default="",

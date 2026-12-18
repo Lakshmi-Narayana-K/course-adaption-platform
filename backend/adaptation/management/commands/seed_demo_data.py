@@ -26,6 +26,7 @@ from adaptation.domain.access_policy import build_actor
 from adaptation.interactors import calendars as calendar_ops
 from adaptation.interactors import courses as course_ops
 from adaptation.interactors import bos_delivery
+from adaptation.interactors import platform_admin as platform_ops
 from adaptation.interactors import rollouts as rollout_ops
 from adaptation.interactors.communications import post_communication
 from adaptation.management.demo_documents import build_course_document
@@ -96,6 +97,7 @@ class Command(BaseCommand):
         self._seed_users()
         self._seed_courses()
         self._seed_rollouts()
+        self._seed_archived_test_course()
         self._seed_head_reviews()
         Notification.objects.exclude(WAITING_ON_RECIPIENT).update(read_at=self.now)
         self.stdout.write(self.style.SUCCESS(
@@ -154,7 +156,10 @@ class Command(BaseCommand):
         self.head = self._user("demo_csi_head", "Anitha", "Reddy", Role.CSI_ADMIN)
         self.csi = self._user("demo_csi", "Priya", "Sharma", Role.CSI_MEMBER)
         self.csi2 = self._user("demo_csi2", "Karthik", "Rao", Role.CSI_MEMBER)
-        self._user("demo_platform_admin", "Rahul", "Attuluri", Role.PLATFORM_ADMIN, staff=True)
+        self.platform_admin = self._user(
+            "demo_platform_admin", "Rahul", "Attuluri", Role.PLATFORM_ADMIN, staff=True,
+        )
+        self.platform_actor = build_actor(self.platform_admin)
         deepa = self._user("demo_content", "Deepa", "Menon", Role.CONTENT_TEAM)
         vikram = self._user("demo_content2", "Vikram", "Nair", Role.CONTENT_TEAM)
         sanjay = self._user("demo_program_ops", "Sanjay", "Kulkarni", Role.PROGRAM_OPS)
@@ -335,6 +340,30 @@ class Command(BaseCommand):
     # ------------------------------------------------------------------ #
     # Rollouts: one scenario per status
     # ------------------------------------------------------------------ #
+
+    def _seed_archived_test_course(self):
+        """#5: DSA202 is QA-only and must not wait in a university queue."""
+        course = course_ops.create_course(self.csi_actor, program=self.program, data={
+            "code": "DSA202",
+            "title": "Testing",
+            "description": "Internal QA course (gradient-descent fixture); not for universities.",
+            "credits": 3,
+            "lecture_classes_per_week": 4,
+            "tutorial_classes_per_week": 0,
+            "practice_classes_per_week": 2,
+        })
+        course_ops.upload_base_version(
+            self.csi_actor, course,
+            artifact_file=self._document(
+                course, "Base v1", "NIAT base curriculum", [], [],
+            ),
+            notes="research-Gradient-Descent.docx",
+        )
+        rollout_ops.raise_for_approval(
+            self.csi_actor, course=course, term=self.term,
+            universities=[self.universities["AUR"]], ask_csi_head=True,
+        )
+        platform_ops.archive_course(self.platform_actor, course)
 
     def _seed_rollouts(self):
         aur, mru, svu = (self.university_actors[code] for code in ("AUR", "MRU", "SVU"))

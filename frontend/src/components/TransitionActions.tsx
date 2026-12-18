@@ -130,6 +130,12 @@ export function TransitionActions({
     setBusy(true);
     setError(null);
     const parsedSlots = estimatedSlots.trim() ? Number.parseInt(estimatedSlots.trim(), 10) : undefined;
+    if (action === "submit_prod_sequence" && estimatedSlots.trim()) {
+      if (!Number.isFinite(parsedSlots) || (parsedSlots ?? 0) < 1) {
+        setError("Estimated slots must be a whole number of 1 or more.");
+        return;
+      }
+    }
     try {
       const { action: submittedAction, label: submittedLabel } = pending;
       await onSubmit({
@@ -145,8 +151,11 @@ export function TransitionActions({
         ...(action === "submit_prod_sequence" && {
           prod_sequence_url: prodSequenceUrl.trim(),
           ...(learningPortalUrl.trim() && { learning_portal_url: learningPortalUrl.trim() }),
-          ...(parsedSlots && Number.isFinite(parsedSlots) && parsedSlots > 0 ? { estimated_slots_required: parsedSlots } : {}),
+          ...(parsedSlots !== undefined && Number.isFinite(parsedSlots) && parsedSlots >= 1
+            ? { estimated_slots_required: parsedSlots }
+            : {}),
         }),
+        ...(action === "submit_to_csi_head" && resendSame && { resend_same_version: true }),
         ...(action === "hand_over_to_program_ops" &&
           availableSlotsNote.trim() && { available_slots_note: availableSlotsNote.trim() }),
         ...(action === "mark_loaded_in_teachos" && { teachos_reference: teachosReference.trim() }),
@@ -170,8 +179,13 @@ export function TransitionActions({
       (action === "hand_over_to_content" && !teamId) ||
       (action === "submit_prod_sequence" && !prodSequenceUrl.trim()) ||
       (action === "mark_loaded_in_teachos" && !teachosReference.trim()) ||
-      (action === "hand_over_to_program_ops" && slotStatus === "overflow" && !reason.trim()) ||
+      (action === "hand_over_to_program_ops" &&
+        (slotStatus === "overflow" ? !reason.trim() : !initialEstimatedSlots)) ||
       (action === "send_to_university" &&
+        rolloutStatus === "university_edits_requested" &&
+        resendSame &&
+        !reason.trim()) ||
+      (action === "submit_to_csi_head" &&
         rolloutStatus === "university_edits_requested" &&
         resendSame &&
         !reason.trim()));
@@ -287,6 +301,11 @@ export function TransitionActions({
               </Field>
             </>
           )}
+          {action === "hand_over_to_program_ops" && !initialEstimatedSlots && slotStatus !== "overflow" && (
+            <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              Add an estimated slot count on the Prod Sequence before handing over to Program Ops.
+            </p>
+          )}
           {action === "hand_over_to_program_ops" && (
             <>
               {overflowHandover && (
@@ -305,7 +324,8 @@ export function TransitionActions({
               </Field>
             </>
           )}
-          {action === "send_to_university" && rolloutStatus === "university_edits_requested" && (
+          {(action === "send_to_university" || action === "submit_to_csi_head") &&
+            rolloutStatus === "university_edits_requested" && (
             <label className="flex items-start gap-2 text-sm text-gray-700">
               <input
                 type="checkbox"

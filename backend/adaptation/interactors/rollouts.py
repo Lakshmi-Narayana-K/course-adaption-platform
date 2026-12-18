@@ -47,6 +47,21 @@ REQUEST_ROUND_CLOSED_BY = {
 RESEND_PREFIX = "Resending the same document: "
 
 
+def _validated_prod_sequence_url(url: str) -> str:
+    link = (url or "").strip()
+    if not link:
+        raise DomainError("Add the Prod Sequence sheet link for CSI to review.",
+                          code="prod_sequence_url_required")
+    lowered = link.lower()
+    if "docs.google.com/spreadsheets" not in lowered:
+        raise DomainError(
+            "The Prod Sequence link must be a Google Sheets URL "
+            "(https://docs.google.com/spreadsheets/…).",
+            code="invalid_prod_sequence_url",
+        )
+    return link
+
+
 def _slot_feasibility(rollout: CourseRollout):
     calendar = UniversityTermCalendar.objects.filter(
         university_id=rollout.university_id, term_id=rollout.term_id,
@@ -61,7 +76,7 @@ def _slot_feasibility(rollout: CourseRollout):
 
 def _ensure_resend_rules(rollout: CourseRollout, action: str, *, resend_same_version: bool,
                           note: str) -> None:
-    if action != "send_to_university":
+    if action not in ("send_to_university", "submit_to_csi_head"):
         return
     if rollout.status != RolloutStatus.EDITS_REQUESTED_BY_UNIVERSITY:
         return
@@ -374,10 +389,7 @@ def transition_rollout(
         rollout.handed_to_content_at = now
         extra["content_team"] = content_team.name
     if action == "submit_prod_sequence":
-        link = prod_sequence_url or rollout.prod_sequence_url
-        if not link:
-            raise DomainError("Add the Prod Sequence sheet link for CSI to review.",
-                              code="prod_sequence_url_required")
+        link = _validated_prod_sequence_url(prod_sequence_url or rollout.prod_sequence_url or "")
         rollout.content_stage = ContentStage.PROD_SEQUENCE_PREP
         extra["content_stage"] = rollout.content_stage
         rollout.prod_sequence_url = link
@@ -392,6 +404,12 @@ def transition_rollout(
     if action == "request_content_fixes":
         rollout.content_stage = ContentStage.FIXING_ISSUES
     if action == "hand_over_to_program_ops":
+        if rollout.estimated_slots_required is None:
+            raise DomainError(
+                "Add an estimated slot count on the Prod Sequence before handing over to "
+                "Program Ops.",
+                code="slot_estimate_required",
+            )
         feasibility = _slot_feasibility(rollout)
         if feasibility.status == SlotFeasibilityStatus.OVERFLOW:
             overflow_reason = (note or "").strip()

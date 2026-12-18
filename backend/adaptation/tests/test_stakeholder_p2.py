@@ -8,14 +8,17 @@ from adaptation.exceptions import DomainError
 from adaptation.interactors import calendars as calendar_ops
 from adaptation.interactors import courses as course_ops
 from adaptation.models import UniversityTermCalendar
-from adaptation.tests.conftest import gdoc
+from adaptation.tests.conftest import gdoc, gsheets
 
 
 def test_mark_live_requires_teachos_reference(world):
     rollout = world.send()
     rollout = world.act(rollout, world.univ_a, "approve")
     rollout = world.act(rollout, world.csi, "hand_over_to_content", content_team=world.team)
-    rollout = world.act(rollout, world.content, "submit_prod_sequence", prod_sequence_url=gdoc("seq"))
+    rollout = world.act(
+        rollout, world.content, "submit_prod_sequence",
+        prod_sequence_url=gsheets("seq"), estimated_slots_required=40,
+    )
     rollout = world.act(rollout, world.csi, "hand_over_to_program_ops")
     with pytest.raises(DomainError) as exc:
         world.act(rollout, world.program_ops, "mark_loaded_in_teachos")

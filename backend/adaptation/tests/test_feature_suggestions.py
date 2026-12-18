@@ -2,7 +2,7 @@ import pytest
 
 from adaptation.exceptions import DomainError
 from adaptation.interactors import bos_delivery, rollouts as rollout_ops
-from adaptation.tests.conftest import gdoc
+from adaptation.tests.conftest import gsheets
 
 
 def _live_rollout(world):
@@ -11,7 +11,7 @@ def _live_rollout(world):
     rollout = world.act(rollout, world.csi, "hand_over_to_content", content_team=world.team)
     rollout = world.act(
         rollout, world.content, "submit_prod_sequence",
-        prod_sequence_url=gdoc("prod"), estimated_slots_required=40,
+        prod_sequence_url=gsheets("prod"), estimated_slots_required=40,
     )
     rollout = world.act(rollout, world.csi, "hand_over_to_program_ops")
     return world.act(rollout, world.program_ops, "mark_loaded_in_teachos", teachos_reference="TeachOS #TEST")
@@ -43,7 +43,7 @@ def test_deviation_update_delete_and_live_requires_bos(world):
     rollout = world.act(rollout, world.csi, "hand_over_to_content", content_team=world.team)
     rollout = world.act(
         rollout, world.content, "submit_prod_sequence",
-        prod_sequence_url=gdoc("prod"), estimated_slots_required=40,
+        prod_sequence_url=gsheets("prod"), estimated_slots_required=40,
     )
     rollout = world.act(rollout, world.csi, "hand_over_to_program_ops")
     with pytest.raises(DomainError) as error:
